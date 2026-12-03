@@ -557,7 +557,6 @@ class IpLocationParser:
     def __init__(self, settings_file_path, max_ips=3):
         self._settings_file_path = settings_file_path
         self._max_ips = max_ips
-        self._ips = self.read_ips("ips")
 
     @staticmethod
     async def _parse(page, url):

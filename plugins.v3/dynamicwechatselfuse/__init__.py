@@ -103,7 +103,7 @@ class DynamicWeChatSelfUse(_PluginBase):
     # 插件图标
     plugin_icon = "Wecom_A.png"
     # 插件版本
-    plugin_version = "5.0.1"
+    plugin_version = "5.0.2"
     # 插件作者
     plugin_author = "RamenRa, laoying6663"
     # 作者主页
@@ -169,8 +169,6 @@ class DynamicWeChatSelfUse(_PluginBase):
     _wechat_userid = ''
     # 标记企业微信通知可用
     _wechat_available = True
-    # 仅标记IP变动后 通知发送过了没有
-    _send_notification = False
 
     # 匹配ip地址的正则
     _ip_pattern = r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b'
@@ -1949,10 +1947,8 @@ class DynamicWeChatSelfUse(_PluginBase):
                 else:
                     logger.warning("获取文件锁超时，跳过更新本地配置")
                 self._wechat_available = True
-                self._send_notification = False
-                masked_ips = [self.mask_ip(ip) for ip in self._current_ip_address.split(';')]
-                masked_ip_string = ";".join(masked_ips)
-                logger.info(f"应用: {app_id} 输入IP：" + self._current_ip_address)
+                masked_ip_string = self.mask_ip_list(self._current_ip_address)
+                logger.info(f"应用: {app_id} 输入IP：{masked_ip_string}")
                 if self._my_send and not self._my_send.quiet_flag:
                     await asyncio.to_thread(
                         self._my_send.send_ip_updated,
