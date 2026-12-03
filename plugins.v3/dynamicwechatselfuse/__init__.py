@@ -318,20 +318,24 @@ class DynamicWeChatSelfUse(_PluginBase):
             #   - 键存在（用户在��版表单里选过，哪怕选成空）→ 以勾选为准重组
             picked = config.get("notify_channels")
             raw_token = config.get("notification_token") or ""
+            # 先读 userid：合成 token 时要用，不能等到后面再赋值
+            self._wechat_userid = config.get("wechat_userid") or ""
             # 原始输入单独留一份：__update_config 要落库的是它，而不是组合后的结果。
             # 否则每保存一次 / 每重载一次插件，都会把已组合的 token 再叠加一遍
             # （曾导致 notification_token 变成 "Wechat||Wechat||Wechat"）。
             self._manual_token = raw_token
             if picked is None:
-                self._notification_token = raw_token
+                # 老配置：token 不改写，但 userid 仍要挂上去，否则表单填了也不生效
+                self._notification_token = self._compose_notification_token(
+                    [], raw_token, self._wechat_userid
+                )
                 self._notify_channels = self._parse_mp_channels(raw_token)
             else:
                 self._notify_channels = [str(c).strip() for c in (picked or []) if str(c).strip()]
                 # 只在内存里组合用于发送；落库始终是 raw_token
                 self._notification_token = self._compose_notification_token(
-                    self._notify_channels, raw_token
+                    self._notify_channels, raw_token, self._wechat_userid
                 )
-            self._wechat_userid = config.get("wechat_userid") or ""
 
         # 初始化通知发送器（兼容第三方）
         if self.version != "v1":
@@ -471,7 +475,7 @@ class DynamicWeChatSelfUse(_PluginBase):
             logger.warning("获取文件锁超时，Cookie 未能落盘（重启后可能需要重新登录）")
             return False
         try:
-            return await asyncio.to_thread(
+            return await self._locked_to_thread(
                 PyCookieCloud.update_settings, self._settings_file_path, _mutate
             )
         except Exception as e:
@@ -479,7 +483,6 @@ class DynamicWeChatSelfUse(_PluginBase):
             return False
         finally:
             self._file_lock.release()
-
     async def _drop_persisted_cookie(self):
         """
         Cookie 确认失效后才清除本地副本。
@@ -497,7 +500,7 @@ class DynamicWeChatSelfUse(_PluginBase):
                            "下次重启可能被复活（会在日志中再次提示）")
             return False
         try:
-            ok = await asyncio.to_thread(
+            ok = await self._locked_to_thread(
                 PyCookieCloud.update_settings, self._settings_file_path, _mutate
             )
             if not ok:
@@ -521,23 +524,37 @@ class DynamicWeChatSelfUse(_PluginBase):
             logger.info(f"Cookie 复核通过({source})，已回写并落盘")
 
     @staticmethod
-    def _compose_notification_token(channels, manual_token):
+    def _compose_notification_token(channels, manual_token, wechat_userid=""):
         """
         把「勾选的 MoviePilot 渠道」与「手填的第三方 Token」拼成 MySender 能解析的字符串。
 
         格式与旧版完全一致：每个渠道 / Token 之间用 `||` 分隔，渠道可带 `,userid` 后缀。
         - channels 为空 → 原样返回 manual_token（老配置不会被改写）
         - channels 非空 → 以勾选渠道为准，manual_token 作为第三方渠道追加
+
+        wechat_userid：表单里「企业微信指定接收人」。以前这个值只落库、从不参与发送，
+        表单承诺形同虚设；这里把它作为 `,userid` 后缀挂到 Wechat 渠道上
+        （MySender._send_mp_channel / _send_wechat 都已能解析该后缀）。
+        仅在内存里合成，落库的仍是 _manual_token，不会因反复保存而叠加。
         """
         manual = (manual_token or '').strip()
         picked = [str(c).strip() for c in (channels or []) if str(c).strip()]
+        uid = (wechat_userid or '').strip()
+
+        def with_uid(part):
+            """给 Wechat 渠道补 userid；已自带 userid 的不覆盖。"""
+            if not uid:
+                return part
+            head, sep, tail = part.partition(',')
+            if head.strip().lower() != 'wechat' or tail.strip():
+                return part
+            return f"{head.strip()},{uid}"
+
         if not picked:
-            return manual
-        parts = []
-        for c in picked:
-            parts.append(c)
+            return with_uid(manual)
+        parts = [with_uid(c) for c in picked]
         if manual:
-            parts.append(manual)
+            parts.append(with_uid(manual))
         return "||".join(parts)
 
     def _mp_channel_options(self):
@@ -760,6 +777,32 @@ class DynamicWeChatSelfUse(_PluginBase):
             logger.warning(f"获取文件锁异常: {e}")
             return False
 
+    async def _locked_to_thread(self, fn, *args, **kwargs):
+        """
+        在**已持有文件锁**的前提下，把同步函数丢到线程里跑，并保证取消时不提前返回。
+
+        为什么不能直接 `await asyncio.to_thread(fn)`：
+        `to_thread` 起的线程不受协程取消影响，取消后线程仍会继续跑完；而调用方的
+        `finally: release()` 在取消瞬间就执行了，锁保护实际失效——另一个任务能立刻
+        拿到锁，两个线程并发「读整个文件 → 改一个字段 → 写回整个文件」，互相覆盖。
+        （helper.py 里 _SETTINGS_LOCK 那段注释担心的正是这个并发覆盖。）
+
+        注意单纯 `await asyncio.shield(...)` 不够：shield 只保护内层不被取消，
+        外层 await 仍会立刻抛 CancelledError，调用方的 finally 照样提前释放。
+        所以必须在取消分支里再等一次内层 future 真正结束，再把取消抛出去。
+        """
+        fut = asyncio.ensure_future(asyncio.to_thread(fn, *args, **kwargs))
+        try:
+            return await asyncio.shield(fut)
+        except asyncio.CancelledError:
+            # 外层已取消，但工作线程还在写文件。等它真正结束，调用方才能释放锁。
+            logger.debug("持锁任务被取消，等待同步操作结束后再返回")
+            try:
+                await asyncio.shield(fut)
+            except BaseException:
+                pass
+            raise
+
     # ---------- 异步核心方法 ----------
 
     async def forced_change(self, event: Event = None):
@@ -883,7 +926,9 @@ class DynamicWeChatSelfUse(_PluginBase):
                 if china_ips:
                     if await self._acquire_file_lock():
                         try:
-                            await self.wan2.overwrite_ips_async("url_ip", china_ips)
+                            await self._locked_to_thread(
+                                self.wan2.overwrite_ips, "url_ip", china_ips
+                            )
                             self.wan2_url = url
                             break
                         finally:
@@ -947,17 +992,17 @@ class DynamicWeChatSelfUse(_PluginBase):
                 logger.warning("获取文件锁超时，跳过IP检查")
                 return False
             try:
-                ip_address = await self.wan2.read_ips_async("url_ip")
+                ip_address = await self._locked_to_thread(self.wan2.read_ips, "url_ip")
                 # url用于日志展示，若为空则使用默认文本，不阻断检测
                 url = self.wan2_url or "已保存的多WAN检测结果"
-                saved_ips = await self.wan2.read_ips_async("ips")
+                saved_ips = await self._locked_to_thread(self.wan2.read_ips, "ips")
             finally:
                 self._file_lock.release()
             if not ip_address or ip_address == "获取IP失败":
                 logger.error("获取IP失败 不操作可信IP")
                 return False
             if url and ip_address:
-                logger.info(f"IP获取成功: {url}: {ip_address}")
+                logger.info(f"IP获取成功: {url}: {self.mask_ip_list(ip_address)}")
             if not self._ip_changed and func != "public":
                 logger.info("上次IP修改IP失败 继续尝试修改IP")
                 return True
@@ -980,7 +1025,7 @@ class DynamicWeChatSelfUse(_PluginBase):
                 try:
                     for ip in url_ips:
                         if ip not in saved_ips_list:
-                            await self.wan2.add_ips_async("ips", ip)
+                            await self._locked_to_thread(self.wan2.add_ips, "ips", ip)
                 finally:
                     self._file_lock.release()
                 # 检测到IP变化，与单IP分支一致，标记微信通知不可用并重置通知标志
@@ -995,7 +1040,7 @@ class DynamicWeChatSelfUse(_PluginBase):
                 logger.error("获取IP失败 不操作可信IP")
                 return False
             if url and ip_address:
-                logger.info(f"IP获取成功: {url}: {ip_address}")
+                logger.info(f"IP获取成功: {url}: {self.mask_ip_list(ip_address)}")
             if not self._ip_changed and func != "public":
                 logger.info("上次IP修改IP失败 继续尝试修改IP")
                 return True
@@ -1087,7 +1132,9 @@ class DynamicWeChatSelfUse(_PluginBase):
                     if china_ips:
                         if await self._acquire_file_lock():
                             try:
-                                await self.wan2.overwrite_ips_async("url_ip", china_ips)
+                                await self._locked_to_thread(
+                                    self.wan2.overwrite_ips, "url_ip", china_ips
+                                )
                                 self.wan2_url = url
                                 return url, china_ips
                             finally:
@@ -1225,7 +1272,9 @@ class DynamicWeChatSelfUse(_PluginBase):
         # 2. 重置Cookie生命周期（可选步骤，超时不阻断）
         if await self._acquire_file_lock():
             try:
-                await PyCookieCloud.save_cookie_lifetime_async(self._settings_file_path, 0)
+                await self._locked_to_thread(
+                    PyCookieCloud.save_cookie_lifetime, self._settings_file_path, 0
+                )
             finally:
                 self._file_lock.release()
         else:
@@ -1645,7 +1694,9 @@ class DynamicWeChatSelfUse(_PluginBase):
         """延长 Cookie 存活时间（文件锁保护，超时不阻断）。"""
         if await self._acquire_file_lock():
             try:
-                await PyCookieCloud.increase_cookie_lifetime_async(self._settings_file_path, 600)
+                await self._locked_to_thread(
+                    PyCookieCloud.increase_cookie_lifetime, self._settings_file_path, 600
+                )
             finally:
                 self._file_lock.release()
         else:
@@ -1831,7 +1882,7 @@ class DynamicWeChatSelfUse(_PluginBase):
             ips_str = ""
             if await self._acquire_file_lock():
                 try:
-                    ips_str = await self.wan2.read_ips_async("ips")
+                    ips_str = await self._locked_to_thread(self.wan2.read_ips, "ips")
                 finally:
                     self._file_lock.release()
             else:
@@ -1890,7 +1941,9 @@ class DynamicWeChatSelfUse(_PluginBase):
                 # 保存到配置文件
                 if await self._acquire_file_lock():
                     try:
-                        await self.cfg.aupdate("WECHAT_NOW_IP", self._current_ip_address)
+                        await self._locked_to_thread(
+                            self.cfg.update, "WECHAT_NOW_IP", self._current_ip_address
+                        )
                     finally:
                         self._file_lock.release()
                 else:
@@ -1915,6 +1968,16 @@ class DynamicWeChatSelfUse(_PluginBase):
             masked_ip = f"{ip_parts[0]}.{len(ip_parts[1]) * '*'}.{len(ip_parts[2]) * '*'}.{ip_parts[3]}"
             return masked_ip
         return ip
+
+    @staticmethod
+    def mask_ip_list(ips):
+        """脱敏分号分隔的多个 IP；非 IP 字符串原样返回。"""
+        if not ips:
+            return ips
+        return ";".join(
+            DynamicWeChatSelfUse.mask_ip(part.strip()) if part.strip() else part
+            for part in str(ips).split(";")
+        )
 
     def __update_config(self):
         """保存插件配置到系统"""
