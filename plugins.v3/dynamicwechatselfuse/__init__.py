@@ -239,6 +239,9 @@ class DynamicWeChatSelfUse(_PluginBase):
     _stopping = False
     # 后台循环启动标志（防止重复启动）
     _loops_started = False
+    # 重载代数：每次 stop_service 递增。后台循环每轮用它自检，
+    # 发现代数变了就立刻退出，避免新旧两代循环同时跑（重复保活/重复改IP）。
+    _epoch = 0
 
     # 类级别锁，用于串行化浏览器启动环境变量修改
     _browser_env_lock = threading.Lock()
@@ -629,7 +632,10 @@ class DynamicWeChatSelfUse(_PluginBase):
         except Exception as e:
             logger.error(f"Cookie刷新定时器配置错误: {e}，任务退出")
             return
-        while not self._stopping:
+        # 记下启动时的代数。stop_service 之后 _stopping 会被 init_plugin 重置回 False，
+        # 旧循环单看 _stopping 会继续跑；靠代数变化才能确保旧循环退出。
+        my_epoch = self._epoch
+        while not self._stopping and self._epoch == my_epoch:
             if not self._enabled:
                 break
             now = datetime.now(tz)
@@ -639,11 +645,12 @@ class DynamicWeChatSelfUse(_PluginBase):
                 break
             delay = (next_time - now).total_seconds()
             # 短睡眠轮询，及时响应停止信号
-            while delay > 0 and not self._stopping and self._enabled:
+            while (delay > 0 and not self._stopping and self._enabled
+                   and self._epoch == my_epoch):
                 sleep_sec = min(delay, 1.0)
                 await asyncio.sleep(sleep_sec)
                 delay = (next_time - datetime.now(tz)).total_seconds()
-            if self._stopping or not self._enabled:
+            if self._stopping or not self._enabled or self._epoch != my_epoch:
                 break
             try:
                 await self.refresh_cookie()
@@ -664,7 +671,9 @@ class DynamicWeChatSelfUse(_PluginBase):
         except Exception as e:
             logger.error(f"IP检测定时器配置错误: {e}，任务退出")
             return
-        while not self._stopping:
+        # 同 _refresh_cookie_loop：靠代数确保重载后旧循环退出
+        my_epoch = self._epoch
+        while not self._stopping and self._epoch == my_epoch:
             if not self._enabled:
                 break
             now = datetime.now(tz)
@@ -673,11 +682,12 @@ class DynamicWeChatSelfUse(_PluginBase):
                 logger.error("无法计算下一次执行时间，IP检测任务退出")
                 break
             delay = (next_time - now).total_seconds()
-            while delay > 0 and not self._stopping and self._enabled:
+            while (delay > 0 and not self._stopping and self._enabled
+                   and self._epoch == my_epoch):
                 sleep_sec = min(delay, 1.0)
                 await asyncio.sleep(sleep_sec)
                 delay = (next_time - datetime.now(tz)).total_seconds()
-            if self._stopping or not self._enabled:
+            if self._stopping or not self._enabled or self._epoch != my_epoch:
                 break
             try:
                 # 多WAN模式：先刷新出口IP
@@ -2483,6 +2493,8 @@ class DynamicWeChatSelfUse(_PluginBase):
         """
         self._stopping = True
         self._verify_code_required = False
+        # 递增代数：即使旧任务的 cancel 还没生效，代数变化也会让它在下一轮自检时退出
+        self._epoch += 1
 
         # 检测当前事件循环
         try:
@@ -2519,7 +2531,9 @@ class DynamicWeChatSelfUse(_PluginBase):
                 continue
 
             if loop is current_loop:
-                # 当前循环无法同步等待，保留为 pending，避免旧任务清理完成前启动新循环
+                # 当前循环无法同步等待（stop_service 是同步方法，不能 await）。
+                # 改为「取消 + 递增代数」：旧任务靠代数自检退出，
+                # 不必阻塞等待，因此可以视为已清理，返回 True 让新循环启动。
                 for task in tasks:
                     def cleanup(t):
                         try:
@@ -2530,7 +2544,6 @@ class DynamicWeChatSelfUse(_PluginBase):
 
                     task.cancel()
                     task.add_done_callback(cleanup)
-                pending_tasks.extend([task for task in tasks if not task.done()])
                 continue
 
             # 不同循环，可安全等待
