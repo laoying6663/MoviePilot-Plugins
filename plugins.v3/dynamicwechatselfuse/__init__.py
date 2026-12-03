@@ -485,6 +485,7 @@ class DynamicWeChatSelfUse(_PluginBase):
             return False
         finally:
             self._file_lock.release()
+
     async def _drop_persisted_cookie(self):
         """
         Cookie 确认失效后才清除本地副本。
@@ -801,7 +802,10 @@ class DynamicWeChatSelfUse(_PluginBase):
             logger.debug("持锁任务被取消，等待同步操作结束后再返回")
             try:
                 await asyncio.shield(fut)
-            except BaseException:
+            except Exception:
+                # 内层只可能抛 fn 自身的业务异常；CancelledError 不会出现在这里
+                # （shield 已挡住外层取消），所以只需捕获 Exception，无需 BaseException。
+                # 取消语义由下面的 raise 负责传出，不在这里吞掉。
                 pass
             raise
 
