@@ -267,8 +267,23 @@ class MySender:
         else:
             token = self.raw_token
 
-        self.tokens = token.split('||') if token and '||' in token else [token] if token else []
-        self.channels = [MySender._detect_channel(t) for t in self.tokens]
+        raw_tokens = token.split('||') if token and '||' in token else [token] if token else []
+        # 同一渠道去重：手填 token 与勾选渠道可能指向同一渠道
+        # （如手填 `Wechat,zhangsan` + 勾选 Wechat → `Wechat||Wechat,zhangsan`），
+        # 不去重会把同一条消息发两遍，且其中一份丢掉 userid。
+        # 同名渠道只保留一个，优先留带 userid 后缀的那个（信息更完整）。
+        self.tokens = []
+        self.channels = []
+        for t in raw_tokens:
+            ch = MySender._detect_channel(t)
+            if ch in self.channels:
+                idx = self.channels.index(ch)
+                # 同渠道重复：保留带 userid 后缀的那个（逗号后有内容）
+                if ',' in t and t.split(',', 1)[1].strip() and ',' not in self.tokens[idx]:
+                    self.tokens[idx] = t
+                continue
+            self.tokens.append(t)
+            self.channels.append(ch)
         self.current_index = 0
         self.first_text_sent = False
         self.init_success = bool(self.tokens)
@@ -542,7 +557,6 @@ class IpLocationParser:
     def __init__(self, settings_file_path, max_ips=3):
         self._settings_file_path = settings_file_path
         self._max_ips = max_ips
-        self._ips = self.read_ips("ips")
 
     @staticmethod
     async def _parse(page, url):
