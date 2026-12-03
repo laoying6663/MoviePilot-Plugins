@@ -217,7 +217,10 @@ class PyCookieCloud:
     # ---------- 同步文件操作方法（保留兼容） ----------
     @staticmethod
     def load_cookie_lifetime(settings_file: str = None):
-        return PyCookieCloud.read_settings(settings_file).get('_cookie_lifetime', 0)
+        # read_settings 在文件损坏时返回 None，直接 .get() 会 AttributeError，
+        # 而 init_plugin 会调到这里，整个插件起不来。
+        data = PyCookieCloud.read_settings(settings_file)
+        return data.get('_cookie_lifetime', 0) if isinstance(data, dict) else 0
 
     @staticmethod
     def save_cookie_lifetime(settings_file, cookie_lifetime):
@@ -705,6 +708,10 @@ class IpLocationParser:
         """从 JSON 文件中读取指定字段的 IP 地址"""
         # 与 PyCookieCloud 共用安全读写，避免两边同时读写 settings.json 造成损坏
         data = PyCookieCloud.read_settings(self._settings_file_path)
+        # 文件损坏时 read_settings 返回 None，返回空串等价于「没有已保存的 IP」，
+        # 不该让多WAN 检测在 init_plugin 阶段就崩掉
+        if not isinstance(data, dict):
+            return ""
         value = data.get(field, [])
         if isinstance(value, str):
             return value
