@@ -184,6 +184,10 @@ class DynamicWeChatSelfUse(_PluginBase):
     _input_id_list = ''
     # 二维码
     _qr_code_image = None
+    # 二维码的 base64 缓存。get_page() 每次渲染都要把 15KB 左右的 PNG 编码一次，
+    # 而详情页可能被前端反复请求；缓存后只在二维码真正换新时才重编码。
+    # 失效时机：_qr_code_image 被重新赋值（find_qrc 取到新码）或被置 None（过期）。
+    _qr_code_b64 = None
     # 用户消息
     text = ""
     # 手机验证码
@@ -1180,6 +1184,8 @@ class DynamicWeChatSelfUse(_PluginBase):
                     resp = await client.get(qr_code_url)
                     qr_code_data = resp.content
                 self._qr_code_image = io.BytesIO(qr_code_data)
+                # 二维码换新，base64 缓存必须失效，否则详情页会继续显示旧码
+                self._qr_code_b64 = None
                 refuse_time = (datetime.now() + timedelta(
                     seconds=self.QR_CODE_EXPIRE_SECONDS + self.QR_CODE_REFUSE_OFFSET)).strftime("%Y-%m-%d %H:%M:%S")
                 return qr_code_url, refuse_time
@@ -2198,6 +2204,7 @@ class DynamicWeChatSelfUse(_PluginBase):
             vaild_text = "二维码已过期或没有扫码任务"
             color = "#9B50FF" if self._enabled else "#bbbbbb"
             self._qr_code_image = None
+            self._qr_code_b64 = None
         else:
             expiration_time = datetime.fromtimestamp(self._future_timestamp).strftime('%Y-%m-%d %H:%M:%S')
             vaild_text = f"二维码有效,过期时间: {expiration_time}"
@@ -2216,9 +2223,10 @@ class DynamicWeChatSelfUse(_PluginBase):
                 }
             }
         else:
-            qr_image_data = self._qr_code_image.getvalue()
-            base64_image = base64.b64encode(qr_image_data).decode('utf-8')
-            img_src = f"data:image/png;base64,{base64_image}"
+            if self._qr_code_b64 is None:
+                qr_image_data = self._qr_code_image.getvalue()
+                self._qr_code_b64 = base64.b64encode(qr_image_data).decode('utf-8')
+            img_src = f"data:image/png;base64,{self._qr_code_b64}"
             img_component = {
                 "component": "img",
                 "props": {
