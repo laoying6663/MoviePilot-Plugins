@@ -294,7 +294,10 @@ class DynamicWeChatSelfUse(_PluginBase):
             self._notification_token = config.get("notification_token")
             self._cron = config.get("cron")
             self._onlyonce = config.get("onlyonce")
-            self._input_id_list = config.get("input_id_list")
+            # 必须兜底成 str：键缺失时 config.get 返回 None，下游 `"||wan" in xxx`
+            # 会 TypeError，而 `if not self._input_id_list` 的保护在后面几十行。
+            _ids = config.get("input_id_list")
+            self._input_id_list = _ids if isinstance(_ids, (str, list)) else ""
             self._forced_update = config.get("forced_update")
             self._local_scan = config.get("local_scan")
             self._use_cookiecloud = config.get("use_cookiecloud")
