@@ -103,7 +103,7 @@ class DynamicWeChatSelfUse(_PluginBase):
     # 插件图标
     plugin_icon = "Wecom_A.png"
     # 插件版本
-    plugin_version = "5.0.2"
+    plugin_version = "5.0.3"
     # 插件作者
     plugin_author = "RamenRa, laoying6663"
     # 作者主页
@@ -842,7 +842,10 @@ class DynamicWeChatSelfUse(_PluginBase):
             logger.error(f"强制修改IP失败: {err}")
         finally:
             if context:
-                await context.close()
+                try:
+                    await context.close()
+                except Exception:
+                    pass
                 await asyncio.sleep(0.5)
         logger.info("----------------------本次任务结束----------------------")
 
@@ -905,7 +908,10 @@ class DynamicWeChatSelfUse(_PluginBase):
             self._qr_running = False
             self._verify_code_required = False
             if context:
-                await context.close()
+                try:
+                    await context.close()
+                except Exception:
+                    pass
                 await asyncio.sleep(0.5)
 
     async def write_wan2_ip(self, event: Event = None):
@@ -952,7 +958,10 @@ class DynamicWeChatSelfUse(_PluginBase):
                 logger.warning(f"{url} 多出口IP获取失败, Error: {e}")
             finally:
                 if context:
-                    await context.close()
+                    try:
+                        await context.close()
+                    except Exception:
+                        pass
                     await asyncio.sleep(0.5)
 
     async def check(self, event: Event = None):
@@ -1157,7 +1166,10 @@ class DynamicWeChatSelfUse(_PluginBase):
                     logger.warning(f"{url} 多出口IP获取失败, Error: {e}")
                 finally:
                     if context:
-                        await context.close()
+                        try:
+                            await context.close()
+                        except Exception:
+                            pass
                         await asyncio.sleep(0.5)
             self.wan2_url = None
             return None, "获取IP失败"
@@ -1242,7 +1254,10 @@ class DynamicWeChatSelfUse(_PluginBase):
             logger.error(f"更改可信IP失败: {e}")
         finally:
             if context:
-                await context.close()
+                try:
+                    await context.close()
+                except Exception:
+                    pass
                 await asyncio.sleep(0.5)
 
     async def _update_cookie(self, page, context):
@@ -1478,7 +1493,10 @@ class DynamicWeChatSelfUse(_PluginBase):
                 logger.error(f"远程推送任务失败: {e}")
             finally:
                 if context:
-                    await context.close()
+                    try:
+                        await context.close()
+                    except Exception:
+                        pass
                     await asyncio.sleep(0.5)
                 self._qr_running = False
                 self._verify_code_required = False
@@ -2148,7 +2166,7 @@ class DynamicWeChatSelfUse(_PluginBase):
                                 'content': [
                                     {'component': 'VTextarea',
                                      'props': {'model': 'input_id_list', 'label': '[必填]应用ID', 'rows': 1,
-                                               'placeholder': '输入应用ID,多个ID用英文逗号分隔。在企业微信应用页面URL末尾获取'}}
+                                               'placeholder': '输入应用ID,多个ID用英文逗号分隔。在企业微信应用页面URL末尾获取。多出口模式在末尾加||wanN(如||wan2表示最多2个IP)'}}
                                 ]
                             }
                         ]
