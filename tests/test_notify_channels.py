@@ -6,16 +6,19 @@ import os
 import sys
 import tempfile
 import threading
-import shutil
 import json
+from pathlib import Path
+
+import test_dynamicwechat_v3 as v3
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
     pass
 
-B = r"D:\minimax\dynamicwechat-backup"
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+PLUGIN_DIR = Path(v3.SRC)
+PLUGIN_SOURCE = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
+HELPER_SOURCE = (PLUGIN_DIR / "helper.py").read_text(encoding="utf-8")
 
 PASS, FAIL = [], []
 
@@ -25,18 +28,9 @@ def check(name, cond, detail=""):
     print(("  PASS  " if cond else "  FAIL  ") + name + (f"  [{detail}]" if detail and not cond else ""))
 
 
-# ---- 复用 v3 测试里的桩 ----
-import importlib.util
-
-src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                       "test_dynamicwechat_v3.py"), encoding="utf-8").read()
-src = src.split("print(\"\\n=== 11")[0]      # 去掉后半段，避免重复执行
-ns = {"__name__": "_stub", "__file__": os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                  "test_dynamicwechat_v3.py")}
-exec(compile(src, "stubs", "exec"), ns)
-
-helper = ns["helper"]
-DynamicWeChat = ns["DynamicWeChat"]
+# 复用 V3 测试的宿主桩，仅加载插件，不执行那套测试。
+helper = v3.helper
+DynamicWeChat = v3.DynamicWeChat
 MySender = helper.MySender
 import sys as _s
 NotificationChannel = _s.modules["app.schemas.types"].NotificationChannel
@@ -205,7 +199,7 @@ check("老配置的 WeChat 不会误判为 PushPlus",
       p_old._my_send.channels[0] == "MoviePilot:wechat", str(p_old._my_send.channels))
 
 print("\n=== 7. 表单结构合法 ===")
-src_txt = open(os.path.join(B, "plugins.v3", "dynamicwechat", "__init__.py"), encoding="utf-8").read()
+src_txt = PLUGIN_SOURCE
 check("含 VSelect 多选定义", "'component': 'VSelect'" in src_txt)
 check("multiple 为 True", "'multiple': True" in src_txt)
 check("模型为 notify_channels", "'model': 'notify_channels'" in src_txt)
@@ -270,7 +264,7 @@ pT2._load_cookie_checked_at()
 check("重启后恢复两个时间戳",
       pT2._cookie_checked_at == pT._cookie_checked_at and pT2._cookie_acquired_at == pT._cookie_acquired_at)
 
-src3b = open(os.path.join(B, "plugins.v3", "dynamicwechat", "__init__.py"), encoding="utf-8").read()
+src3b = PLUGIN_SOURCE
 check("面板文案为「Cookie 已使用」", "Cookie 已使用" in src3b)
 check("掉线时显示「已掉线」", "Cookie 已掉线，请重新扫码" in src3b)
 check("面板按时间戳实时计算（每分钟都会走）",
@@ -324,7 +318,7 @@ p_rc2 = Cfg({**new, "input_id_list": "1000002"})
 check("未填写时回落默认 10 分钟", p_rc2._refresh_cron == "*/10 * * * *", p_rc2._refresh_cron)
 p_rc3 = Cfg({**new, "refresh_cron": "   "})
 check("空白值也回落默认（不把插件搞挂）", p_rc3._refresh_cron == "*/10 * * * *", p_rc3._refresh_cron)
-src_rc = open(os.path.join(B, "plugins.v3", "dynamicwechat", "__init__.py"), encoding="utf-8").read()
+src_rc = PLUGIN_SOURCE
 check("表单含 refresh_cron 输入框", "'model': 'refresh_cron'" in src_rc)
 check("默认值含 refresh_cron", '"refresh_cron": ""' in src_rc)
 check("持久化含 refresh_cron", '"refresh_cron": self._refresh_cron' in src_rc)
@@ -381,7 +375,7 @@ for spelling in ["WeChat", "wechat", "WECHAT", "Wechat"]:
 # 未初始化时不报错
 check("无任何渠道时静默返回", MySender("").send_ip_updated("t", "c") is None)
 
-src_ip = open(os.path.join(B, "plugins.v3", "dynamicwechat", "__init__.py"), encoding="utf-8").read()
+src_ip = PLUGIN_SOURCE
 check("插件已改用 send_ip_updated", "send_ip_updated" in src_ip)
 check("不再硬编码 diy_channel=\"WeChat\"", 'diy_channel="WeChat"' not in src_ip)
 
@@ -462,8 +456,8 @@ check("helper 2xx 判定为可用", _a.run(cp.check_connection_async()) is True)
 _AC.status = 404
 check("helper 非 2xx 判定为不可用", _a.run(cp.check_connection_async()) is False)
 
-src_cc = open(os.path.join(B, "plugins.v3", "dynamicwechat", "__init__.py"), encoding="utf-8").read()
-src_hc = open(os.path.join(B, "plugins.v3", "dynamicwechat", "helper.py"), encoding="utf-8").read()
+src_cc = PLUGIN_SOURCE
+src_hc = HELPER_SOURCE
 check("CookieCloud 报错带真实状态码", "没有可用的CookieCloud服务器：HTTP" in src_cc)
 check("不再用 == 200 判连通", "resp.status_code != 200" not in src_cc)
 check("helper 同样用 2xx 区间", "resp.status_code == 200" not in src_hc)
@@ -526,7 +520,7 @@ check("有第三方 Token 时二次保存不叠加",
       q2.saved.get("notification_token") == "SCT123", repr(q2.saved.get("notification_token")))
 check("运行时组合结果正确", q1._notification_token == "Wechat||SCT123", q1._notification_token)
 
-src_mt = open(os.path.join(B, "plugins.v3", "dynamicwechat", "__init__.py"), encoding="utf-8").read()
+src_mt = PLUGIN_SOURCE
 check("落库不再使用组合后的 token",
       '"notification_token": self._manual_token' in src_mt and
       '"notification_token": self._notification_token' not in src_mt)
@@ -552,7 +546,7 @@ check("force_send=True 时闩锁占用也能发出", sent3 and sent3[0]["title"]
       str(sent3[:1]))
 check("返回值明确表示成功", err_force is None, str(err_force))
 
-src_f = open(os.path.join(B, "plugins.v3", "dynamicwechat", "__init__.py"), encoding="utf-8").read()
+src_f = PLUGIN_SOURCE
 check("失效通知使用 force_send=True",
       'title="cookie已失效,请及时更新"' in src_f and
       src_f.count("image=None, force_send=True") >= 2)

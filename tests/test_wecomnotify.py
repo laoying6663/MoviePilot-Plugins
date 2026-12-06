@@ -196,14 +196,14 @@ def test_plugin_version_matches_index():
     cls_node = _class_node(_host_source(), "DynamicWeChatSelfUse")
     version = _class_assign(cls_node, "plugin_version")
     index = json.loads((REPO_ROOT / "package.v3.json").read_text(encoding="utf-8"))
-    assert version == "5.0.1"
     assert version == index["DynamicWeChatSelfUse"]["version"]
 
 
 def test_index_history_has_latest_on_top():
     index = json.loads((REPO_ROOT / "package.v3.json").read_text(encoding="utf-8"))
-    history = index["DynamicWeChatSelfUse"]["history"]
-    assert next(iter(history)) == "v5.0.1", "新版本必须在 history 顶部"
+    entry = index["DynamicWeChatSelfUse"]
+    history = entry["history"]
+    assert next(iter(history)) == f"v{entry['version']}", "新版本必须在 history 顶部"
     # 历史不能被清掉
     for old in ("v5.0.0", "v4.0.2", "v4.0.1", "v4.0.0", "v3.2.0"):
         assert old in history
@@ -482,7 +482,8 @@ def test_verify_code_page_has_input():
     # 内联 JS 要放进 onclick="..."，不能含双引号
     js = _module_constant("_VERIFY_CODE_SUBMIT_JS")
     assert '"' not in js
-    assert "__PID__" in js and "verify_code?code=" in js
+    assert "plugin/__PID__/verify_code" in js
+    assert "api.post(path,{code:code})" in js and "JSON.stringify({code:code})" in js
     assert "localStorage" in js  # 老版本前端的 fetch 回退
 
 
