@@ -3,14 +3,16 @@
 打桩隔离 MoviePilot / playwright / aiohttp / 网络，只验证纯逻辑分支。
 """
 import asyncio
-import io
 import json
 import os
 import sys
 import tempfile
 import threading
 import types
+from enum import Enum
 from unittest.mock import MagicMock
+
+from _dynamicwechat_ip_checks import check_trusted_ip_update
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -18,7 +20,7 @@ except Exception:
     pass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, "dynamicwechat-v3")
+SRC = os.path.join(HERE, "..", "plugins.v3", "dynamicwechatselfuse")
 
 
 def _stub(name, **attrs):
@@ -52,8 +54,9 @@ class _MsgType:
     Plugin = "Plugin"
 
 
-class _NotifChannel:
-    Wechat = "Wechat"
+class _NotifChannel(Enum):
+    Wechat = "微信"
+    Telegram = "Telegram"
 
 
 class _NotificationType:
@@ -123,6 +126,7 @@ class _Aiohttp:
 
 
 _stub("requests", get=None, post=None, RequestException=Exception)
+_stub("fastapi", Request=object)
 _stub("httpx2", AsyncClient=_AiohttpSession)
 _stub("playwright")
 _stub("playwright.async_api", async_playwright=None)
@@ -145,7 +149,7 @@ _stub("app.adapters.external.cookiecloud", CookieCloudHelper=MagicMock())
 _stub("app.plugins", _PluginBase=object)
 _stub("app.schemas")
 _stub("app.schemas.types", EventType=_EventType(), MessageType=_MsgType(),
-      NotificationChannel=_NotifChannel())
+      NotificationChannel=_NotifChannel)
 _stub("app.modules")
 _stub("app.modules.wechat", WeChat=object)
 _stub("app.plugins.dynamicwechat")
@@ -157,7 +161,7 @@ import shutil
 
 tmpdir = tempfile.mkdtemp()
 
-# v2 用相对导入 `from .helper import ...`，必须以「包」的方式加载
+# 插件用相对导入 `from .helper import ...`，必须以包的方式加载
 PKG_PARENT = os.path.join(tmpdir, "pkgs")
 PKG_NAME = "dwv3plugin"
 PKG_DIR = os.path.join(PKG_PARENT, PKG_NAME)
@@ -170,7 +174,7 @@ helper = importlib.import_module(f"{PKG_NAME}.helper")
 PyCookieCloud = helper.PyCookieCloud
 
 main = importlib.import_module(PKG_NAME)
-DynamicWeChat = main.DynamicWeChat
+DynamicWeChat = main.DynamicWeChatSelfUse
 
 PASS, FAIL = [], []
 
@@ -236,6 +240,7 @@ def new_plugin(settings_path, **attrs):
     p._file_lock = threading.Lock()
     p._notify_lock = threading.Lock()
     p._qr_lock = threading.Lock()
+    p._ip_update_lock = threading.Lock()
     p._saved_cookie = None
     p._cookie_valid = True
     p._cookie_invalid_notified = False
@@ -420,7 +425,7 @@ async def main_async():
     check("失败计数清零", ps._fail_count == 0)
 
     print("\n=== 8. 异常不清空 Cookie（原实现会误报失效）===")
-    sfe = os_plugin = os.path.join(tmpdir, "e.json")
+    sfe = os.path.join(tmpdir, "e.json")
     pe = new_plugin(sfe, _saved_cookie=list(DEAD), _my_send=FakeSender())
     await pe._persist_cookie(DEAD)
     FakeSender.titles.clear()
@@ -559,6 +564,8 @@ async def main_async():
     check("伪造域 notqq.com.evil.net 不被混入",
           all(m["name"] != "evil" for m in got), str(got))
 
+    await check_trusted_ip_update(check, new_plugin, PyCookieCloud, helper.IpLocationParser)
+
     print("\n" + "=" * 62)
     print(f"  通过 {len(PASS)} / {len(PASS) + len(FAIL)}")
     if FAIL:
@@ -568,5 +575,6 @@ async def main_async():
     print("=" * 62)
 
 
-asyncio.run(main_async())
-sys.exit(1 if FAIL else 0)
+if __name__ == "__main__":
+    asyncio.run(main_async())
+    sys.exit(1 if FAIL else 0)

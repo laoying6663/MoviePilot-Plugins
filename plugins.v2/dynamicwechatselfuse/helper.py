@@ -13,6 +13,7 @@ from Crypto.Cipher import AES
 
 import aiohttp
 
+from app.log import logger
 from app.modules.wechat import WeChat
 from app.schemas.types import NotificationType, MessageChannel
 
@@ -602,11 +603,11 @@ class IpLocationParser:
                 if 'China' in location or '中国' in location
             ]
             return ';'.join(china_ips)
-        except Exception as e:
+        except Exception:
             return ""
 
     # ---------- 同步文件操作方法（保留兼容） ----------
-    def _limit_and_deduplicate_ips(self, ips):
+    def limit_ips(self, ips):
         """去重并限制 IP 地址数量，最多保存 _max_ips 个 IP 地址"""
         unique_ips = list(dict.fromkeys(ips))
         return unique_ips[:self._max_ips]
@@ -627,13 +628,13 @@ class IpLocationParser:
         if isinstance(new_ips, str):
             new_ips = new_ips.split(";")
 
-        new_ips = self._limit_and_deduplicate_ips(new_ips)
+        new_ips = self.limit_ips(new_ips)
 
         def _mutate(data):
             data[field] = new_ips
 
         # 读-改-写走加锁路径，避免与 Cookie 保活并发时互相覆盖字段
-        PyCookieCloud.update_settings(self._settings_file_path, _mutate)
+        return PyCookieCloud.update_settings(self._settings_file_path, _mutate)
 
     def read_ips(self, field) -> str:
         """获取 JSON 文件中指定字段的所有 IP 地址，返回分号分隔的字符串"""
@@ -641,13 +642,13 @@ class IpLocationParser:
 
     def overwrite_ips(self, field, new_ips):
         """覆盖写入指定字段的新 IP 地址"""
-        self._overwrite_ips_in_json(field, new_ips)
+        return self._overwrite_ips_in_json(field, new_ips)
 
     def add_ips(self, field, new_ips):
         """增量添加指定字段中的 IP 地址"""
         current_ips = self.read_ips(field).split(";") if self.read_ips(field) else []
 
-        updated_ips = self._limit_and_deduplicate_ips(new_ips.split(";") + current_ips)
+        updated_ips = self.limit_ips(new_ips.split(";") + current_ips)
 
         self.overwrite_ips(field, updated_ips)
 

@@ -6,6 +6,7 @@ import re
 import base64
 import threading
 from datetime import datetime, timedelta
+from ipaddress import IPv4Address
 from typing import Optional, Tuple, List, Dict, Any
 
 import aiohttp
@@ -31,7 +32,7 @@ class DynamicWeChatSelfUse(_PluginBase):
     # 插件图标
     plugin_icon = "Wecom_A.png"
     # 插件版本
-    plugin_version = "2.1.9"
+    plugin_version = "2.1.10"
     # 插件作者
     plugin_author = "RamenRa, laoying6663"
     # 作者主页
@@ -74,8 +75,6 @@ class DynamicWeChatSelfUse(_PluginBase):
     _my_send = None
     # 多wan口支持
     wan2 = None
-    # 当前检测url
-    wan2_url = None
     # IP变动后发送通知开关
     _await_ip = False
     # 保存cookie
@@ -139,6 +138,7 @@ class DynamicWeChatSelfUse(_PluginBase):
     _file_lock: threading.Lock = None
     # 二维码运行状态锁
     _qr_lock: threading.Lock = None
+    _ip_update_lock: threading.Lock = None
     # 通知去重锁
     _notify_lock: threading.Lock = None
     # 停止标志
@@ -159,6 +159,14 @@ class DynamicWeChatSelfUse(_PluginBase):
         插件初始化，读取配置，停止旧任务，启动新服务
         :param config: 插件配置字典
         """
+        if not self.stop_service():
+            logger.warning("仍有后台任务未退出，跳过本次初始化")
+            return
+
+        self._enabled = False
+        self._onlyonce = False
+        self._await_ip = False
+        self._cc_server = None
         # 清空运行时状态（保留持久化数据）
         self._last_code = ""
         self._notification_token = ''
@@ -172,10 +180,12 @@ class DynamicWeChatSelfUse(_PluginBase):
         self._settings_file_path = self.get_data_path() / "settings.json"
         self.cfg = JsonFieldManager(self._settings_file_path)
         self._qr_running = False
-        self._stopping = False
         self._loops_started = False
         self._cookie_invalid_notified = False
         self._fail_count = 0
+        self._saved_cookie = None
+        self._cookie_valid = True
+        self._wechat_available = True
         # 恢复上次落盘的 Cookie，MoviePilot / 插件重启后无需重新扫码
         self._load_persisted_cookie()
 
@@ -190,6 +200,8 @@ class DynamicWeChatSelfUse(_PluginBase):
             self._file_lock = threading.Lock()
         if self._qr_lock is None:
             self._qr_lock = threading.Lock()
+        if self._ip_update_lock is None:
+            self._ip_update_lock = threading.Lock()
         if self._notify_lock is None:
             self._notify_lock = threading.Lock()
 
@@ -217,24 +229,18 @@ class DynamicWeChatSelfUse(_PluginBase):
         if self._my_send and not self._my_send.other_channel:
             self._await_ip = False
 
-        # 处理多WAN口
-        if "||wan" in self._input_id_list:
-            last_char = self._input_id_list[-1] if self._input_id_list else None
-            if isinstance(last_char, str) and last_char.isdigit():
-                max_ips = int(last_char)
-            else:
-                max_ips = 3
+        ids = self._input_id_list
+        if isinstance(ids, list):
+            self._input_id_list = ",".join(str(app_id) for app_id in ids)
+        elif not isinstance(ids, str):
+            self._input_id_list = ""
+        _, _, options = self._input_id_list.partition("||")
+        wan = re.fullmatch(r"wan(\d{1,3})?", options.strip())
+        self.wan2 = None
+        if wan:
+            max_ips = max(1, min(int(wan[1] or 3), 120))
             self.wan2 = IpLocationParser(self._settings_file_path, max_ips=max_ips)
-            self._current_ip_address = self.wan2.read_ips("ips")
-        else:
-            self.wan2 = None
-            self._current_ip_address = self.cfg.get("WECHAT_NOW_IP")
-
-        # 停止之前残留的任务，若未完全停止则跳过启动
-        if not self.stop_service():
-            logger.warning("仍有后台任务未退出，跳过启动新后台循环")
-            self.__update_config()
-            return
+        self._current_ip_address = self.cfg.get("WECHAT_NOW_IP")
 
         # 重置停止标志，使新任务可以启动
         self._stopping = False
@@ -247,8 +253,8 @@ class DynamicWeChatSelfUse(_PluginBase):
             return
 
         # 启用插件时启动后台循环和一次性任务
-        if (self._enabled or self._onlyonce) and self._input_id_list:
-            if self._enabled and not getattr(self, '_homepage_logged', False):
+        if self._enabled:
+            if not getattr(self, '_homepage_logged', False):
                 logger.info("全功能详细说明: https://github.com/RamenRa/MoviePilot-Plugins")
                 self._homepage_logged = True
             self._start_background_loops()
@@ -307,42 +313,7 @@ class DynamicWeChatSelfUse(_PluginBase):
             return
         saved = self._validate_cookie_entries(raw)
         if not saved:
-            logger.warning(f"落盘的 {len(raw)} 条 Cookie 全部不合法，已丢弃（否则每轮保活都会失败）")
-            # 注意 mutator 收到的是 update_settings 内部重新读到的 dict，
-            # 不能把这里读到的 data 捕获进去，否则 pop 作用在了一个已被丢弃的对象上。
-            PyCookieCloud.update_settings(
-                self._settings_file_path,
-                lambda fresh: fresh.pop(self._cookie_store_key, None),
-            )
-            return
-        if len(saved) != len(raw):
-            logger.warning(f"落盘 Cookie 中有 {len(raw) - len(saved)} 条不合法，已剔除")
-        self._saved_cookie = saved
-        self._cookie_valid = True
-        logger.info(f"已从本地恢复 {len(saved)} 条 Cookie")
-
-    def _load_persisted_cookie(self):
-        """
-        从插件 data 目录恢复上次落盘的 Cookie。
-
-        原实现的 _saved_cookie 只存在于内存，MoviePilot 或插件任何一次重载都会清空；
-        而关闭 CookieCloud 时 get_cookie_async 又直接返回 None。两者叠加：
-        重启后必然拿不到任何 Cookie，只能重新扫码。
-        """
-        try:
-            data = PyCookieCloud.read_settings(self._settings_file_path)
-        except Exception as e:
-            logger.debug(f"读取本地 Cookie 失败: {e}")
-            return
-        if data is None:
-            logger.warning("settings.json 无法解析，跳过恢复本地 Cookie")
-            return
-        raw = data.get(self._cookie_store_key)
-        if not raw:
-            return
-        saved = self._validate_cookie_entries(raw)
-        if not saved:
-            logger.warning(f"落盘的 {len(raw)} 条 Cookie 全部不合法，已丢弃")
+            logger.warning("本地 Cookie 数据无效，已丢弃")
             PyCookieCloud.update_settings(
                 self._settings_file_path,
                 lambda fresh: fresh.pop(self._cookie_store_key, None),
@@ -409,20 +380,8 @@ class DynamicWeChatSelfUse(_PluginBase):
         这些任务仅在用户点击保存或手动触发时执行一次
         """
         if self._onlyonce:
-            if self.wan2:
-                if not self._forced_update or not self._local_scan:
-                    logger.info("多网络出口检查需要时间较长，预计25秒内完成")
-
-                    # 顺序执行，避免 check 读取到旧的 wan2_url 或 IP 文件
-                    async def run_wan2_once():
-                        await self.write_wan2_ip()
-                        if not self._stopping:
-                            await self.check()
-
-                    self._start_bg_task(run_wan2_once())
-            else:
-                if not self._forced_update or not self._local_scan:
-                    self._start_bg_task(self.check())
+            if not self._forced_update and not self._local_scan:
+                self._start_bg_task(self.check())
             self._onlyonce = False
 
         if self._forced_update:
@@ -489,7 +448,7 @@ class DynamicWeChatSelfUse(_PluginBase):
     async def _check_ip_loop(self):
         """
         周期性检查IP的后台循环
-        多WAN模式时先刷新出口IP列表，再执行检查
+        每轮探测新出口 IP 并检查是否需要更新
         """
         tz = pytz.timezone(settings.TZ) if settings.TZ else pytz.utc
         try:
@@ -513,9 +472,6 @@ class DynamicWeChatSelfUse(_PluginBase):
             if self._stopping or not self._enabled:
                 break
             try:
-                # 多WAN模式：先刷新出口IP
-                if self.wan2:
-                    await self.write_wan2_ip()
                 await self.check()
             except asyncio.CancelledError:
                 break
@@ -632,7 +588,12 @@ class DynamicWeChatSelfUse(_PluginBase):
             event_data = event.event_data
             if not event_data or event_data.get("action") != "dynamicwechatselfuse":
                 return
+        if not self._qr_lock.acquire(blocking=False):
+            logger.info("已有扫码任务正在执行，跳过重复请求")
+            return
         context = None
+        self._verification_code = None
+        self._last_code = ""
         self._qr_running = True
         try:
             context = await self._launch_browser_context_with_retry(headless=True)
@@ -665,55 +626,29 @@ class DynamicWeChatSelfUse(_PluginBase):
         except Exception as e:
             logger.error(f"本地扫码任务失败: {e}")
         finally:
-            self._qr_running = False
-            if context:
-                await context.close()
-                await asyncio.sleep(0.5)
-
-    async def write_wan2_ip(self, event: Event = None):
-        """
-        获取多WAN出口IP并写入配置文件
-        从多个IP检测网站轮流获取，成功则更新 wan2_url
-        """
-        if not self._enabled:
-            logger.error("插件未开启")
-            return
-        if event:
-            event_data = event.event_data
-            if not event_data or event_data.get("action") != "dynamicwechatselfuse":
-                return
-        urls = ["https://ip.skk.moe/multi", "https://ip.m27.tech", "https://ip.orz.tools"]
-        random.shuffle(urls)
-        self.wan2_url = None
-        for url in urls:
-            context = None
             try:
-                context = await self._launch_browser_context_with_retry(headless=url != "https://ip.skk.moe/multi")
-                page = await context.new_page()
-                china_ips = await self.wan2.get_ipv4(page, url)
-                if china_ips:
-                    if await self._acquire_file_lock():
-                        try:
-                            await self.wan2.overwrite_ips_async("url_ip", china_ips)
-                            self.wan2_url = url
-                            break
-                        finally:
-                            self._file_lock.release()
-                    else:
-                        logger.warning(f"获取文件锁超时，放弃写入 {url} 的IP，尝试下一个")
-                        continue
-            except asyncio.CancelledError:
-                logger.debug("任务被取消，放弃写入多WAN IP")
-                return
-            except asyncio.TimeoutError as e:
-                logger.warning(f"{url} 多出口IP获取超时, Error: {e}")
-                continue
-            except Exception as e:
-                logger.warning(f"{url} 多出口IP获取失败, Error: {e}")
-            finally:
                 if context:
                     await context.close()
-                    await asyncio.sleep(0.5)
+            except Exception as e:
+                logger.debug(f"关闭本地扫码浏览器失败: {e}")
+            finally:
+                self._qr_running = False
+                self._verification_code = None
+                self._future_timestamp = 0
+                self._qr_code_image = None
+                self._qr_lock.release()
+
+    async def write_wan2_ip(self, event: Event = None):
+        """手动探测并记录多出口 IP。"""
+        if not self._enabled or not self.wan2:
+            return
+        if event and (event.event_data or {}).get("action") != "dynamicwechatselfuse":
+            return
+        url, ips = await self.get_ip_from_url()
+        if url:
+            if not await asyncio.to_thread(self.wan2.overwrite_ips, "url_ip", ips):
+                logger.warning("多出口 IP 检测结果未能写入本地设置")
+            logger.info(f"多出口 IP 检测成功: {url}")
 
     async def check(self, event: Event = None):
         """
@@ -730,9 +665,9 @@ class DynamicWeChatSelfUse(_PluginBase):
         # 情况1：cookie有效，正常检测IP并更新
         if self._cookie_valid:
             logger.info("开始检测公网IP")
-            if await self.CheckIP():
-                await self.ChangeIP()
-                self.__update_config()
+            target_ips = await self.CheckIP()
+            if target_ips:
+                await self.ChangeIP(target_ips)
             logger.info("----------------------本次任务结束----------------------")
             return
         # 情况2：cookie失效但启用了"IP变动后通知"
@@ -746,76 +681,35 @@ class DynamicWeChatSelfUse(_PluginBase):
         logger.info("Cookie已失效，本次不检查IP")
         await self._send_cookie_false()
 
-    async def CheckIP(self, func=None):
-        """
-        检测IP是否变化
-        多WAN模式从配置文件读取已保存的IP列表，单IP模式直接从网络获取
-        返回True表示IP已变化需要更新，否则False
-        """
-        if self.wan2:
-            # 多WAN模式：读取保存的url_ip和ips
-            if not await self._acquire_file_lock():
-                logger.warning("获取文件锁超时，跳过IP检查")
-                return False
-            try:
-                ip_address = await self.wan2.read_ips_async("url_ip")
-                # url用于日志展示，若为空则使用默认文本，不阻断检测
-                url = self.wan2_url or "已保存的多WAN检测结果"
-                saved_ips = await self.wan2.read_ips_async("ips")
-            finally:
-                self._file_lock.release()
-            if not ip_address or ip_address == "获取IP失败":
-                logger.error("获取IP失败 不操作可信IP")
-                return False
-            if url and ip_address:
-                logger.info(f"IP获取成功: {url}: {ip_address}")
-            if not self._ip_changed and func != "public":
-                logger.info("上次IP修改IP失败 继续尝试修改IP")
-                return True
-            if isinstance(ip_address, str):
-                url_ips = [ip for ip in ip_address.split(";") if ip]
-            else:
-                url_ips = [ip for ip in ip_address if ip]
-            if not url_ips:
-                return False
-            saved_ips_list = [ip for ip in saved_ips.split(";") if ip] if saved_ips else []
-            need_add = False
-            for ip in url_ips:
-                if ip not in saved_ips_list:
-                    need_add = True
-                    break
-            if need_add:
-                if not await self._acquire_file_lock():
-                    logger.warning("获取文件锁超时，无法添加新IP")
-                    return False
-                try:
-                    for ip in url_ips:
-                        if ip not in saved_ips_list:
-                            await self.wan2.add_ips_async("ips", ip)
-                finally:
-                    self._file_lock.release()
-                # 检测到IP变化，与单IP分支一致，标记微信通知不可用并重置通知标志
-                self._wechat_available = False
+    async def CheckIP(self, func=None) -> Optional[str]:
+        """返回本轮需要写入的可信 IP。探测失败时跳过本轮。"""
+        target_ips = await self._get_target_ips()
+        if not target_ips:
+            return None
+
+        if set(target_ips.split(";")) != set((self._current_ip_address or "").split(";")):
+            if self._wechat_available:
                 self._cookie_invalid_notified = False
-                return True
-            return False
-        else:
-            # 单IP模式：从网络获取当前公网IP
-            url, ip_address = await self.get_ip_from_url()
-            if not ip_address or ip_address == "获取IP失败" or not url:
-                logger.error("获取IP失败 不操作可信IP")
-                return False
-            if url and ip_address:
-                logger.info(f"IP获取成功: {url}: {ip_address}")
-            if not self._ip_changed and func != "public":
-                logger.info("上次IP修改IP失败 继续尝试修改IP")
-                return True
-            if ip_address != self._current_ip_address:
-                logger.info("检测到IP变化")
-                self._wechat_available = False
-                self._cookie_invalid_notified = False  # 重置通知标志
-                return True
-        return False
+            self._wechat_available = False
+            return target_ips
+        if not self._ip_changed and func != "public":
+            logger.info("上次未能更新全部应用，重试更新可信 IP")
+            return target_ips
+        return None
+
+    async def _get_target_ips(self) -> Optional[str]:
+        url, ips = await self.get_ip_from_url()
+        if not url or not ips or ips == "获取IP失败":
+            logger.warning("没有获得有效的公网 IP，跳过本轮")
+            return None
+        if self.wan2:
+            saved_ips = self._current_ip_address
+            if not saved_ips:
+                # 兼容旧版本仅存于 ips 字段的多出口记录。
+                saved_ips = await asyncio.to_thread(self.wan2.read_ips, "ips")
+            candidates = ips.split(";") + (saved_ips or "").split(";")
+            return ";".join(self.wan2.limit_ips(ip for ip in candidates if ip))
+        return ips
 
     async def try_connect_cc_async(self):
         """异步连接CookieCloud服务器"""
@@ -850,18 +744,13 @@ class DynamicWeChatSelfUse(_PluginBase):
             self._cc_server = None
             logger.error(f"CookieCloud连接失败: {e}")
 
-    async def get_ip_from_url(self) -> (str, str):
+    async def get_ip_from_url(self) -> Tuple[Optional[str], str]:
         """
-        从URL获取IP地址
-        多WAN分支：锁失败则继续尝试下一个URL，避免返回未保存的数据
+        从探测站点获取本轮公网 IP
         """
-        if isinstance(self._input_id_list, str) and "||" in self._input_id_list:
-            _, url_list = self._input_id_list.split("||", 1)
-            urls = url_list.split(",")
-        elif isinstance(self._input_id_list, list):
-            urls = self._input_id_list
-        else:
-            urls = self._ip_urls
+        _, _, options = self._input_id_list.partition("||")
+        custom_urls = [url.strip() for url in options.split(",") if url.strip()]
+        urls = custom_urls or self._ip_urls.copy()
         random.shuffle(urls)
         if not self.wan2:
             async with aiohttp.ClientSession() as session:
@@ -870,9 +759,11 @@ class DynamicWeChatSelfUse(_PluginBase):
                         async with session.get(url, timeout=aiohttp.ClientTimeout(total=3)) as response:
                             if response.status == 200:
                                 text = await response.text()
-                                ip_address = re.search(self._ip_pattern, text)
-                                if ip_address:
-                                    return url, ip_address.group()
+                                for candidate in re.findall(self._ip_pattern, text):
+                                    try:
+                                        return url, str(IPv4Address(candidate))
+                                    except ValueError:
+                                        continue
                     except Exception as e:
                         if "104" not in str(e) and 'Read timed out' not in str(e):
                             logger.warning(f"{url} 获取IP失败, Error: {e}")
@@ -887,31 +778,20 @@ class DynamicWeChatSelfUse(_PluginBase):
                     page = await context.new_page()
                     china_ips = await self.wan2.get_ipv4(page, url)
                     if china_ips:
-                        if await self._acquire_file_lock():
-                            try:
-                                await self.wan2.overwrite_ips_async("url_ip", china_ips)
-                                self.wan2_url = url
-                                return url, china_ips
-                            finally:
-                                self._file_lock.release()
-                        else:
-                            logger.warning(f"获取文件锁超时，放弃写入 {url} 的IP，尝试下一个")
-                            continue
-                except asyncio.CancelledError:
-                    logger.debug("任务被取消，放弃获取多WAN IP")
-                    return None, "获取IP失败"
+                        return url, china_ips
                 except asyncio.TimeoutError as e:
                     logger.warning(f"{url} 多出口IP获取超时, Error: {e}")
                 except Exception as e:
                     logger.warning(f"{url} 多出口IP获取失败, Error: {e}")
                 finally:
                     if context:
-                        await context.close()
-                        await asyncio.sleep(0.5)
-            self.wan2_url = None
+                        try:
+                            await context.close()
+                        except Exception as e:
+                            logger.debug(f"关闭多出口检测浏览器失败: {e}")
             return None, "获取IP失败"
 
-    async def find_qrc(self, page):
+    async def find_qrc(self, page, *, cache=True):
         """
         查找二维码图片
         返回二维码URL和过期时间，同时将图片数据保存到 _qr_code_image
@@ -929,14 +809,16 @@ class DynamicWeChatSelfUse(_PluginBase):
             qr_code_element = await frame.query_selector("img.qrcode_login_img")
             if qr_code_element:
                 qr_code_url = await qr_code_element.get_attribute('src')
+                if not qr_code_url:
+                    return None, None
                 if qr_code_url.startswith("/"):
                     qr_code_url = "https://work.weixin.qq.com" + qr_code_url
-                async with aiohttp.ClientSession() as session:
-                    # 必须设超时：这个调用会出现在保活路径上，无超时会一直挂着
-                    # 拖垮整轮保活
-                    async with session.get(qr_code_url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                        qr_code_data = await resp.read()
-                self._qr_code_image = io.BytesIO(qr_code_data)
+                if cache:
+                    async with aiohttp.ClientSession() as session:
+                        async with session.get(qr_code_url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                            resp.raise_for_status()
+                            qr_code_data = await resp.read()
+                    self._qr_code_image = io.BytesIO(qr_code_data)
                 refuse_time = (datetime.now() + timedelta(
                     seconds=self.QR_CODE_EXPIRE_SECONDS + self.QR_CODE_REFUSE_OFFSET)).strftime("%Y-%m-%d %H:%M:%S")
                 return qr_code_url, refuse_time
@@ -950,7 +832,7 @@ class DynamicWeChatSelfUse(_PluginBase):
             logger.warning(f"查找二维码异常: {e}")
             return None, None
 
-    async def ChangeIP(self):
+    async def ChangeIP(self, target_ips=None):
         """
         修改可信IP
         若二维码出现说明cookie失效，转通知用户；否则直接修改
@@ -965,7 +847,7 @@ class DynamicWeChatSelfUse(_PluginBase):
             page = await context.new_page()
             await page.goto(self._wechatUrl)
             await asyncio.sleep(3)
-            img_src, refuse_time = await self.find_qrc(page)
+            img_src, _ = await self.find_qrc(page, cache=False)
             if img_src:
                 if self._my_send:
                     self._ip_changed = False
@@ -979,7 +861,7 @@ class DynamicWeChatSelfUse(_PluginBase):
             else:
                 logger.info("尝试cookie登录")
                 if await self.check_login_status(page, ""):
-                    await self.click_app_management_buttons(page)
+                    await self.click_app_management_buttons(page, target_ips)
                 else:
                     logger.info("发生了意料之外的错误,请附上配置信息到github反馈")
                     await self._send_cookie_false()
@@ -1000,8 +882,7 @@ class DynamicWeChatSelfUse(_PluginBase):
         self._future_timestamp = 0
         # 1. 先从浏览器获取cookie（即使云端更新失败，也标记cookie有效）
         try:
-            current_url = page.url
-            # 取全量而非只取 current_url 命中的域，避免把多域名 Cookie 悄悄收窄
+            # 取全量而非只取当前页面的域，保留多域名 Cookie。
             current_cookies = await context.cookies()
             if current_cookies:
                 self._saved_cookie = current_cookies
@@ -1070,11 +951,13 @@ class DynamicWeChatSelfUse(_PluginBase):
         系统消息入队后也标记为已通知，避免重复提示。
         """
         with self._notify_lock:
+            self._cookie_valid = False
+            if self._await_ip and self._wechat_available:
+                return None
             if getattr(self, "_cookie_invalid_notified", False):
                 return None
             # 占位，防止并发
             self._cookie_invalid_notified = True
-            self._cookie_valid = False
 
         notified = False
         try:
@@ -1084,7 +967,7 @@ class DynamicWeChatSelfUse(_PluginBase):
                     self._my_send.send,
                     title="cookie已失效,请及时更新",
                     content="请在企业微信应用发送/push_qr, 验证码以'？'结束发送到企业微信应用。 如果使用'微信通知'请确保公网IP还没有变动",
-                    image=None, force_send=False
+                    image=None, force_send=True
                 )
                 if error:
                     logger.info(f"cookie失效通知发送失败,原因：{error}")
@@ -1099,7 +982,7 @@ class DynamicWeChatSelfUse(_PluginBase):
                         self._my_send.send,
                         title="cookie已失效,且微信通知失效",
                         content="请在企业微信应用发送/push_qr, 验证码以'？'结束发送到企业微信应用。",
-                        image=None, force_send=False, diy_channel=channel, diy_token=token
+                        image=None, force_send=True, diy_channel=channel, diy_token=token
                     )
                     if error:
                         logger.error(f"通道 {channel} 发送失败，原因：{error}")
@@ -1436,6 +1319,7 @@ class DynamicWeChatSelfUse(_PluginBase):
         检查登录状态，支持验证码输入
         根据任务类型（refresh_cookie / local_scanning / push_qr_code）执行不同逻辑
         """
+        interactive = task in ('local_scanning', 'push_qr_code')
         await asyncio.sleep(3)
         if task != 'refresh_cookie':
             logger.info("检查登录状态...")
@@ -1460,6 +1344,8 @@ class DynamicWeChatSelfUse(_PluginBase):
                     continue
         except Exception as e:
             logger.debug(f"登录检查异常: {e}")
+        if not interactive:
+            return False
         try:
             captcha_panel = await page.wait_for_selector('.receive_captcha_panel', timeout=5000)
             if captcha_panel:
@@ -1502,108 +1388,89 @@ class DynamicWeChatSelfUse(_PluginBase):
             # Python 先求值左侧，于是每次保活都会白白 requests.get 下载一次二维码图片，
             # 网络差时直接卡到超时。只有真正需要判断「用户是否扫码」的交互任务才去找二维码。
             if task not in ['refresh_cookie', 'local_scanning']:
-                img_src, _ = await self.find_qrc(page)
+                img_src, _ = await self.find_qrc(page, cache=False)
                 if img_src:
                     logger.warning("用户没有扫描二维码")
                     return False
         return False
 
-    async def click_app_management_buttons(self, page):
-        """
-        点击应用管理按钮，填入可信IP
-        多WAN口时将所有出口IP用分号拼接，符合企业微信支持多IP的格式（最多120个）
-        若获取IP失败则中止更新
-        """
+    async def click_app_management_buttons(self, page, target_ips=None):
+        """只有全部应用确认提交后，才保存本轮可信 IP。"""
+        if not self._ip_update_lock.acquire(blocking=False):
+            logger.info("已有可信 IP 更新正在进行，跳过重复请求")
+            return
+        try:
+            await self._apply_trusted_ips(page, target_ips)
+        finally:
+            self._ip_update_lock.release()
+
+    async def _apply_trusted_ips(self, page, target_ips):
         self._cookie_valid = True
         self._cookie_invalid_notified = False
         if self._my_send:
             self._my_send.reset_limit()
-        bash_url = "https://work.weixin.qq.com/wework_admin/frame#apps/modApiApp/"
-        buttons = [
-            ("//div[contains(@class, 'js_show_ipConfig_dialog')]//a[contains(@class, '_mod_card_operationLink') and text()='配置']",
-             "配置")
-        ]
-        # 获取当前IP地址，多WAN时加锁读取
-        if self.wan2:
-            ips_str = ""
-            if await self._acquire_file_lock():
-                try:
-                    ips_str = await self.wan2.read_ips_async("ips")
-                finally:
-                    self._file_lock.release()
-            else:
-                logger.warning("获取文件锁超时，重新获取公网IP")
-            ips_list = [ip for ip in ips_str.split(";") if ip] if ips_str else []
-            if ips_list:
-                self._current_ip_address = ";".join(ips_list)
-                logger.info(f"多WAN口检测到 {len(ips_list)} 个出口IP，全部填入可信IP")
-            else:
-                _, self._current_ip_address = await self.get_ip_from_url()
-                logger.warning("多WAN口未检测到有效IP，重新获取")
-        else:
-            _, self._current_ip_address = await self.get_ip_from_url()
+        self._ip_changed = False
 
-        # 校验IP有效性
-        ip_values = [ip for ip in str(self._current_ip_address).split(";") if ip]
-        if not ip_values or self._current_ip_address == "获取IP失败":
-            self._ip_changed = False
-            logger.error("未获取到有效公网IP，取消更新可信IP")
+        target_ips = target_ips or await self._get_target_ips()
+        if not target_ips:
             self.systemmessage.put("未获取到有效公网IP，取消更新可信IP，请检查网络或稍后重试")
             return
 
-        # 解析应用ID列表
-        if "||" in self._input_id_list:
-            parts = self._input_id_list.split("||", 1)
-            input_id_list = parts[0]
-        else:
-            input_id_list = self._input_id_list
-        id_list = input_id_list.split(",")
-        app_urls = [f"{bash_url}{app_id.strip()}" for app_id in id_list]
-        for app_url in app_urls:
-            app_id = app_url.split("/")[-1]
+        app_config, _, _ = self._input_id_list.partition("||")
+        app_ids = list(dict.fromkeys(app_id.strip() for app_id in app_config.split(",") if app_id.strip()))
+        if not app_ids:
+            logger.warning("未配置有效的企业微信应用 ID")
+            return
+
+        base_url = "https://work.weixin.qq.com/wework_admin/frame#apps/modApiApp/"
+        config_link = (
+            "//div[contains(@class, 'js_show_ipConfig_dialog')]"
+            "//a[contains(@class, '_mod_card_operationLink') and text()='配置']"
+        )
+        all_updated = True
+        for app_id in app_ids:
             if app_id.startswith("100000") and len(app_id) == 7:
-                self._ip_changed = False
-                logger.warning("请根据 https://github.com/RamenRa/MoviePilot-Plugins 的说明进行配置应用ID")
-                return
-            await page.goto(app_url)
-            await asyncio.sleep(2)
-            for xpath, name in buttons:
-                try:
-                    button = await page.wait_for_selector(xpath, timeout=5000)
-                    await button.click()
-                    await page.wait_for_selector('textarea.js_ipConfig_textarea', timeout=5000)
-                    input_area = page.locator('textarea.js_ipConfig_textarea')
-                    confirm = page.locator('.js_ipConfig_confirmBtn')
-                    await input_area.fill(self._current_ip_address)
-                    await confirm.click()
-                    await asyncio.sleep(3)
-                    self._ip_changed = True
-                except Exception as e:
-                    logger.error(f"未能找打开{app_url}或点击 '{name}' 按钮异常: {e}")
-                    self._ip_changed = False
-                    if "disabled" in str(e):
-                        logger.info(f"应用{app_id} 已被禁用,可能是没有设置接收api")
-            if self._ip_changed:
-                # 保存到配置文件
-                if await self._acquire_file_lock():
-                    try:
-                        await self.cfg.aupdate("WECHAT_NOW_IP", self._current_ip_address)
-                    finally:
-                        self._file_lock.release()
-                else:
-                    logger.warning("获取文件锁超时，跳过更新本地配置")
-                self._wechat_available = True
-                self._send_notification = False
-                masked_ips = [self.mask_ip(ip) for ip in self._current_ip_address.split(';')]
-                masked_ip_string = ";".join(masked_ips)
-                logger.info(f"应用: {app_id} 输入IP：" + self._current_ip_address)
-                if self._my_send and not self._my_send.quiet_flag:
-                    await asyncio.to_thread(
-                        self._my_send.send,
-                        title="更新可信IP成功",
-                        content='应用: ' + app_id + ' 输入IP：' + masked_ip_string,
-                        force_send=True, diy_channel="WeChat"
-                    )
+                logger.warning(f"应用 {app_id} 需要填写企业微信后台地址中的应用 ID")
+                all_updated = False
+                continue
+            try:
+                await page.goto(base_url + app_id)
+                button = await page.wait_for_selector(config_link, timeout=5000)
+                await button.click()
+                input_area = page.locator("textarea.js_ipConfig_textarea")
+                await input_area.fill(target_ips, timeout=5000)
+                await page.locator(".js_ipConfig_confirmBtn").click(timeout=5000)
+                await input_area.wait_for(state="hidden", timeout=5000)
+            except Exception as e:
+                all_updated = False
+                logger.warning(f"应用 {app_id} 更新可信 IP 失败: {e}")
+
+        if not all_updated:
+            return
+
+        def save_trusted_ips(data):
+            data["WECHAT_NOW_IP"] = target_ips
+            if self.wan2:
+                data["ips"] = target_ips.split(";")
+
+        if not await asyncio.to_thread(
+            PyCookieCloud.update_settings, self._settings_file_path, save_trusted_ips
+        ):
+            logger.warning("可信 IP 已提交，但本地状态保存失败，下次继续重试")
+            return
+
+        self._current_ip_address = target_ips
+        self._ip_changed = True
+        self._wechat_available = True
+        masked_ip = ";".join(self.mask_ip(ip) for ip in target_ips.split(";"))
+        for app_id in app_ids:
+            content = f"应用: {app_id} 输入IP：{masked_ip}"
+            logger.info(content)
+            if self._my_send and not self._my_send.quiet_flag:
+                await asyncio.to_thread(
+                    self._my_send.send, title="更新可信IP成功", content=content,
+                    force_send=True, diy_channel="WeChat"
+                )
 
     @staticmethod
     def mask_ip(ip):
