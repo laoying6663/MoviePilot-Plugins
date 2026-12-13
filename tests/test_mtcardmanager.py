@@ -1,0 +1,125 @@
+"""Offline checks for card-market request and pricing safeguards."""
+import importlib.util
+import sys
+import types
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+import requests
+
+
+@pytest.fixture
+def card_module(monkeypatch):
+    app = types.ModuleType("app")
+    app.__path__ = []
+    sdk = types.ModuleType("app.sdk")
+    sdk.__path__ = []
+    plugin = types.ModuleType("app.sdk.plugin")
+    plugin._PluginBase = type("_PluginBase", (), {})
+    for name, module in (("app", app), ("app.sdk", sdk), ("app.sdk.plugin", plugin)):
+        monkeypatch.setitem(sys.modules, name, module)
+    path = Path(__file__).resolve().parents[1] / "plugins.v3/mtcardmanager/__init__.py"
+    spec = importlib.util.spec_from_file_location("mtcardmanager_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module.MtCardManager._bucket, "acquire", lambda: None)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    return module
+
+
+def test_write_timeout_is_not_retried_and_invalidates_cache(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._get_api_key = lambda: "key"
+    post = Mock(side_effect=requests.Timeout("response lost"))
+    plugin._get_session = lambda: types.SimpleNamespace(post=post)
+    plugin._cache["old"] = (0, {})
+    result = plugin._ptcard("/api/pt-card/market/buy", {"orderId": 1})
+    assert not result["ok"] and "结果未知" in result["error"]
+    assert post.call_count == 1
+    assert post.call_args.kwargs["allow_redirects"] is False
+    assert not plugin._cache
+
+
+def test_rate_limit_is_not_retried(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._get_api_key = lambda: "key"
+    post = Mock(return_value=types.SimpleNamespace(status_code=429, headers={}))
+    plugin._get_session = lambda: types.SimpleNamespace(post=post)
+    assert not plugin._ptcard("/api/pt-card/summary", {})["ok"]
+    assert not plugin._ptcard("/api/pt-card/config", {})["ok"]
+    assert post.call_count == 1
+
+
+def test_cache_is_isolated_by_key_and_returns_copies(card_module):
+    plugin = card_module.MtCardManager()
+    key = ["one"]
+    plugin._get_api_key = lambda: key[0]
+    response = Mock(status_code=200)
+    response.json.return_value = {"code": "0", "data": {"cards": [1]}}
+    post = Mock(return_value=response)
+    plugin._get_session = lambda: types.SimpleNamespace(post=post)
+    first = plugin._ptcard("/api/pt-card/summary", {})
+    first["data"]["cards"].append(2)
+    assert plugin._ptcard("/api/pt-card/summary", {})["data"] == {"cards": [1]}
+    key[0] = "two"
+    plugin._ptcard("/api/pt-card/summary", {})
+    assert post.call_count == 2
+
+
+def test_cookie_policy_rejects_incoming_cookies(card_module):
+    policy = card_module._NoCookies()
+    assert policy.set_ok(None, None) is False
+    assert policy.return_ok(None, None) is False
+    session = card_module._ApiSession()
+    session.cookies.set("server-cookie", "sensitive", domain="example.com", path="/")
+    prepared = session.prepare_request(requests.Request(
+        "POST", "https://example.com/api", headers={"Cookie": "x=y", "Authorization": "Basic secret"}))
+    assert "Cookie" not in prepared.headers
+    assert "Authorization" not in prepared.headers
+
+
+def test_buy_parameters_and_disabled_trade_guard(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._ptcard = Mock(return_value={"ok": True, "data": {}})
+    assert not plugin.api_buy(order_id=1)["success"]
+    plugin._ptcard.assert_not_called()
+    plugin._enabled = True
+    assert plugin.api_buy(film_id="tt123", rarity="R", price=50, provenance="real")["success"]
+    assert plugin._ptcard.call_args.args[1] == {
+        "filmId": "tt123", "rarity": "R", "price": 50, "provenance": "real"}
+
+
+def test_incomplete_inventory_fails_closed(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._ptcard = Mock(side_effect=[
+        {"ok": True, "data": {"total": 101, "data": [{"id": i} for i in range(100)]}},
+        {"ok": False, "error": "network error"},
+    ])
+    with pytest.raises(RuntimeError, match="第 2 页"):
+        plugin._fetch_inventory()
+
+
+def test_price_uses_only_matching_variant_and_correct_fee(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._ptcard = lambda *_: {"ok": True, "data": {"data": [
+        {"filmId": "1", "rarity": "R", "provenance": "real", "title": "", "price": 100},
+        {"filmId": "2", "rarity": "R", "provenance": "real", "title": "", "price": 1},
+        {"filmId": "1", "rarity": "R", "provenance": "forged", "title": "", "price": 2},
+    ]}}
+    assert plugin._market_lowest("film", "R", "1", "real", "")[0] == 100
+    assert plugin._suggested_price("film", "R", "1", "real", "")[0] == 95
+    assert plugin._suggested_price("film", "R", "3", "real", "")[0] == 0
+
+
+def test_dump_plan_underprices_according_to_displayed_formula(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._fetch_inventory = lambda: [
+        {"id": 1, "filmId": "1", "rarity": "R", "provenance": "real"},
+        {"id": 2, "filmId": "1", "rarity": "R", "provenance": "real"},
+    ]
+    plugin._market_lowest = lambda *_: (100, [100])
+    plugin._recent_trades = lambda *_: []
+    row = plugin.api_dump_plan()["data"]["plan"][0]
+    assert row["suggestedNet"] == 94
+    assert row["suggestedList"] < 100

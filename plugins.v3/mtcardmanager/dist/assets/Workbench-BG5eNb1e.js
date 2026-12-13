@@ -430,14 +430,15 @@ function goDup() { tab.value = 'dup'; if (!dupGroups.value.length) loadDup(); }
 // 挂单
 function previewSell(row) { confirmRow.value = row; confirmCustomPrice.value = null; confirmVisible.value = true; }
 async function doSell() {
+  if (!Number.isSafeInteger(Number(confirmPrice.value)) || Number(confirmPrice.value) <= 0) { notify('请输入有效的卖家实收价格', 'warning'); return }
   pending.value = true;
   let ok = 0; const fails = [];
   try {
     for (const c of confirmRow.value.sellCards) {
       try {
         const r = await req('sell', 'post', { card_id: c.cardId, net_price: Number(confirmPrice.value) });
-        if (r?.success) ok++; else fails.push(`${c.title || c.cardId}: ${r?.message || '失败'}`);
-      } catch { fails.push(`${c.title || c.cardId}: 异常`); }
+        if (r?.success) ok++; else { fails.push(`${c.title || c.cardId}: ${r?.message || '失败'}`); break }
+      } catch { fails.push(`${c.title || c.cardId}: 结果未知，请先核对站点订单`); break }
     }
     confirmVisible.value = false;
     notify(`挂单完成：成功 ${ok}${fails.length ? `，失败 ${fails.length}（${fails[0]}）` : ''}`, fails.length ? 'warning' : 'success');
@@ -448,19 +449,20 @@ async function doSell() {
 // 撤单改价
 function openReprice(row) { repriceRow.value = row; repriceVisible.value = true; }
 async function doReprice() {
+  if (!Number.isSafeInteger(Number(repriceRow.value?.suggestedPrice)) || Number(repriceRow.value.suggestedPrice) <= 0) { notify('无可核实的建议价格，不能撤单改价', 'warning'); return }
   pending.value = true;
   let ok = 0; const fails = [];
   try {
     for (const o of repriceRow.value.listedOrders || []) {
       try {
         const cr = await req('cancel', 'post', { order_id: o.orderId });
-        if (!cr?.success) { fails.push(`撤单 ${o.orderId}: ${cr?.message || '失败'}`); continue }
+        if (!cr?.success) { fails.push(`撤单 ${o.orderId}: ${cr?.message || '失败'}`); break }
         const sr = await req('sell', 'post', { card_id: o.cardId, net_price: Number(repriceRow.value.suggestedPrice) });
-        if (sr?.success) ok++; else fails.push(`重挂 ${o.cardId}: ${sr?.message || '失败'}`);
-      } catch { fails.push(`${o.cardId}: 异常`); }
+        if (sr?.success) ok++; else { fails.push(`重挂 ${o.cardId}: ${sr?.message || '失败'}，请核对该卡`); break }
+      } catch { fails.push(`${o.cardId}: 结果未知，请核对站点订单`); break }
     }
     repriceVisible.value = false;
-    notify(`撤单改价完成：成功 ${ok}${fails.length ? `，失败 ${fails.length}` : ''}`, fails.length ? 'warning' : 'success');
+    notify(`撤单改价完成：成功 ${ok}${fails.length ? `，停止：${fails[0]}` : ''}`, fails.length ? 'warning' : 'success');
     await loadDup();
   } finally { pending.value = false; }
 }
@@ -472,7 +474,7 @@ async function doBuy() {
   try {
     const body = buyRow.value.orderId
       ? { order_id: buyRow.value.orderId }
-      : { film_id: buyRow.value.filmId, rarity: buyRow.value.rarity, price: Number(buyRow.value.price) };
+      : { film_id: buyRow.value.filmId, rarity: buyRow.value.rarity, provenance: buyRow.value.provenance || "", price: Number(buyRow.value.price) };
     const r = await req('buy', 'post', body);
     if (r?.success) { notify('买入成功'); buyVisible.value = false; await loadMarket(); }
     else notify(`买入失败：${r?.message || '未知错误'}`, 'error');
@@ -1538,6 +1540,7 @@ return (_ctx, _cache) => {
                     ]),
                     _: 1
                   }),
+                  __mf_12(_component_v_text_field, { modelValue: confirmCustomPrice.value, "onUpdate:modelValue": $event => (confirmCustomPrice.value = $event), type: "number", min: 1, label: "手动输入卖家实收价格（可选）", density: "compact" }),
                   (myOrders.value?.orderLimitWarn)
                     ? (__mf_15(), __mf_7(_component_v_alert, {
                         key: 0,
@@ -1553,7 +1556,7 @@ return (_ctx, _cache) => {
                     variant: "tonal",
                     class: "mt-3",
                     density: "compact",
-                    text: "确认后逐张挂单，失败项会单独提示，不中断整批。"
+                    text: "确认后逐张挂单，遇到失败或结果未知时停止，请先核对站点订单。"
                   })
                 ]),
                 _: 1
