@@ -1,3 +1,214 @@
 
-.mt-card[data-v-4872f32d] { font-size: 14px;
+/* MTeam 卡片管家：暖金 / 炭灰。所有规则严格限定在 .mt-card 作用域内，
+   表面与文字色取自 Vuetify 主题变量，深色与浅色主题下均可读。 */
+.mt-card {
+  min-width: 0;
+  max-width: 100%;
+  --mt-gold: #c19a4b;
+  --mt-gold-2: #e6c87e;
+  --mt-surface: rgb(var(--v-theme-surface, 255, 255, 255));
+  --mt-on: rgb(var(--v-theme-on-surface, 32, 29, 24));
+  --mt-muted: rgba(var(--v-theme-on-surface, 32, 29, 24), .68);
+  --mt-gold-ink: color-mix(in srgb, var(--mt-gold) 70%, var(--mt-on));
+  --mt-line: color-mix(in srgb, var(--mt-gold) 32%, rgba(var(--v-theme-on-surface, 32, 29, 24), .14));
+  --mt-tint: color-mix(in srgb, var(--mt-gold) 8%, var(--mt-surface));
+  --mt-tint-2: color-mix(in srgb, var(--mt-gold) 16%, var(--mt-surface));
+  --mt-shadow: 0 12px 32px rgba(43, 32, 12, .10), 0 2px 8px rgba(43, 32, 12, .06);
+  font-size: 14px;
+  line-height: 1.55;
+  letter-spacing: .01em;
+  color: var(--mt-on);
+}
+.mt-card *, .mt-card *::before, .mt-card *::after { box-sizing: border-box; }
+.mt-card ::selection { background: color-mix(in srgb, var(--mt-gold) 38%, transparent); }
+
+/* 文字层级 */
+.mt-card .text-h4, .mt-card .text-h5, .mt-card .text-h6 { color: var(--mt-on); font-weight: 700; letter-spacing: .01em; }
+.mt-card .text-subtitle-1, .mt-card .text-subtitle-2 { color: var(--mt-on); font-weight: 650; letter-spacing: .03em; }
+.mt-card .text-caption, .mt-card .text-medium-emphasis { color: var(--mt-muted) !important; }
+.mt-card .text-success { color: color-mix(in srgb, #2f9e63 76%, var(--mt-on)) !important; }
+.mt-card .text-warning { color: color-mix(in srgb, #d98a16 78%, var(--mt-on)) !important; }
+.mt-card .text-error { color: color-mix(in srgb, #d64545 78%, var(--mt-on)) !important; }
+.mt-card .text-info { color: color-mix(in srgb, #3d7bd6 78%, var(--mt-on)) !important; }
+
+/* 卡片与指标 */
+.mt-card .v-card {
+  border: 1px solid var(--mt-line);
+  border-radius: 18px;
+  background: linear-gradient(150deg, var(--mt-tint), var(--mt-surface) 58%);
+  box-shadow: var(--mt-shadow);
+  color: var(--mt-on);
+}
+.mt-card .v-card--variant-outlined { border-color: var(--mt-line); }
+.mt-card .v-card-title { padding: 16px 18px 6px; font-size: 15px; font-weight: 700; letter-spacing: .04em; }
+.mt-card .v-card-subtitle { padding-inline: 18px; color: var(--mt-muted); }
+.mt-card .v-card-text { padding: 12px 18px 18px; }
+.mt-card .v-card-actions { padding: 10px 14px 14px; gap: 8px; flex-wrap: wrap; }
+.mt-card .v-card .text-h4, .mt-card .v-card .text-h5 {
+  color: var(--mt-gold-ink);
+  font-size: clamp(24px, 4vw, 32px);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.mt-card .v-divider { border-color: var(--mt-line); opacity: .75; }
+
+/* 页签 */
+.mt-card .v-tabs {
+  border: 1px solid var(--mt-line);
+  border-radius: 999px;
+  background: var(--mt-tint);
+  padding: 4px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mt-gold) 22%, transparent);
+}
+.mt-card .v-tab {
+  min-height: 44px;
+  border-radius: 999px;
+  padding-inline: 18px;
+  color: var(--mt-muted);
+  font-weight: 600;
+  letter-spacing: .03em;
+  text-transform: none;
+}
+.mt-card .v-tab:hover { color: var(--mt-on); background: var(--mt-tint-2); }
+.mt-card .v-tab--selected, .mt-card .v-tab.v-btn--active {
+  background: linear-gradient(135deg, var(--mt-gold-2), var(--mt-gold));
+  color: #241b08 !important;
+  box-shadow: 0 6px 16px rgba(150, 112, 38, .28);
+}
+.mt-card .v-tab__slider { height: 3px; border-radius: 999px; background: var(--mt-gold-ink); }
+.mt-card .v-window { padding-top: 16px; }
+
+/* 按钮与触控 */
+.mt-card .v-btn {
+  min-height: 44px;
+  border-radius: 999px;
+  padding-inline: 18px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  text-transform: none;
+}
+.mt-card .v-btn--icon { min-width: 44px; padding-inline: 0; }
+.mt-card .v-btn.bg-primary {
+  background: linear-gradient(135deg, var(--mt-gold-2), var(--mt-gold));
+  color: #241b08;
+  box-shadow: 0 8px 20px rgba(150, 112, 38, .26);
+}
+.mt-card .v-btn.text-primary { color: var(--mt-gold-ink); }
+.mt-card .v-btn--variant-tonal.text-primary { background: var(--mt-tint-2); }
+.mt-card .v-btn--variant-outlined { border-color: var(--mt-line); }
+.mt-card .v-btn:active { transform: scale(.98); }
+.mt-card .v-btn--disabled { opacity: .55; }
+.mt-card .v-pagination .v-btn { min-width: 44px; }
+.mt-card a { color: var(--mt-gold-ink); text-underline-offset: 3px; }
+.mt-card :focus-visible { outline: 2px solid var(--mt-gold); outline-offset: 2px; }
+
+/* 标签、提示与列表 */
+.mt-card .v-chip { min-height: 30px; border: 1px solid var(--mt-line); border-radius: 999px; background: var(--mt-tint); font-weight: 600; }
+.mt-card .v-alert { border: 1px solid var(--mt-line); border-radius: 14px; box-shadow: var(--mt-shadow); }
+.mt-card .v-list { background: transparent; color: var(--mt-on); }
+.mt-card .v-list-item { min-height: 48px; border-radius: 12px; }
+.mt-card .v-list-item:hover { background: var(--mt-tint); }
+.mt-card .v-progress-linear { border-radius: 999px; color: var(--mt-gold); }
+.mt-card .v-skeleton-loader { background: var(--mt-tint); border-radius: 14px; }
+
+/* 表格：区域内横向滚动，不撑破页面 */
+.mt-card .v-table {
+  max-width: 100%;
+  border: 1px solid var(--mt-line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--mt-gold) 4%, var(--mt-surface));
+  box-shadow: var(--mt-shadow);
+  color: var(--mt-on);
+}
+.mt-card .v-table__wrapper {
+  overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-color: var(--mt-gold) transparent;
+  scrollbar-width: thin;
+}
+.mt-card .v-table__wrapper::-webkit-scrollbar { height: 8px; }
+.mt-card .v-table__wrapper::-webkit-scrollbar-thumb { background: var(--mt-gold); border-radius: 999px; }
+.mt-card .v-table__wrapper::-webkit-scrollbar-track { background: var(--mt-tint); border-radius: 999px; }
+.mt-card .v-table table { min-width: 620px; width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.mt-card .v-table th {
+  padding: 12px 14px;
+  background: var(--mt-tint-2);
+  color: var(--mt-gold-ink);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--mt-line);
+}
+.mt-card .v-table td {
+  padding: 11px 14px;
+  vertical-align: middle;
+  border-bottom: 1px solid color-mix(in srgb, var(--mt-line) 55%, transparent);
+}
+.mt-card .v-table tbody tr { transition: background-color .18s ease; }
+.mt-card .v-table tbody tr:hover { background: var(--mt-tint); }
+.mt-card .v-table tbody tr:last-child td { border-bottom: none; }
+.mt-card .v-table td .v-btn { min-height: 40px; padding-inline: 14px; }
+
+/* 单张卡片行情 */
+.mt-detail.v-card { max-height: min(90vh, 900px); overflow-y: auto; background: var(--mt-surface); color: var(--mt-on); border: 1px solid var(--mt-line); border-radius: 18px; }
+.mt-order-list { padding: 0 14px 14px; }
+.mt-order-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-top: 1px solid var(--mt-line); }
+.mt-order-main { min-width: 0; overflow-wrap: anywhere; }
+.mt-order-meta { color: var(--mt-muted); font-size: 12px; }
+.mt-order-price { color: var(--mt-gold-ink); font-variant-numeric: tabular-nums; font-weight: 700; }
+.mt-detail-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.mt-detail-stats > div { min-width: 0; padding: 10px; border: 1px solid var(--mt-line); border-radius: 12px; background: var(--mt-tint); }
+.mt-detail-stats strong, .mt-detail-stats span { display: block; overflow-wrap: anywhere; }
+.mt-detail-stats strong { color: var(--mt-gold-ink); font-variant-numeric: tabular-nums; }
+.mt-detail-stats span { color: var(--mt-muted); font-size: 12px; }
+.mt-detail-books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mt-detail-section { min-width: 0; padding: 12px; border: 1px solid var(--mt-line); border-radius: 14px; }
+.mt-detail-section:last-child { grid-column: 1 / -1; }
+.mt-detail .v-table table { min-width: 0; }
+
+/* 表单 */
+.mt-card .v-field { min-height: 48px; border-radius: 13px; background: color-mix(in srgb, var(--mt-gold) 4%, var(--mt-surface)); }
+.mt-card .v-field__outline { color: var(--mt-line); }
+.mt-card .v-field--focused .v-field__outline { color: var(--mt-gold); }
+.mt-card .v-field .v-label { color: var(--mt-muted); }
+.mt-card .v-field input, .mt-card .v-field textarea { color: var(--mt-on); }
+.mt-card .v-input__details { padding-inline: 4px; color: var(--mt-muted); }
+.mt-card .v-selection-control--dirty .v-switch__track { background: var(--mt-gold); }
+.mt-card .v-selection-control--dirty .v-switch__thumb { background: #fff8e8; color: var(--mt-gold-ink); }
+.mt-card .v-selection-control--dirty .v-checkbox-btn, .mt-card .v-selection-control--dirty .v-radio { color: var(--mt-gold-ink); }
+
+/* 手机屏幕 */
+@media (max-width: 640px) {
+  .mt-detail-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mt-detail-books { grid-template-columns: minmax(0, 1fr); }
+  .mt-detail-section:last-child { grid-column: auto; }
+  .mt-card .v-card { border-radius: 14px; }
+  .mt-card .v-card-title { padding: 14px 14px 4px; }
+  .mt-card .v-card-subtitle { padding-inline: 14px; }
+  .mt-card .v-card-text { padding: 10px 14px 14px; }
+  .mt-card .v-card-actions { padding: 8px 10px 12px; }
+  .mt-card .v-tab { min-height: 44px; padding-inline: 13px; font-size: 13px; }
+  .mt-card .v-window { padding-top: 12px; }
+  .mt-card .v-btn { min-height: 44px; padding-inline: 15px; }
+  .mt-card .v-table { border-radius: 13px; }
+  .mt-card .v-table table { min-width: 560px; }
+  .mt-detail .v-table table { min-width: 0; }
+  .mt-card .v-table th, .mt-card .v-table td { padding: 10px 12px; font-size: 13px; }
+  .mt-card .v-field input, .mt-card .v-field textarea { font-size: 16px; }
+}
+@media (max-width: 420px) {
+  .mt-card .v-card .text-h4, .mt-card .v-card .text-h5 { font-size: 23px; }
+  .mt-card .v-chip { min-height: 28px; font-size: 12px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .mt-card .v-card { transition: border-color .2s ease, box-shadow .2s ease; }
+  .mt-card .v-card:hover { border-color: color-mix(in srgb, var(--mt-gold) 55%, transparent); }
+  .mt-card .v-btn { transition: transform .15s ease, box-shadow .2s ease, background-color .2s ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mt-card *, .mt-card *::before, .mt-card *::after { transition: none; animation: none; }
 }

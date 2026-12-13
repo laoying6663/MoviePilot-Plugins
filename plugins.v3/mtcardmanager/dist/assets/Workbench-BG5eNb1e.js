@@ -291,6 +291,8 @@ const dupSummaryLoaded = __mf_2(false);
 const trades = __mf_2(null);
 const tradesLoading = __mf_2(false);
 const myOrders = __mf_2(null);
+const myOrdersError = __mf_2('');
+const myOrdersLoading = __mf_2(false);
 const cfg = __mf_2(null);
 const pending = __mf_2(false);
 
@@ -300,6 +302,10 @@ const marketRarity = __mf_2('');
 const marketData = __mf_2(null);
 const marketSearched = __mf_2(false);
 const marketLoading = __mf_2(false);
+const detailVisible = __mf_2(false);
+const detailLoading = __mf_2(false);
+const detailRow = __mf_2(null);
+const detailBook = __mf_2(null);
 
 // 全市场行情列表（免搜索直出）
 const mlist = __mf_2({ rows: [], page: 1, totalPages: 1, total: 0 });
@@ -390,9 +396,9 @@ async function loadDup() {
   dupLoading.value = true;
   try {
     const r = await req('dup-plan');
-    if (r?.success) { dupGroups.value = r.data; dupSummaryLoaded.value = true; await loadMyOrders(); }
+    if (r?.success) { dupGroups.value = r.data; dupSummaryLoaded.value = true; }
     else notify(r?.message || '重复卡加载失败', 'error');
-  } finally { dupLoading.value = false; }
+  } finally { dupLoading.value = false; await loadMyOrders(); }
 }
 async function loadDupPrice(group) {
   if (dupPriceLoading.value || !group.marketAvailable || !group.sellCards?.length) return;
@@ -410,7 +416,39 @@ async function loadDupPrice(group) {
   } finally { dupPriceLoading.value = false; }
 }
 async function loadMyOrders() {
-  try { const r = await req('myorders'); if (r?.success) myOrders.value = r.data; } catch {}
+  myOrdersLoading.value = true;
+  myOrdersError.value = '';
+  try {
+    const r = await req('myorders');
+    if (r?.success) myOrders.value = r.data;
+    else { myOrders.value = null; myOrdersError.value = r?.message || '已挂单加载失败'; }
+  } catch (e) {
+    myOrders.value = null;
+    myOrdersError.value = e?.message ? `已挂单加载失败：${e.message}` : '已挂单加载失败';
+  } finally { myOrdersLoading.value = false; }
+}
+async function cancelOne(order) {
+  if (pending.value) return;
+  if (!window.confirm(`确认撤单？\n${order.filmName || '未知片名'} ${order.rarity || ''}\n价格：${fmt(order.price)}\n订单号：${order.orderId}`)) return;
+  pending.value = true;
+  try {
+    const r = await req('cancel', 'post', { order_id: order.orderId });
+    if (r?.success) {
+      notify('撤单成功');
+      try { await loadDup(); } catch { notify('撤单成功，但刷新失败，请手动刷新', 'warning'); }
+    } else {
+      const message = r?.message || '未知错误';
+      notify(`撤单失败：${message}`, 'error');
+      if (message.includes('结果未知')) {
+        myOrders.value = null;
+        myOrdersError.value = '撤单结果未知，请先到站点核对后再刷新';
+      } else await loadMyOrders();
+    }
+  } catch {
+    notify('撤单结果未知，请核对站点订单', 'error');
+    myOrders.value = null;
+    myOrdersError.value = '撤单结果未知，请先到站点核对后再刷新';
+  } finally { pending.value = false; }
 }
 async function loadTrades() {
   tradesLoading.value = true;
@@ -443,11 +481,35 @@ async function loadMlist(page = 1) {
     else notify(r?.message || '全市场行情加载失败', 'error');
   } finally { mlistLoading.value = false; }
 }
-// 从全市场列表点「详情」：带片名+稀有度去查单片深度行情
-function focusDetail(row) {
-  marketQuery.value = row.filmName || '';
-  marketRarity.value = row.rarity || '';
-  loadMarket();
+// 从全市场列表点「详情」：按 filmId+稀有度+来源查订单簿（卖盘/买盘/近期成交）
+async function focusDetail(row) {
+  if (!row.filmId || !row.rarity || !row.provenance) { notify('卡片信息不完整，无法查询详情', 'error'); return; }
+  if (detailLoading.value) return;
+  detailRow.value = row;
+  detailBook.value = null;
+  detailVisible.value = true;
+  detailLoading.value = true;
+  try {
+    const qs = `film_id=${encodeURIComponent(row.filmId)}&rarity=${encodeURIComponent(row.rarity)}&provenance=${encodeURIComponent(row.provenance)}`;
+    const r = await req(`orderbook?${qs}`);
+    if (!r?.success) { detailVisible.value = false; notify(r?.message || '详情加载失败', 'error'); return; }
+    detailBook.value = r.data || {};
+  } catch (e) {
+    detailVisible.value = false;
+    notify(e?.message || '详情加载失败', 'error');
+  } finally { detailLoading.value = false; }
+}
+function detailPrice(item) {
+  if (Array.isArray(item)) return item[0];
+  return item && typeof item === 'object' ? (item.price ?? item.tradePrice) : item;
+}
+function detailCount(item) {
+  if (Array.isArray(item)) return item[1];
+  return item && typeof item === 'object' ? (item.quantity ?? item.count ?? item.qty ?? item.size) : null;
+}
+function detailTime(item) {
+  return item && typeof item === 'object' && !Array.isArray(item)
+    ? (item.tradedAt ?? item.createdDate ?? item.createdAt ?? item.time ?? '—') : '—';
 }
 __mf_18(tab, (v) => { if (v === 'market' && !mlistLoaded.value) { mlistLoaded.value = true; loadMlist(1); } });
 function goDup() { tab.value = 'dup'; if (!dupGroups.value.length) loadDup(); }
@@ -739,6 +801,34 @@ return (_ctx, _cache) => {
                 class: "mb-3",
                 density: "compact",
                 text: "同片同稀有度留 1 张（优先薪王）。我的挂牌价 < 近期成交价 标红提示可能被秒扫；无真实成交时不标红。"
+              }),
+              __mf_12(_component_v_card, { variant: "outlined", class: "mb-3" }, {
+                default: __mf_19(() => [
+                  __mf_12(_component_v_card_title, { class: "text-subtitle-2 py-2" }, {
+                    default: __mf_19(() => [__mf_11("已挂单" + (myOrders.value ? "（" + __mf_4(myOrders.value.orders?.length || 0) + "）" : ""), 1)]),
+                    _: 1
+                  }),
+                  (myOrders.value?.orders?.length)
+                    ? (__mf_15(), __mf_9("div", { key: 0, class: "mt-order-list" }, myOrders.value.orders.map(o =>
+                        __mf_10("div", { class: "mt-order-row", key: o.orderId }, [
+                          __mf_10("div", { class: "mt-order-main" }, [
+                            __mf_10("div", { class: "font-weight-medium" }, __mf_4(o.filmName || '—')),
+                            __mf_10("div", { class: "mt-order-meta" }, __mf_4(o.rarity || '—') + " · 订单 " + __mf_4(o.orderId || '—')),
+                            __mf_10("div", { class: "mt-order-price" }, "挂牌 " + __mf_4(fmt(o.price)))
+                          ]),
+                          __mf_12(_component_v_btn, {
+                            size: "small", color: "warning", variant: "tonal",
+                            loading: pending.value, disabled: pending.value || !o.orderId,
+                            onClick: () => cancelOne(o)
+                          }, { default: __mf_19(() => [__mf_11("撤单")]), _: 1 })
+                        ])
+                      )))
+                    : (__mf_15(), __mf_9("div", { key: 1, class: "px-4 pb-3 text-medium-emphasis" }, [
+                        __mf_11(__mf_4(myOrdersLoading.value ? "正在加载挂单…" : myOrdersError.value || (myOrders.value ? "暂无已挂单" : "已挂单尚未加载"))),
+                        myOrdersError.value ? __mf_12(_component_v_btn, { size: "small", variant: "text", onClick: loadMyOrders }, { default: __mf_19(() => [__mf_11("刷新")]), _: 1 }) : __mf_8("", true)
+                      ]))
+                ]),
+                _: 1
               }),
               __mf_10("div", _hoisted_12, [
                 __mf_12(_component_v_chip_group, {
@@ -1519,6 +1609,50 @@ return (_ctx, _cache) => {
           })
         ]),
         _: 1
+      }, 8, ["modelValue"]),
+      __mf_12(_component_v_dialog, {
+        modelValue: detailVisible.value,
+        "onUpdate:modelValue": value => { detailVisible.value = value; },
+        "max-width": "760"
+      }, {
+        default: __mf_19(() => [
+          __mf_12(_component_v_card, { class: "mt-card mt-detail pa-4" }, {
+            default: __mf_19(() => [
+              __mf_12(_component_v_card_title, { class: "text-h6" }, {
+                default: __mf_19(() => [__mf_11(__mf_4(detailRow.value?.filmName || '卡片行情'))]), _: 1
+              }),
+              __mf_10("div", { class: "text-caption mb-3" }, __mf_4(detailRow.value?.rarity || '—') + " · " + __mf_4(detailRow.value?.title || '—') + " · " + __mf_4(detailRow.value?.provenance || '—')),
+              __mf_10("div", { class: "mt-detail-stats" }, [
+                __mf_10("div", null, [__mf_10("strong", null, __mf_4(fmt(detailRow.value?.lowestAsk))), __mf_10("span", null, "最低卖价")]),
+                __mf_10("div", null, [__mf_10("strong", null, __mf_4(fmt(detailRow.value?.highestBid))), __mf_10("span", null, "最高买价")]),
+                __mf_10("div", null, [__mf_10("strong", null, __mf_4(fmt(detailRow.value?.last))), __mf_10("span", null, "最近成交")]),
+                __mf_10("div", null, [__mf_10("strong", null, __mf_4(fmt(detailRow.value?.vol24h))), __mf_10("span", null, "24 小时成交量")])
+              ]),
+              detailLoading.value ? __mf_12(_component_v_progress_linear, { indeterminate: true, class: "my-4" }) : __mf_8("", true),
+              detailBook.value ? __mf_10("div", { class: "mt-detail-books" }, [
+                ...[['卖盘', detailBook.value.asks], ['买盘', detailBook.value.bids], ['近期成交', detailBook.value.recentTrades]].map(([label, items]) =>
+                  __mf_10("section", { class: "mt-detail-section", key: label }, [
+                    __mf_10("div", { class: "text-subtitle-2 mb-2" }, label),
+                    Array.isArray(items) && items.length
+                      ? __mf_12(_component_v_table, { density: "compact" }, {
+                          default: __mf_19(() => [
+                            __mf_10("thead", null, [__mf_10("tr", null, [__mf_10("th", null, "价格"), __mf_10("th", null, label === '近期成交' ? "时间" : "数量")])]),
+                            __mf_10("tbody", null, items.map((item, index) => __mf_10("tr", { key: index }, [
+                              __mf_10("td", null, __mf_4(fmt(detailPrice(item)))),
+                              __mf_10("td", null, __mf_4(label === '近期成交' ? detailTime(item) : fmt(detailCount(item))))
+                            ])))
+                          ]), _: 1
+                        })
+                      : __mf_10("div", { class: "text-caption" }, "暂无数据")
+                  ]))
+              ]) : __mf_8("", true),
+              __mf_10("div", { class: "text-caption mt-3" }, "行情按所选卡片查询，实际交易请再次核对站点价格。"),
+              __mf_12(_component_v_card_actions, { class: "justify-end" }, {
+                default: __mf_19(() => [__mf_12(_component_v_btn, { onClick: () => { detailVisible.value = false; } }, { default: __mf_19(() => [__mf_11("关闭")]), _: 1 })]), _: 1
+              })
+            ]), _: 1
+          })
+        ]), _: 1
       }, 8, ["modelValue"]),
       __mf_12(_component_v_dialog, {
         modelValue: confirmVisible.value,

@@ -176,3 +176,18 @@ def test_duplicate_market_reports_limit_without_further_requests(card_module):
     result = plugin.api_dup_price("f1", "film", "R", "real", "")
     assert not result["success"] and "限流" in result["message"]
     plugin._recent_trades.assert_not_called()
+
+
+def test_orderbook_uses_selected_card_variant(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._ptcard = Mock(return_value={"ok": True, "data": {
+        "asks": [{"price": 45000, "count": 2}],
+        "bids": [{"price": 38000, "count": 1}],
+        "recentTrades": [{"price": 44100}],
+    }})
+    result = plugin.api_orderbook("film-1", "SR", "forged")
+    plugin._ptcard.assert_called_once_with("/api/pt-card/market/orderbook", {
+        "filmId": "film-1", "rarity": "SR", "provenance": "forged"})
+    assert result["data"]["asks"][0]["price"] == 45000
+    assert result["data"]["bids"][0]["price"] == 38000
+    assert result["data"]["recentTrades"][0]["price"] == 44100
