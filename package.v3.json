@@ -146,13 +146,20 @@
   },
   "MtCardManager": {
     "name": "MTeam卡片管家（自用版）",
-    "description": "M-Team 收藏卡管家：总览(稀有度分布) / 重复卡挂单(三价对照防扫) / 全市场行情(免搜索直出+排序) / 市场行情(手动确认买卡) / 我的成交 / 设置。只用 API Key，不用 Cookie。",
+    "description": "管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录。",
     "labels": "卡片,PT,魔力争霸",
-    "version": "1.2.3",
+    "version": "1.2.4",
     "icon": "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/MtCardManager.png",
     "author": "cqyykj, laoying6663",
     "level": 1,
     "v3": true,
-    "system_version": ">=3.0.0"
+    "system_version": ">=3.0.0",
+    "history": {
+      "v1.2.4": "补充版本历史，精简插件介绍。",
+      "v1.2.3": "更换透明背景卡牌图标。",
+      "v1.2.2": "优化接口限流、交易保护和价格建议。",
+      "v1.2.1": "更新作者信息和仓库链接。",
+      "v1.2.0": "导入 MTeam 卡片管家自用版。"
+    }
   }
 }
