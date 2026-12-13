@@ -21,7 +21,6 @@ import html as _html
 import json
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 # 仓库根目录：tests/test_wecomnotify.py -> 上一级即仓库根
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -183,8 +182,7 @@ REMOVED_WECOM_FIELDS = {
 
 # 保活相关字段（必须原样保留）
 KEEPALIVE_FIELDS = {
-    "enabled", "onlyonce", "cron", "refresh_cron", "notification_token",
-    "notify_channels", "wechat_userid", "await_ip", "forced_update",
+    "enabled", "onlyonce", "cron", "refresh_cron", "forced_update",
     "local_scan", "input_id_list", "cookie_header", "use_cookiecloud",
 }
 
@@ -327,14 +325,7 @@ def test_get_form_has_no_wecom_models():
 def test_get_form_model_has_no_wecom_keys():
     fn = _extract_function("get_form")
 
-    class _FormHost(DynamicWeChatSelfUse):
-        # 有第三方通道时 await_ip 才会渲染；这里给个真值以便断言字段全集
-        _my_send = SimpleNamespace(other_channel=True)
-
-        def _mp_channel_options(self):
-            return []
-
-    _conf, model = fn(_FormHost())
+    _conf, model = fn(DynamicWeChatSelfUse())
     # 默认模型仍保留 cookie_header（落库用），只是配置页没有对应控件
     assert set(model) == KEEPALIVE_FIELDS
 
@@ -352,9 +343,6 @@ def test_update_config_writes_all_keepalive_fields():
     host = DynamicWeChatSelfUse()
     for field in KEEPALIVE_FIELDS:
         setattr(host, "_" + field, None)
-    host._manual_token = ""
-    host._notify_channels = []
-    host._wechat_userid = ""
     host._refresh_cron = ""
     host._input_id_list = ""
     host._cookie_header = ""
@@ -363,25 +351,6 @@ def test_update_config_writes_all_keepalive_fields():
     fn(host)
     saved = host.saved_config
     assert set(saved) == KEEPALIVE_FIELDS, sorted(set(saved) ^ KEEPALIVE_FIELDS)
-
-
-def test_update_config_persists_manual_token_not_composed():
-    """落库必须是用户原始输入，否则每保存一次就把 token 叠加一遍。"""
-    fn = _extract_function("__update_config")
-    host = DynamicWeChatSelfUse()
-    for field in KEEPALIVE_FIELDS:
-        setattr(host, "_" + field, None)
-    host._manual_token = "SCTxxxx"
-    host._notification_token = "Wechat||SCTxxxx"
-    host._notify_channels = ["Wechat"]
-    host._wechat_userid = ""
-    host._refresh_cron = ""
-    host._input_id_list = ""
-    host._cookie_header = ""
-    host._cron = ""
-    fn(host)
-    assert host.saved_config["notification_token"] == "SCTxxxx"
-    assert host.saved_config["notify_channels"] == ["Wechat"]
 
 
 def test_get_page_has_no_wecom_panel():
@@ -796,13 +765,6 @@ def test_manual_cookie_fallback_kept():
     body = ast.unparse(_class_node(_host_source(), "DynamicWeChatSelfUse"))
     assert "_cookie_header" in body
     assert "use_cookiecloud" in body
-
-
-def test_await_ip_needs_other_channel():
-    """没有第三方通道时 await_ip 无意义，init_plugin 里会强制关闭。"""
-    cls_node = _class_node(_host_source(), "DynamicWeChatSelfUse")
-    body = ast.unparse(_func_node(cls_node, "init_plugin"))
-    assert "self._await_ip = False" in body
 
 
 # ========================================================================

@@ -31,9 +31,9 @@ from app.sdk.config import settings
 from app.sdk.events import Event, eventmanager
 from app.sdk.logging import logger
 from app.sdk.plugin import _PluginBase
-from app.schemas.types import EventType, NotificationChannel
+from app.schemas.types import EventType, MessageType, NotificationChannel
 
-from .helper import PyCookieCloud, MySender, IpLocationParser, JsonFieldManager
+from .helper import PyCookieCloud, IpLocationParser, JsonFieldManager
 
 
 # 详情页「短信验证码」卡片模板。
@@ -100,15 +100,15 @@ class DynamicWeChatSelfUse(_PluginBase):
     # 插件描述
     plugin_desc = ("动态维护企业微信应用可信IP并保活 Cookie，支持 CookieCloud / 扫码登录；"
                    "扫码需要短信验证时详情页会自动弹出验证码输入框。"
-                   "通知请使用 MoviePilot 内置的微信通知渠道")
+                   "通知统一通过 MoviePilot 内置的微信渠道发送")
     # 插件图标
     plugin_icon = "Wecom_A.png"
     # 插件版本
-    plugin_version = "5.0.4"
+    plugin_version = "5.0.5"
     # 插件作者
     plugin_author = "RamenRa, laoying6663"
     # 作者主页
-    author_url = "https://github.com/RamenRa/MoviePilot-Plugins"
+    author_url = "https://github.com/laoying6663/MoviePilot-Plugins"
     # 插件配置项ID前缀
     plugin_config_prefix = "dynamicwechatselfuse_"
     # 加载顺序
@@ -150,25 +150,10 @@ class DynamicWeChatSelfUse(_PluginBase):
     _local_scan = False
     # 类初始化时添加标记变量
     _is_special_upload = False
-    # 聚合通知
-    _my_send = None
     # 多wan口支持
     wan2 = None
-    # IP变动后发送通知开关
-    _await_ip = False
     # 保存cookie
     _saved_cookie = None
-    # 通知方式token/api（组合后的运行时值，仅内存）
-    _notification_token = ''
-    # 用户在表单里原始填写的第三方 Token（落库用，不能存组合结果）
-    _manual_token = ''
-    # 勾选的 MoviePilot 通知渠道（枚举名列表）
-    _notify_channels = []
-    # 企业微信指定接收人 userid（可选）
-    _wechat_userid = ''
-    # 标记企业微信通知可用
-    _wechat_available = True
-
     # 匹配ip地址的正则
     _ip_pattern = r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b'
     # 获取ip地址的网址列表
@@ -248,11 +233,6 @@ class DynamicWeChatSelfUse(_PluginBase):
     # 类级别锁，用于串行化浏览器启动环境变量修改
     _browser_env_lock = threading.Lock()
 
-    if hasattr(settings, 'VERSION_FLAG'):
-        version = settings.VERSION_FLAG  # V2
-    else:
-        version = "v1"
-
     def init_plugin(self, config: dict = None):
         """
         插件初始化，读取配置，停止旧任务，启动新服务
@@ -264,14 +244,9 @@ class DynamicWeChatSelfUse(_PluginBase):
 
         self._enabled = False
         self._onlyonce = False
-        self._await_ip = False
         self._cc_server = None
-        self._manual_token = ""
-        self._notify_channels = []
-        self._wechat_userid = ""
         # 清空运行时状态（保留持久化数据）
         self._last_code = ""
-        self._notification_token = ''
         self._cron = '*/10 * * * *'
         # 保活周期先回落默认值，再读配置；配置非法时不至于让插件起不来
         self._refresh_cron = self._default_refresh_cron
@@ -290,7 +265,6 @@ class DynamicWeChatSelfUse(_PluginBase):
         self._fail_count = 0
         self._saved_cookie = None
         self._cookie_valid = True
-        self._wechat_available = True
 
         # 初始化实例级后台任务容器
         if self._bg_tasks is None:
@@ -311,7 +285,6 @@ class DynamicWeChatSelfUse(_PluginBase):
         # 读取配置
         if config:
             self._enabled = config.get("enabled")
-            self._notification_token = config.get("notification_token")
             self._cron = config.get("cron")
             self._onlyonce = config.get("onlyonce")
             # 必须兜底成 str：键缺失时 config.get 返回 None，下游 `"||wan" in xxx`
@@ -322,48 +295,10 @@ class DynamicWeChatSelfUse(_PluginBase):
             self._local_scan = config.get("local_scan")
             self._use_cookiecloud = config.get("use_cookiecloud")
             self._cookie_header = config.get("cookie_header")
-            self._await_ip = config.get("await_ip")
             # Cookie 保活周期（风控敏感项：不填则沿用默认 */10）
             refresh_cron = config.get("refresh_cron")
             if refresh_cron and str(refresh_cron).strip():
                 self._refresh_cron = str(refresh_cron).strip()
-
-            # 通知方式：勾选的 MoviePilot 渠道 + 手填的第三方 Token
-            # 向后兼容的关键：
-            #   - 老配置里没有 notify_channels 这个键（config.get 返回 None）
-            #     → token 一个字都不改，只是解析出渠道用于表单回显
-            #   - 键存在（用户在��版表单里选过，哪怕选成空）→ 以勾选为准重组
-            picked = config.get("notify_channels")
-            raw_token = config.get("notification_token") or ""
-            # 先读 userid：合成 token 时要用，不能等到后面再赋值
-            self._wechat_userid = config.get("wechat_userid") or ""
-            # 原始输入单独留一份：__update_config 要落库的是它，而不是组合后的结果。
-            # 否则每保存一次 / 每重载一次插件，都会把已组合的 token 再叠加一遍
-            # （曾导致 notification_token 变成 "Wechat||Wechat||Wechat"）。
-            self._manual_token = raw_token
-            if picked is None:
-                # 老配置：token 不改写，但 userid 仍要挂上去，否则表单填了也不生效
-                self._notification_token = self._compose_notification_token(
-                    [], raw_token, self._wechat_userid
-                )
-                self._notify_channels = self._parse_mp_channels(raw_token)
-            else:
-                self._notify_channels = [str(c).strip() for c in (picked or []) if str(c).strip()]
-                # 只在内存里组合用于发送；落库始终是 raw_token
-                self._notification_token = self._compose_notification_token(
-                    self._notify_channels, raw_token, self._wechat_userid
-                )
-
-        # 初始化通知发送器（兼容第三方）
-        if self.version != "v1":
-            self._my_send = MySender(self._notification_token, func=self.post_message)
-        else:
-            self._my_send = MySender(self._notification_token)
-
-        if not self._my_send.init_success:
-            self._my_send = None
-        if self._my_send and not self._my_send.other_channel:
-            self._await_ip = False
 
         ids = self._input_id_list
         if isinstance(ids, list):
@@ -402,7 +337,7 @@ class DynamicWeChatSelfUse(_PluginBase):
         # 启用插件时启动后台循环和一次性任务
         if self._enabled:
             if not getattr(self, '_homepage_logged', False):
-                logger.info("全功能详细说明: https://github.com/RamenRa/MoviePilot-Plugins")
+                logger.info(f"插件使用说明: {self.author_url}")
                 self._homepage_logged = True
             self._start_background_loops()
             self._handle_once_tasks()
@@ -534,72 +469,6 @@ class DynamicWeChatSelfUse(_PluginBase):
             logger.warning("Cookie 有效但未能落盘，重启后可能需要重新登录")
         elif source:
             logger.info(f"Cookie 复核通过({source})，已回写并落盘")
-
-    @staticmethod
-    def _compose_notification_token(channels, manual_token, wechat_userid=""):
-        """
-        把「勾选的 MoviePilot 渠道」与「手填的第三方 Token」拼成 MySender 能解析的字符串。
-
-        格式与旧版完全一致：每个渠道 / Token 之间用 `||` 分隔，渠道可带 `,userid` 后缀。
-        - channels 为空 → 原样返回 manual_token（老配置不会被改写）
-        - channels 非空 → 以勾选渠道为准，manual_token 作为第三方渠道追加
-
-        wechat_userid：表单里「企业微信指定接收人」。以前这个值只落库、从不参与发送，
-        表单承诺形同虚设；这里把它作为 `,userid` 后缀挂到 Wechat 渠道上
-        （MySender._send_mp_channel / _send_wechat 都已能解析该后缀）。
-        仅在内存里合成，落库的仍是 _manual_token，不会因反复保存而叠加。
-        """
-        manual = (manual_token or '').strip()
-        picked = [str(c).strip() for c in (channels or []) if str(c).strip()]
-        uid = (wechat_userid or '').strip()
-
-        def with_uid(part):
-            """给 Wechat 渠道补 userid；已自带 userid 的不覆盖。"""
-            if not uid:
-                return part
-            head, sep, tail = part.partition(',')
-            if head.strip().lower() != 'wechat' or tail.strip():
-                return part
-            return f"{head.strip()},{uid}"
-
-        if not picked:
-            return with_uid(manual)
-        parts = [with_uid(c) for c in picked]
-        if manual:
-            parts.append(with_uid(manual))
-        return "||".join(parts)
-
-    def _mp_channel_options(self):
-        """返回可勾选的 MoviePilot 通知渠道选项。取不到枚举时回落到常见渠道。"""
-        try:
-            return [{"title": f"{c.name}（{c.value}）", "value": c.name} for c in NotificationChannel]
-        except Exception:
-            return [{"title": f"{n}（企业微信）", "value": "Wechat"} for n in ("Wechat",)] + [
-                {"title": n, "value": n} for n in ("Telegram", "Slack", "DingTalk", "QQ")
-            ]
-
-    def _parse_mp_channels(self, token):
-        """从 token 字符串里解析出 MoviePilot 渠道（枚举名），用于表单回显。"""
-        # _mp_channel_options() 返回 {"title":..,"value":..} 字典，取 value 才是枚举名
-        names = {str(o.get("value", "")).lower() for o in self._mp_channel_options()}
-        found = []
-        for tk in (token or "").split("||"):
-            head = tk.split(",", 1)[0].strip()
-            if head and head.lower() in names:
-                found.append(self._map_channel_name(head))
-        return found
-
-    def _current_mp_channels(self):
-        """从当前生效的 token 里解析出已勾选的 MoviePilot 渠道。"""
-        return self._parse_mp_channels(self._notification_token or "")
-
-    @staticmethod
-    def _map_channel_name(name):
-        """把界面上的显示名映射回枚举名（大小写不敏感）。"""
-        for c in NotificationChannel:
-            if c.name.lower() == name.lower():
-                return c.name
-        return name
 
     def _handle_once_tasks(self):
         """
@@ -931,7 +800,7 @@ class DynamicWeChatSelfUse(_PluginBase):
     async def check(self, event: Event = None):
         """
         主检测任务（定时执行）
-        根据cookie有效性决定是否检查IP，并依据配置决定是否立即通知
+        Cookie 有效时检查公网 IP，失效时提醒重新扫码
         """
         if not self._enabled:
             logger.error("插件未开启")
@@ -940,7 +809,6 @@ class DynamicWeChatSelfUse(_PluginBase):
             event_data = event.event_data
             if not event_data or event_data.get("action") != "dynamicwechatselfuse":
                 return
-        # 情况1：cookie有效，正常检测IP并更新
         if self._cookie_valid:
             logger.info("开始检测公网IP")
             target_ips = await self.CheckIP()
@@ -948,29 +816,18 @@ class DynamicWeChatSelfUse(_PluginBase):
                 await self.ChangeIP(target_ips)
             logger.info("----------------------本次任务结束----------------------")
             return
-        # 情况2：cookie失效但启用了"IP变动后通知"
-        if self._await_ip:
-            logger.info("开始检测公网IP,等待IP变动后发送通知")
-            if await self.CheckIP(func="public"):
-                await self._send_cookie_false()
-            logger.info("----------------------本次任务结束----------------------")
-            return
-        # 情况3：cookie失效且未启用延迟通知，立即通知
         logger.info("Cookie已失效，本次不检查IP")
         await self._send_cookie_false()
 
-    async def CheckIP(self, func=None) -> Optional[str]:
+    async def CheckIP(self) -> Optional[str]:
         """返回本轮需要写入的可信 IP。探测失败时跳过本轮。"""
         target_ips = await self._get_target_ips()
         if not target_ips:
             return None
 
         if set(target_ips.split(";")) != set((self._current_ip_address or "").split(";")):
-            if self._wechat_available:
-                self._cookie_invalid_notified = False
-            self._wechat_available = False
             return target_ips
-        if not self._ip_changed and func != "public":
+        if not self._ip_changed:
             logger.info("上次未能更新全部应用，重试更新可信 IP")
             return target_ips
         return None
@@ -1137,15 +994,8 @@ class DynamicWeChatSelfUse(_PluginBase):
             await asyncio.sleep(3)
             img_src, _ = await self.find_qrc(page, cache=False)
             if img_src:
-                if self._my_send:
-                    self._ip_changed = False
-                    await self._send_cookie_false()
-                    logger.info("已尝试发送cookie失效通知")
-                else:
-                    self._ip_changed = False
-                    self._cookie_valid = False
-                    self._cookie_invalid_notified = False
-                    logger.info("cookie已失效,且没有配置通知方式,本次修改可信IP失败")
+                self._ip_changed = False
+                await self._send_cookie_false()
             else:
                 logger.info("尝试cookie登录")
                 if await self.check_login_status(page, ""):
@@ -1239,176 +1089,94 @@ class DynamicWeChatSelfUse(_PluginBase):
             self._is_special_upload = False
             logger.info("更新本地 Cookie成功")
 
+    async def _notify_wechat(self, title: str, text: str = "", image: Optional[str] = None) -> bool:
+        """通过宿主的微信渠道投递，由宿主决定接收人。"""
+        try:
+            await asyncio.to_thread(
+                self.post_message,
+                channel=NotificationChannel.Wechat,
+                mtype=MessageType.Plugin,
+                title=title,
+                text=text,
+                image=image,
+            )
+        except Exception:
+            logger.exception("提交企业微信通知失败")
+            return False
+        return True
+
     async def _send_cookie_false(self):
-        """
-        发送cookie失效通知（异步版本），线程安全去重
-        仅当某个通道发送成功后才持久标记，失败时保持可重试。
-        系统消息入队后也标记为已通知，避免重复提示。
-        """
+        """同一轮 Cookie 失效期间只提醒一次。"""
         with self._notify_lock:
             self._cookie_valid = False
-            if self._await_ip and self._wechat_available:
-                return None
-            if getattr(self, "_cookie_invalid_notified", False):
-                return None
-            # 占位，防止并发
+            if self._cookie_invalid_notified:
+                return
             self._cookie_invalid_notified = True
 
-        notified = False
-        try:
-            # 优先尝试微信通知（如果可用）
-            if self._my_send and self._wechat_available:
-                error = await asyncio.to_thread(
-                    self._my_send.send,
-                    title="cookie已失效,请及时更新",
-                    content="请在企业微信应用发送/push_qr, 验证码以'？'结束发送到企业微信应用。 如果使用'微信通知'请确保公网IP还没有变动",
-                    # 必须 force_send=True：MySender 对纯文本有一次性闩锁 first_text_sent，
-                    # 闩锁被占用时 send() 会直接 return（返回 None 被上层当成「发送成功」），
-                    # 于是 _cookie_invalid_notified 保持 True，
-                    # 这条最关键的失效通知就永远不会再重试了。
-                    image=None, force_send=True
-                )
-                if error:
-                    logger.info(f"cookie失效通知发送失败,原因：{error}")
-                else:
-                    notified = True
-                    return None
-
-            # 如果微信不可用或发送失败，尝试第三方通知
-            if self._my_send and self._my_send.other_channel:
-                for channel, token in self._my_send.other_channel:
-                    error = await asyncio.to_thread(
-                        self._my_send.send,
-                        title="cookie已失效,且微信通知失效",
-                        content="请在企业微信应用发送/push_qr, 验证码以'？'结束发送到企业微信应用。",
-                        image=None, force_send=True, diy_channel=channel, diy_token=token
-                    )
-                    if error:
-                        logger.error(f"通道 {channel} 发送失败，原因：{error}")
-                        continue
-                    notified = True
-                    return None
-                self.systemmessage.put("cookie已失效，且所有通知方式均发送失败，请手动更新cookie")
-                notified = True
-                return None
-
-            # 如果微信不可用且没有第三方通道，补充系统消息和日志
-            if self._my_send and not self._wechat_available and not self._my_send.other_channel:
-                logger.warning("微信通知不可用且未配置第三方通知通道，无法发送cookie失效通知")
-                self.systemmessage.put("cookie已失效，但微信通知不可用且未配置第三方通知通道，请手动更新cookie")
-                notified = True
-                return None
-
-            if not self._my_send:
-                logger.warning("cookie已失效，但未配置任何通知方式，用户可能无法及时感知")
-                self.systemmessage.put("cookie已失效，请及时更新，当前未配置通知方式")
-                notified = True
-                return None
-
-            return None
-        finally:
-            if not notified:
-                with self._notify_lock:
-                    self._cookie_invalid_notified = False
+        self.systemmessage.put("企业微信 Cookie 已失效，请在插件配置中发起本地扫码")
+        await self._notify_wechat(
+            "企业微信 Cookie 已失效",
+            "请在企业微信发送 /push_qr，或在插件配置中开启「本地扫码修改IP」后保存。",
+        )
 
     async def _push_qr_code_async(self, event: Event = None):
-        """
-        异步推送二维码（使用线程锁保护状态）
-        生成二维码并通过配置的通知渠道发送给用户
-        先尝试微信，失败或不可用时降级到第三方通道
-        """
+        """通过宿主的微信渠道推送二维码，并等待扫码。"""
         if not self._enabled or not event:
             return
         if not self._qr_lock.acquire(blocking=False):
             logger.info("二维码推送任务正在执行，忽略重复触发")
             return
+
+        self._verification_code = None
+        self._last_code = ""
+        self._verify_code_message = ""
+        self._verify_code_required = False
+        self._qr_running = True
+        context = None
         try:
-            # 开始新一轮扫码：清掉上一轮可能残留的验证码
-            self._verification_code = None
-            self._last_code = ""
-            self._verify_code_message = ""
-            self._verify_code_required = False
-            self._qr_running = True
-            context = None
-            try:
-                context = await self._launch_browser_context_with_retry(headless=True)
-                page = await context.new_page()
-                await page.goto(self._wechatUrl)
-                await asyncio.sleep(3)
-                image_src, refuse_time = await self.find_qrc(page)
-                if image_src:
-                    if self._my_send:
-                        sent = False
-                        # 先尝试微信通知（如果可用）
-                        if self._wechat_available:
-                            error = await asyncio.to_thread(self._my_send.send, "企业微信登录二维码", image=image_src)
-                            if error:
-                                logger.info(f"远程推送任务: 二维码发送失败,原因：{error}")
-                            else:
-                                sent = True
+            context = await self._launch_browser_context_with_retry(headless=True)
+            page = await context.new_page()
+            await page.goto(self._wechatUrl)
+            await asyncio.sleep(3)
+            image_src, _ = await self.find_qrc(page)
+            if not image_src:
+                logger.warning("远程推送任务: 未找到二维码")
+                return
 
-                        # 微信发送失败或不可用，尝试第三方通道
-                        if not sent:
-                            if not self._my_send.other_channel:
-                                logger.warning("没有可用的第三方通知通道，无法推送二维码")
-                                self.systemmessage.put("二维码推送失败，请检查微信通知或配置第三方通知通道")
-                                logger.info("----------------------本次任务结束----------------------")
-                                return
+            self._future_timestamp = int(time.time() + self.QR_CODE_EXPIRE_SECONDS)
+            if await self._notify_wechat("企业微信登录二维码", image=image_src):
+                logger.info("二维码已提交给 MoviePilot 微信渠道，等待用户扫码")
+            else:
+                self.systemmessage.put("二维码推送失败，请打开插件详情页扫码")
 
-                            for channel, token in self._my_send.other_channel:
-                                error = await asyncio.to_thread(
-                                    self._my_send.send,
-                                    title="企业微信登录二维码",
-                                    image=image_src, diy_channel=channel, diy_token=token
-                                )
-                                if not error:
-                                    sent = True
-                                    break
-                                logger.warning(f"通道 {channel} 推送二维码失败，原因：{error}")
-
-                            if not sent:
-                                logger.warning("所有通知通道推送二维码均失败")
-                                logger.info("----------------------本次任务结束----------------------")
-                                return
-
-                        # 发送成功，开始等待扫码
-                        logger.info(
-                            "远程推送任务: 二维码发送成功,等待用户 80 秒内扫码登录。V2'微信通知'的用户,此消息并不准确")
-                        for attempt in range(self.QR_CODE_MAX_ATTEMPTS):
-                            # v5.0.1：同 local_scanning，每秒探一次短信验证面板，
-                            # 让远程推送二维码的场景也能秒级弹出输入框。
-                            for _ in range(self.QR_CODE_CHECK_INTERVAL):
-                                if self._stopping:
-                                    logger.debug("收到停止信号，退出扫码等待")
-                                    return
-                                if await self._probe_captcha_panel(page):
-                                    logger.info("检测到短信验证面板，提前进入验证码流程")
-                                    break
-                                await asyncio.sleep(1)
-                            if await self.check_login_status(page, 'push_qr_code'):
-                                await self._update_cookie(page, context)
-                                await self.click_app_management_buttons(page)
-                                break
-                            else:
-                                logger.info("用户可能没有扫码或登录失败")
-                    else:
-                        logger.warning("远程推送任务: 没有找到可用的通知方式")
-                else:
-                    logger.warning("远程推送任务: 未找到二维码")
-                logger.info("----------------------本次任务结束----------------------")
-            except Exception as e:
-                logger.error(f"远程推送任务失败: {e}")
-            finally:
-                if context:
-                    try:
-                        await context.close()
-                    except Exception:
-                        pass
-                    await asyncio.sleep(0.5)
-                self._qr_running = False
-                self._verify_code_required = False
+            for _ in range(self.QR_CODE_MAX_ATTEMPTS):
+                for _ in range(self.QR_CODE_CHECK_INTERVAL):
+                    if self._stopping:
+                        return
+                    if await self._probe_captcha_panel(page):
+                        break
+                    await asyncio.sleep(1)
+                if await self.check_login_status(page, "push_qr_code"):
+                    await self._update_cookie(page, context)
+                    await self.click_app_management_buttons(page)
+                    return
+            logger.info("用户可能没有扫码或登录失败")
+        except Exception as e:
+            logger.error(f"远程推送任务失败: {e}")
         finally:
-            self._qr_lock.release()
+            try:
+                if context:
+                    await context.close()
+            except Exception as e:
+                logger.debug(f"关闭远程扫码浏览器失败: {e}")
+            finally:
+                self._qr_running = False
+                self._verification_code = None
+                self._verify_code_required = False
+                self._future_timestamp = 0
+                self._qr_code_image = None
+                self._qr_code_b64 = None
+                self._qr_lock.release()
 
     async def get_cookie_async(self, skip_local: bool = False):
         """
@@ -1593,8 +1361,6 @@ class DynamicWeChatSelfUse(_PluginBase):
                 if latest:
                     self._saved_cookie = latest
                 await self._note_cookie_valid(source)
-                if self._my_send:
-                    self._my_send.reset_limit()
                 await self._extend_cookie_lifetime()
                 await self._mark_cookie_verified()
                 return
@@ -1812,8 +1578,6 @@ class DynamicWeChatSelfUse(_PluginBase):
     async def _apply_trusted_ips(self, page, target_ips):
         self._cookie_valid = True
         self._cookie_invalid_notified = False
-        if self._my_send:
-            self._my_send.reset_limit()
         self._ip_changed = False
 
         target_ips = target_ips or await self._get_target_ips()
@@ -1866,15 +1630,11 @@ class DynamicWeChatSelfUse(_PluginBase):
 
         self._current_ip_address = target_ips
         self._ip_changed = True
-        self._wechat_available = True
         masked_ip = ";".join(self.mask_ip(ip) for ip in target_ips.split(";"))
         for app_id in app_ids:
             content = f"应用: {app_id} 输入IP：{masked_ip}"
             logger.info(content)
-            if self._my_send and not self._my_send.quiet_flag:
-                await asyncio.to_thread(
-                    self._my_send.send_ip_updated, "更新可信IP成功", content
-                )
+            await self._notify_wechat("更新可信IP成功", content)
 
     @staticmethod
     def mask_ip(ip):
@@ -1902,10 +1662,6 @@ class DynamicWeChatSelfUse(_PluginBase):
             "onlyonce": self._onlyonce,
             "cron": self._cron,
             "refresh_cron": self._refresh_cron,
-            "notification_token": self._manual_token,
-            "notify_channels": self._notify_channels,
-            "wechat_userid": self._wechat_userid,
-            "await_ip": self._await_ip,
             "forced_update": self._forced_update,
             "local_scan": self._local_scan,
             "input_id_list": self._input_id_list,
@@ -1970,18 +1726,7 @@ class DynamicWeChatSelfUse(_PluginBase):
                                     {'component': 'VSwitch',
                                      'props': {'model': 'local_scan', 'label': '本地扫码修改IP'}}
                                 ]
-                            },
-                            *(
-                                [{
-                                    'component': 'VCol',
-                                    'props': {'cols': 12, 'md': 4},
-                                    'content': [
-                                        {'component': 'VSwitch',
-                                         'props': {'model': 'await_ip', 'label': 'IP变动后通知'}}
-                                    ]
-                                }]
-                                if self._my_send and self._my_send.other_channel else []
-                            )
+                            }
                         ]
                     },
                     {
@@ -2010,43 +1755,6 @@ class DynamicWeChatSelfUse(_PluginBase):
                                                        '介意的话可改成 */30 或 0 */2 * * *。'}}
                                 ]
                             },
-                            {
-                                'component': 'VCol',
-                                'props': {'cols': 12, 'md': 6},
-                                'content': [
-                                    {'component': 'VSelect',
-                                     'props': {
-                                         'model': 'notify_channels',
-                                         'label': '[可选] 通知渠道（可多选）',
-                                         'items': self._mp_channel_options(),
-                                         'multiple': True,
-                                         'chips': True,
-                                         'hint': '勾选你在 MoviePilot「设定 → 通知」里已配置好的渠道，'
-                                                 '插件通过宿主 post_message 直接投递，无需手填名称。'
-                                     }},
-                                    {'component': 'VTextField',
-                                     'props': {
-                                         'model': 'wechat_userid',
-                                         'label': '[可选] 企业微信接收人 userid',
-                                         'hint': '仅在需要推送给指定成员时填写，留空则发给该渠道全部已配置接收人。'
-                                     }}
-                                ]
-                            },
-                            {
-                                'component': 'VCol',
-                                'props': {'cols': 12, 'md': 6},
-                                'content': [
-                                    {'component': 'VTextarea',
-                                     'props': {'model': 'notification_token',
-                                               'label': '[可选] 第三方通知 Token',
-                                               'rows': 2,
-                                               'hint': '这里只填第三方服务的 Token/API：Server酱(SCT开头)、'
-                                                       'PushPlus、AnPush、IYUU。多个之间用 || 分隔，'
-                                                       '末尾加 ||Q 表示改IP后不通知。'
-                                                       'MoviePilot 自带渠道请在上面勾选。',
-                                               'placeholder': 'SCTxxxxx || pushplus_token'}}
-                                ]
-                            }
                         ]
                     },
                     {
@@ -2070,21 +1778,9 @@ class DynamicWeChatSelfUse(_PluginBase):
                                 'component': 'VCol',
                                 'props': {'cols': 12},
                                 'content': [
-                                    {'component': 'VAlert', 'props': {'type': 'info', 'variant': 'tonal',
-                                                                      'text': '建议启用内建或自定义CookieCloud。支持微信和Server酱等第三方通知。具体请查看作者主页'}}
-                                ]
-                            }
-                        ]
-                    },
-                    {
-                        'component': 'VRow',
-                        'content': [
-                            {
-                                'component': 'VCol',
-                                'props': {'cols': 12},
-                                'content': [
-                                    {'component': 'VAlert', 'props': {'type': 'info',
-                                                                      'text': 'Cookie失效时通知用户，用户使用/push_qr让插件推送二维码。使用第三方通知时填写对应Token/API'}}
+                                    {'component': 'VAlert',
+                                     'props': {'type': 'info', 'variant': 'tonal',
+                                               'text': '通知和扫码二维码使用 MoviePilot「设定 → 通知」中的「微信」渠道及接收人。'}}
                                 ]
                             }
                         ]
@@ -2100,11 +1796,7 @@ class DynamicWeChatSelfUse(_PluginBase):
             "forced_update": False,
             "use_cookiecloud": True,
             "local_scan": False,
-            "await_ip": False,
             "cookie_header": "",
-            "notification_token": "",
-            "notify_channels": [],
-            "wechat_userid": "",
             "input_id_list": ""
         }
         return legacy_conf, legacy_model

@@ -4,7 +4,9 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, MagicMock
 
 
-async def check_trusted_ip_update(check, new_plugin, settings_store, wan_parser):
+async def check_trusted_ip_update(
+    check, new_plugin, settings_store, wan_parser, *, supports_delayed_notice=True
+):
     with TemporaryDirectory() as directory:
         path = Path(directory) / "settings.json"
         previous_ip = "8.8.4.4"
@@ -55,14 +57,21 @@ async def check_trusted_ip_update(check, new_plugin, settings_store, wan_parser)
         check("同一组 IP 顺序变化时跳过重复更新",
               await plugin.CheckIP() is None)
 
-        other_ips = "4.2.2.2;8.8.8.8"
-        plugin._await_ip = True
-        await plugin._send_cookie_false()
-        check("延迟通知打开时先记录 Cookie 失效，暂不发送",
-              not plugin._cookie_valid and not plugin.systemmessage.put.called)
-        plugin.get_ip_from_url.return_value = ("https://example.invalid", other_ips)
-        await plugin.check()
-        check("检测到公网 IP 改变后才通知", plugin.systemmessage.put.call_count == 1)
+        if supports_delayed_notice:
+            other_ips = "4.2.2.2;8.8.8.8"
+            plugin._await_ip = True
+            await plugin._send_cookie_false()
+            check("延迟通知打开时先记录 Cookie 失效，暂不发送",
+                  not plugin._cookie_valid and not plugin.systemmessage.put.called)
+            plugin.get_ip_from_url.return_value = ("https://example.invalid", other_ips)
+            await plugin.check()
+            check("检测到公网 IP 改变后才通知", plugin.systemmessage.put.call_count == 1)
+        else:
+            calls = plugin.post_message.call_args_list
+            check("每个成功更新的应用都通过宿主微信通知",
+                  len(calls) == 2
+                  and all(call.kwargs["channel"].name == "Wechat"
+                          and call.kwargs["title"] == "更新可信IP成功" for call in calls))
 
         launch_started = asyncio.Event()
 
