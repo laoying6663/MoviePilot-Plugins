@@ -118,8 +118,8 @@ class MtCardManager(_PluginBase):
     plugin_name = "MTeam卡片管家（自用版）"
     plugin_desc = ("M-Team 收藏卡管家：总览 / 重复卡挂单（三价对照防扫）/ 市场行情（手动确认买卡）/ "
                    "我的成交。只用 API Key，不用 Cookie。")
-    plugin_icon = "Moviepilot_A.png"
-    plugin_version = "1.2.2"
+    plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/MtCardManager.png"
+    plugin_version = "1.2.3"
     plugin_author = "cqyykj, laoying6663"
     author_url = "https://github.com/laoying6663/MoviePilot-Plugins"
     plugin_config_prefix = "mtcardmanager_"
