@@ -138,3 +138,41 @@ def test_dump_plan_underprices_according_to_displayed_formula(card_module):
     row = plugin.api_dump_plan()["data"]["plan"][0]
     assert row["suggestedNet"] == 94
     assert row["suggestedList"] < 100
+
+
+def test_duplicate_plan_opens_without_scanning_market(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._fetch_inventory = lambda: [
+        {"id": 1, "filmId": "f1", "filmName": "film", "rarity": "R", "provenance": "real", "title": ""},
+        {"id": 2, "filmId": "f1", "filmName": "film", "rarity": "R", "provenance": "real", "title": ""},
+    ]
+    plugin.api_myorders = lambda: {"success": True, "data": {"orders": []}}
+    plugin._market_lowest = Mock(side_effect=AssertionError("unexpected market request"))
+    plugin._recent_trades = Mock(side_effect=AssertionError("unexpected orderbook request"))
+    result = plugin.api_dup_plan()
+    assert result["success"]
+    row = result["data"][0]
+    assert row["marketAvailable"] and not row["marketLoaded"]
+    assert row["suggestedPrice"] == 0
+    plugin._market_lowest.assert_not_called()
+    plugin._recent_trades.assert_not_called()
+
+
+def test_duplicate_market_is_fetched_only_when_requested(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._market_lowest = Mock(return_value=(100, [100, 120, 140]))
+    plugin._recent_trades = Mock(return_value=[{"price": 110}])
+    result = plugin.api_dup_price("f1", "film", "R", "real", "")
+    assert result["data"]["suggestedPrice"] == 114
+    assert result["data"]["lastTradePrice"] == 110
+    plugin._market_lowest.assert_called_once_with("film", "R", "f1", "real", "", strict=True)
+    plugin._recent_trades.assert_called_once_with("f1", "R", "real", strict=True)
+
+
+def test_duplicate_market_reports_limit_without_further_requests(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._market_lowest = Mock(side_effect=RuntimeError("站点限流中"))
+    plugin._recent_trades = Mock()
+    result = plugin.api_dup_price("f1", "film", "R", "real", "")
+    assert not result["success"] and "限流" in result["message"]
+    plugin._recent_trades.assert_not_called()

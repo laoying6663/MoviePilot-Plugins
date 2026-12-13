@@ -285,6 +285,7 @@ const loaded = __mf_2(false);
 const lastSync = __mf_2('');
 const dupGroups = __mf_2([]);
 const dupLoading = __mf_2(false);
+const dupPriceLoading = __mf_2(false);
 const dupFilter = __mf_2('dup');
 const dupSummaryLoaded = __mf_2(false);
 const trades = __mf_2(null);
@@ -322,7 +323,6 @@ const syncOptions = [
   { label: '10 分钟', value: 10 }, { label: '30 分钟', value: 30 },
   { label: '60 分钟', value: 60 }, { label: '不自动刷新', value: 0 },
 ];
-const basePrices = { N: 4410, R: 8000, SR: 15000, SSR: 40000, UR: 100000 };
 const rarityOptions = ['N', 'R', 'SR', 'SSR', 'UR'];
 
 const toast = __mf_2({ show: false, text: '', color: 'success' });
@@ -386,12 +386,28 @@ async function refreshOverview() {
   finally { overviewLoading.value = false; }
 }
 async function loadDup() {
+  if (dupLoading.value) return;
   dupLoading.value = true;
   try {
     const r = await req('dup-plan');
     if (r?.success) { dupGroups.value = r.data; dupSummaryLoaded.value = true; await loadMyOrders(); }
     else notify(r?.message || '重复卡加载失败', 'error');
   } finally { dupLoading.value = false; }
+}
+async function loadDupPrice(group) {
+  if (dupPriceLoading.value || !group.marketAvailable || !group.sellCards?.length) return;
+  dupPriceLoading.value = true;
+  try {
+    const q = new URLSearchParams({
+      film_id: group.filmId, film_name: group.filmName || '', rarity: group.rarity,
+      provenance: group.provenance, title: group.sellCards[0].title || ''
+    });
+    const result = await req(`dup-price?${q.toString()}`);
+    if (result?.success) Object.assign(group, result.data);
+    else notify(result?.message || '行情查询失败', 'error');
+  } catch {
+    notify('行情查询失败，请稍后重试', 'error');
+  } finally { dupPriceLoading.value = false; }
 }
 async function loadMyOrders() {
   try { const r = await req('myorders'); if (r?.success) myOrders.value = r.data; } catch {}
@@ -549,20 +565,6 @@ return (_ctx, _cache) => {
     class: "pa-2 mt-card"
   }, {
     default: __mf_19(() => [
-      props.showConfig ? __mf_12(_component_v_card, {
-        variant: "outlined", class: "pa-4 mb-3"
-      }, {
-        default: __mf_19(() => [
-          __mf_12(_component_v_switch, {
-            modelValue: pluginEnabled.value,
-            "onUpdate:modelValue": value => { pluginEnabled.value = value; },
-            label: "启用插件", color: "primary", "hide-details": true
-          }),
-          __mf_12(_component_v_btn, {
-            color: "primary", class: "mt-2", onClick: savePluginConfig
-          }, { default: __mf_19(() => [__mf_11("保存设置")]), _: 1 })
-        ]), _: 1
-      }) : __mf_8("", true),
       (status.value && !status.value.has_key)
         ? (__mf_15(), __mf_7(_component_v_alert, {
             key: 0,
@@ -822,19 +824,24 @@ return (_ctx, _cache) => {
                       __mf_10("tbody", null, [
                         (__mf_15(true), __mf_9(__mf_5, null, __mf_16(filteredDup.value, (g) => {
                           return (__mf_15(), __mf_9("tr", {
-                            key: g.filmId + g.rarity
+                            key: g.filmId + ':' + g.rarity + ':' + g.provenance
                           }, [
                             __mf_10("td", _hoisted_13, __mf_4(g.filmName), 1),
                             __mf_10("td", null, __mf_4(g.rarity), 1),
                             __mf_10("td", null, __mf_4(g.sellCount), 1),
                             __mf_10("td", null, [
-                              __mf_11(__mf_4(fmt(g.suggestedPrice)), 1),
-                              __mf_10("div", _hoisted_14, __mf_4(g.priceBasis), 1)
+                              __mf_11(__mf_4(g.suggestedPrice ? fmt(g.suggestedPrice) : '—'), 1),
+                              __mf_10("div", _hoisted_14, __mf_4(g.priceBasis), 1),
+                              g.marketAvailable && g.sellCards?.length ? __mf_12(_component_v_btn, {
+                                size: "x-small", variant: "text", color: "primary",
+                                disabled: dupPriceLoading.value,
+                                onClick: () => loadDupPrice(g)
+                              }, { default: __mf_19(() => [__mf_11(g.marketLoaded ? "查询行情（有缓存）" : "查询行情")]), _: 1 }) : __mf_8("", true)
                             ]),
                             __mf_10("td", null, __mf_4(g.marketLowest ? fmt(g.marketLowest) : '—'), 1),
                             __mf_10("td", {
                               class: __mf_3(g.lastTradePrice ? '' : 'text-medium-emphasis')
-                            }, __mf_4(g.lastTradePrice ? fmt(g.lastTradePrice) : '无真实成交'), 3),
+                            }, __mf_4(g.lastTradePrice ? fmt(g.lastTradePrice) : (g.marketLoaded ? '暂无成交数据' : '未查询')), 3),
                             __mf_10("td", null, [
                               (__mf_15(true), __mf_9(__mf_5, null, __mf_16(g.sellCards, (c) => {
                                 return (__mf_15(), __mf_7(_component_v_chip, {
@@ -1448,6 +1455,20 @@ return (_ctx, _cache) => {
                 class: "pa-4"
               }, {
                 default: __mf_19(() => [
+                  props.showConfig ? __mf_12(_component_v_card, {
+                    variant: "outlined", class: "pa-4 mb-3"
+                  }, {
+                    default: __mf_19(() => [
+                      __mf_12(_component_v_switch, {
+                        modelValue: pluginEnabled.value,
+                        "onUpdate:modelValue": value => { pluginEnabled.value = value; },
+                        label: "启用插件", color: "primary", "hide-details": true
+                      }),
+                      __mf_12(_component_v_btn, {
+                        color: "primary", class: "mt-2", onClick: savePluginConfig
+                      }, { default: __mf_19(() => [__mf_11("保存设置")]), _: 1 })
+                    ]), _: 1
+                  }) : __mf_8("", true),
                   _cache[57] || (_cache[57] = __mf_10("div", { class: "text-subtitle-2 mb-3" }, "连接与同步", -1)),
                   __mf_12(_component_v_row, null, {
                     default: __mf_19(() => [
@@ -1483,27 +1504,8 @@ return (_ctx, _cache) => {
                     _: 1
                   }),
                   __mf_12(_component_v_divider, { class: "my-4" }),
-                  _cache[58] || (_cache[58] = __mf_10("div", { class: "text-subtitle-2 mb-2" }, "费率与基准价", -1)),
-                  _cache[59] || (_cache[59] = __mf_10("div", { class: "text-caption mb-2" }, "挂单手续费 5%（站点自动算挂牌价 = 实收 / 0.95）。以下为无市场样本时的建议价兜底基准。", -1)),
-                  __mf_12(_component_v_table, { density: "compact" }, {
-                    default: __mf_19(() => [
-                      _cache[56] || (_cache[56] = __mf_10("thead", null, [
-                        __mf_10("tr", null, [
-                          __mf_10("th", null, "稀有度"),
-                          __mf_10("th", null, "基准价（魔力）")
-                        ])
-                      ], -1)),
-                      __mf_10("tbody", null, [
-                        (__mf_15(), __mf_9(__mf_5, null, __mf_16(basePrices, (v, k) => {
-                          return __mf_10("tr", { key: k }, [
-                            __mf_10("td", null, __mf_4(k), 1),
-                            __mf_10("td", null, __mf_4(fmt(v)), 1)
-                          ])
-                        }), 64))
-                      ])
-                    ]),
-                    _: 1
-                  }),
+                  _cache[58] || (_cache[58] = __mf_10("div", { class: "text-subtitle-2 mb-2" }, "费率说明", -1)),
+                  _cache[59] || (_cache[59] = __mf_10("div", { class: "text-caption mb-2" }, "手续费按 5% 估算，实际价格请以站点为准。缺少可核实行情时请手动输入价格。", -1)),
                   __mf_12(_component_v_divider, { class: "my-4" }),
                   _cache[60] || (_cache[60] = __mf_10("div", { class: "text-subtitle-2 mb-2" }, "站点参数（仅展示，插件不自动分解/转蛋）", -1)),
                   (cfg.value)

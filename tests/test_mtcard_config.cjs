@@ -25,7 +25,12 @@ function render(initialConfig, showConfig = true) {
   const props = { api: {}, initialConfig, showConfig };
   const fn = component.setup(props, { emit: (...event) => emitted.push(event) });
   const root = fn({}, []);
-  const card = root.children.default()[0];
+  const nodes = root.children.default();
+  assert.notEqual(nodes[0]?.props?.label, '启用插件');
+  const window = nodes.find(node => node?.type === 'v-window');
+  const settings = window.children.default().find(node => node?.props?.value === 'settings');
+  const section = settings.children.default()[0];
+  const card = section.children.default()[0];
   return { card, emitted };
 }
 

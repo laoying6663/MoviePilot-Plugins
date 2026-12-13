@@ -118,7 +118,7 @@ class MtCardManager(_PluginBase):
     plugin_name = "MTeam卡片管家（自用版）"
     plugin_desc = "管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录。"
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/MtCardManager.png"
-    plugin_version = "1.2.5"
+    plugin_version = "1.2.6"
     plugin_author = "cqyykj, laoying6663"
     author_url = "https://github.com/laoying6663/MoviePilot-Plugins"
     plugin_config_prefix = "mtcardmanager_"
@@ -190,6 +190,7 @@ class MtCardManager(_PluginBase):
             ("/overview", self.api_overview, ["GET"]),
             ("/inventory", self.api_inventory, ["GET"]),
             ("/dup-plan", self.api_dup_plan, ["GET"]),
+            ("/dup-price", self.api_dup_price, ["GET"]),
             ("/market", self.api_market, ["GET"]),
             ("/market/list", self.api_market_list, ["GET"]),
             ("/orderbook", self.api_orderbook, ["GET"]),
@@ -472,12 +473,14 @@ class MtCardManager(_PluginBase):
         return status in (None, "OPEN", "open", 0, "0")
 
     def _market_lowest(self, film_name: str, rarity: str, film_id: str,
-                       provenance: str, title: str) -> Tuple[Optional[int], List[int]]:
+                       provenance: str, title: str, strict: bool = False) -> Tuple[Optional[int], List[int]]:
         """按片名+稀有度搜在售卖单，返回最低价与最低3档（供建议价中位数用）。"""
         r = self._ptcard("/api/pt-card/market/search",
                          {"keyword": film_name, "rarity": rarity,
                           "pageNumber": 1, "pageSize": 50})
         if not r["ok"]:
+            if strict:
+                raise RuntimeError(r["error"])
             return None, []
         data = r["data"] or {}
         items = data.get("data") or data.get("list") or []
@@ -502,7 +505,7 @@ class MtCardManager(_PluginBase):
         return (prices[0] if prices else None), prices[:3]
 
     def _recent_trades(self, film_id: str, rarity: str,
-                       provenance: str = "real") -> List[dict]:
+                       provenance: str = "real", strict: bool = False) -> List[dict]:
         """查单卡订单簿的近期成交。
 
         注意：api2 要求 filmId + rarity + provenance 三者齐全，缺任一返回
@@ -515,6 +518,8 @@ class MtCardManager(_PluginBase):
                          {"filmId": film_id, "rarity": rarity,
                           "provenance": provenance or "real"})
         if not r["ok"]:
+            if strict:
+                raise RuntimeError(r["error"])
             return []
         data = r["data"] or {}
         return data.get("recentTrades") or []
@@ -594,7 +599,7 @@ class MtCardManager(_PluginBase):
         return self._ok({"total": len(cards), "cards": cards})
 
     def api_dup_plan(self) -> Dict[str, Any]:
-        """重复卡挂单计划 + 建议价 + 三价对照。"""
+        """先读取库存和挂单；每组行情由用户按需查询。"""
         try:
             cards = self._fetch_inventory()
         except RuntimeError as e:
@@ -624,20 +629,13 @@ class MtCardManager(_PluginBase):
             g["listedOrders"] = [o for o in g["listedOrders"]
                                  if same_title and o.get("title") is not None
                                  and str(o["title"]) == title]
-            price, basis = (self._suggested_price(g["filmName"], g["rarity"],
-                                                  g["filmId"], g["provenance"], title)
-                            if same_title else (0, "卡片称号不同，请手动输入价格"))
-            g["suggestedPrice"] = price
-            g["priceBasis"] = basis
-            lowest, _ = (self._market_lowest(g["filmName"], g["rarity"],
-                                              g["filmId"], g["provenance"], title)
-                         if same_title else (None, []))
-            g["marketLowest"] = lowest
-            # 三价对照的「近期成交价」必须带 provenance 才能取到（修复旧版 bug）
-            trades = self._recent_trades(g["filmId"], g["rarity"],
-                                         g.get("provenance") or "real")
-            g["lastTradePrice"] = int(trades[0]["price"]) if trades else None
-            g["hasRealTrades"] = bool(trades)
+            g["suggestedPrice"] = 0
+            g["priceBasis"] = "点击查询行情" if same_title else "卡片称号不同，请手动输入价格"
+            g["marketAvailable"] = same_title
+            g["marketLoaded"] = False
+            g["marketLowest"] = None
+            g["lastTradePrice"] = None
+            g["hasRealTrades"] = False
             for c in g["sellCards"]:
                 mine = my_price_map.get(str(c["cardId"]))
                 c["myPrice"] = mine
@@ -647,6 +645,27 @@ class MtCardManager(_PluginBase):
                               if str(c["cardId"]) not in my_price_map]
             g["sellCount"] = len(g["sellCards"])
         return self._ok(plan)
+
+    def api_dup_price(self, film_id: str = "", film_name: str = "",
+                      rarity: str = "", provenance: str = "", title: str = "") -> Dict[str, Any]:
+        """按用户选择查询一组卡片的行情；不会批量扫描市场。"""
+        if not film_id or not film_name or not rarity or not provenance:
+            return self._fail("卡片信息不完整，无法查询行情")
+        try:
+            lowest, top3 = self._market_lowest(film_name, rarity, film_id, provenance, title, strict=True)
+            trades = self._recent_trades(film_id, rarity, provenance, strict=True)
+        except RuntimeError as e:
+            return self._fail(str(e))
+        if top3:
+            suggested = top3[len(top3) // 2] * 95 // 100
+            basis = f"同款最低3档中位换算实收（{top3}）" if suggested else "行情价格过低，请手动输入价格"
+        else:
+            suggested = 0
+            basis = "无可核实的同款行情，请手动输入价格"
+        return self._ok({"suggestedPrice": suggested, "priceBasis": basis,
+                         "marketLowest": lowest,
+                         "lastTradePrice": int(trades[0]["price"]) if trades else None,
+                         "hasRealTrades": bool(trades), "marketLoaded": True})
 
     def api_market_list(self, rarity: str = "", sort: str = "",
                         page: int = 1, page_size: int = 50,
