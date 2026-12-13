@@ -143,5 +143,16 @@
       "v1.0.1": "补齐插件契约接口",
       "v1.0.0": "首个版本"
     }
+  },
+  "MtCardManager": {
+    "name": "MTeam卡片管家（自用版）",
+    "description": "M-Team 收藏卡管家：总览(稀有度分布) / 重复卡挂单(三价对照防扫) / 全市场行情(免搜索直出+排序) / 市场行情(手动确认买卡) / 我的成交 / 设置。只用 API Key，不用 Cookie。",
+    "labels": "卡片,PT,魔力争霸",
+    "version": "1.2.0",
+    "icon": "https://kp.m-team.cc/favicon.ico",
+    "author": "cqyykj",
+    "level": 1,
+    "v3": true,
+    "system_version": ">=3.0.0"
   }
 }
