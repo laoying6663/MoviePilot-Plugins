@@ -30,6 +30,7 @@ def card_module(monkeypatch):
 
 def test_write_timeout_is_not_retried_and_invalidates_cache(card_module):
     plugin = card_module.MtCardManager()
+    plugin._enabled = True
     plugin._get_api_key = lambda: "key"
     post = Mock(side_effect=requests.Timeout("response lost"))
     plugin._get_session = lambda: types.SimpleNamespace(post=post)
@@ -43,6 +44,7 @@ def test_write_timeout_is_not_retried_and_invalidates_cache(card_module):
 
 def test_rate_limit_is_not_retried(card_module):
     plugin = card_module.MtCardManager()
+    plugin._enabled = True
     plugin._get_api_key = lambda: "key"
     post = Mock(return_value=types.SimpleNamespace(status_code=429, headers={}))
     plugin._get_session = lambda: types.SimpleNamespace(post=post)
@@ -53,6 +55,7 @@ def test_rate_limit_is_not_retried(card_module):
 
 def test_cache_is_isolated_by_key_and_returns_copies(card_module):
     plugin = card_module.MtCardManager()
+    plugin._enabled = True
     key = ["one"]
     plugin._get_api_key = lambda: key[0]
     response = Mock(status_code=200)
@@ -88,6 +91,18 @@ def test_buy_parameters_and_disabled_trade_guard(card_module):
     assert plugin.api_buy(film_id="tt123", rarity="R", price=50, provenance="real")["success"]
     assert plugin._ptcard.call_args.args[1] == {
         "filmId": "tt123", "rarity": "R", "price": 50, "provenance": "real"}
+
+
+def test_disabled_by_default_and_does_not_request_site(card_module):
+    plugin = card_module.MtCardManager()
+    plugin.init_plugin({})
+    assert plugin.get_state() is False
+    assert plugin.get_form()[1]["enabled"] is False
+    plugin._get_api_key = Mock(return_value="key")
+    assert not plugin._ptcard("/api/pt-card/summary", {})["ok"]
+    plugin._get_api_key.assert_not_called()
+    plugin.init_plugin({"enabled": True})
+    assert plugin.get_state() is True
 
 
 def test_incomplete_inventory_fails_closed(card_module):

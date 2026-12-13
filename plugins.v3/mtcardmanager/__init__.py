@@ -118,7 +118,7 @@ class MtCardManager(_PluginBase):
     plugin_name = "MTeam卡片管家（自用版）"
     plugin_desc = "管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录。"
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/MtCardManager.png"
-    plugin_version = "1.2.4"
+    plugin_version = "1.2.5"
     plugin_author = "cqyykj, laoying6663"
     author_url = "https://github.com/laoying6663/MoviePilot-Plugins"
     plugin_config_prefix = "mtcardmanager_"
@@ -286,6 +286,8 @@ class MtCardManager(_PluginBase):
         """
         if endpoint not in ALLOWED_ENDPOINTS:
             return {"ok": False, "data": None, "error": f"endpoint 不在白名单: {endpoint}"}
+        if not self._enabled:
+            return {"ok": False, "data": None, "error": "插件未启用，请在设置中开启并保存"}
         key = self._get_api_key()
         if not key:
             return {"ok": False, "data": None,
@@ -548,7 +550,7 @@ class MtCardManager(_PluginBase):
         # 自测：用当前 key 真调一次 summary，确认 x-api-key 是否注入成功
         diag_call_code = None
         diag_call_msg = None
-        if key:
+        if key and self._enabled:
             try:
                 result = self._ptcard("/api/pt-card/summary", {})
                 diag_call_code = "0" if result["ok"] else None

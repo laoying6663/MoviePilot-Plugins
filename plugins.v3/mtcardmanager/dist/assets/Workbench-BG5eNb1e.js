@@ -260,11 +260,20 @@ const _sfc_main = {
   __name: 'Workbench',
   props: {
   api: { type: Object, default: () => ({}) },
+  initialConfig: { type: Object, default: () => ({}) },
+  showConfig: { type: Boolean, default: false },
 },
-  emits: ['action', 'close'],
-  setup(__props) {
+  emits: ['action', 'close', 'save'],
+  setup(__props, { emit }) {
 
 const props = __props;
+const pluginEnabled = __mf_2(Boolean(props.initialConfig?.enabled));
+__mf_18(() => props.initialConfig, value => {
+  pluginEnabled.value = Boolean(value?.enabled);
+});
+function savePluginConfig() {
+  emit('save', { ...props.initialConfig, enabled: pluginEnabled.value });
+}
 
 
 // ---------------- 状态 ----------------
@@ -485,6 +494,7 @@ async function doBuy() {
 let autoTimer = null;
 function setupAuto() {
   if (autoTimer) clearInterval(autoTimer);
+  if (!status.value?.enabled) return;
   const m = Number(syncInterval.value);
   if (m > 0) autoTimer = setInterval(() => {
     refreshOverview();
@@ -494,8 +504,12 @@ function setupAuto() {
 }
 __mf_13(async () => {
   await loadStatus();
-  await Promise.all([refreshOverview(), loadConfig()]);
-  setupAuto();
+  if (status.value?.enabled) {
+    await Promise.all([refreshOverview(), loadConfig()]);
+    setupAuto();
+  } else {
+    loaded.value = true;
+  }
 });
 __mf_14(() => { if (autoTimer) clearInterval(autoTimer); });
 __mf_18(syncInterval, setupAuto);
@@ -509,6 +523,7 @@ return (_ctx, _cache) => {
   const _component_v_tab = __mf_17("v-tab");
   const _component_v_tabs = __mf_17("v-tabs");
   const _component_v_btn = __mf_17("v-btn");
+  const _component_v_switch = __mf_17("v-switch");
   const _component_v_card = __mf_17("v-card");
   const _component_v_col = __mf_17("v-col");
   const _component_v_row = __mf_17("v-row");
@@ -534,6 +549,20 @@ return (_ctx, _cache) => {
     class: "pa-2 mt-card"
   }, {
     default: __mf_19(() => [
+      props.showConfig ? __mf_12(_component_v_card, {
+        variant: "outlined", class: "pa-4 mb-3"
+      }, {
+        default: __mf_19(() => [
+          __mf_12(_component_v_switch, {
+            modelValue: pluginEnabled.value,
+            "onUpdate:modelValue": value => { pluginEnabled.value = value; },
+            label: "启用插件", color: "primary", "hide-details": true
+          }),
+          __mf_12(_component_v_btn, {
+            color: "primary", class: "mt-2", onClick: savePluginConfig
+          }, { default: __mf_19(() => [__mf_11("保存设置")]), _: 1 })
+        ]), _: 1
+      }) : __mf_8("", true),
       (status.value && !status.value.has_key)
         ? (__mf_15(), __mf_7(_component_v_alert, {
             key: 0,
