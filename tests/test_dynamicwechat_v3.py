@@ -184,19 +184,6 @@ def check(name, cond, detail=""):
     print(("  PASS  " if cond else "  FAIL  ") + name + (f"  [{detail}]" if detail and not cond else ""))
 
 
-class FakeSender:
-    init_success = True
-    other_channel = []
-    titles = []
-
-    def send(self, title, content=None, image=None, force_send=False, **kw):
-        FakeSender.titles.append(title)
-        return None
-
-    def reset_limit(self):
-        pass
-
-
 class FakePage:
     url = "https://work.weixin.qq.com/wework_admin/frame"
 
@@ -251,9 +238,6 @@ def new_plugin(settings_path, **attrs):
     p._cookie_lifetime = 0
     p._use_cookiecloud = False
     p._cookie_header = ""
-    p._my_send = None
-    p._await_ip = False
-    p._wechat_available = True
     p._stopping = False
     p._ip_changed = True
     p._future_timestamp = 0
@@ -261,6 +245,7 @@ def new_plugin(settings_path, **attrs):
     p._wechatUrl = "https://work.weixin.qq.com/wework_admin/loginpage_wx?from=myhome"
     p._cookiecloud = MagicMock()
     p.systemmessage = MagicMock()
+    p.post_message = MagicMock()
     for k, v in attrs.items():
         setattr(p, k, v)
     return p
@@ -381,9 +366,8 @@ async def main_async():
     check("恢复后 _cookie_valid 为 True", pp2._cookie_valid is True)
 
     print("\n=== 6. refresh_cookie 退避（单轮失败不清空、不通知）===")
-    FakeSender.titles.clear()
     sfr = os.path.join(tmpdir, "r.json")
-    pr = new_plugin(sfr, _saved_cookie=list(DEAD), _my_send=FakeSender())
+    pr = new_plugin(sfr, _saved_cookie=list(DEAD))
     await pr._persist_cookie(DEAD)
     ctx = FakeContext()
     pr._launch_browser_context_with_retry = lambda headless=True: _ready(ctx)
@@ -393,7 +377,7 @@ async def main_async():
     check("第 1 轮失败不清空落盘副本",
           json.load(open(sfr, encoding="utf-8")).get("_cookie") == DEAD)
     check("第 1 轮失败不判定 _cookie_valid=False", pr._cookie_valid is True)
-    check("第 1 轮不发失效通知", "cookie已失效,请及时更新" not in FakeSender.titles)
+    check("第 1 轮不发失效通知", not pr.post_message.called)
     check("失败计数累加为 1", pr._fail_count == 1, str(pr._fail_count))
 
     await pr.refresh_cookie()
@@ -406,14 +390,13 @@ async def main_async():
     check("失效后清空落盘 cookie",
           "_cookie" not in json.load(open(sfr, encoding="utf-8")))
     check("整轮只发 1 次失效通知",
-          FakeSender.titles.count("cookie已失效,请及时更新") == 1,
-          str(FakeSender.titles))
+          pr.post_message.call_count == 1)
 
     print("\n=== 7. 复核通过 → 回写轮换后的 Cookie 并落盘 ===")
     sfs = os.path.join(tmpdir, "s.json")
     rotated = [{"name": "wwrt", "value": "rotated", "domain": ".work.weixin.qq.com", "path": "/"},
                {"name": "extra", "value": "x", "domain": "qq.com", "path": "/"}]
-    ps = new_plugin(sfs, _saved_cookie=list(DEAD), _my_send=FakeSender())
+    ps = new_plugin(sfs, _saved_cookie=list(DEAD))
     await ps._persist_cookie(DEAD)
     ps._launch_browser_context_with_retry = lambda headless=True: _ready(FakeContext(rotated))
     ps.check_login_status = lambda page, task: _ready(True)
@@ -426,9 +409,8 @@ async def main_async():
 
     print("\n=== 8. 异常不清空 Cookie（原实现会误报失效）===")
     sfe = os.path.join(tmpdir, "e.json")
-    pe = new_plugin(sfe, _saved_cookie=list(DEAD), _my_send=FakeSender())
+    pe = new_plugin(sfe, _saved_cookie=list(DEAD))
     await pe._persist_cookie(DEAD)
-    FakeSender.titles.clear()
 
     async def _boom(headless=True):
         raise RuntimeError("浏览器启动失败")
@@ -438,13 +420,12 @@ async def main_async():
     check("浏览器异常后 _saved_cookie 保留", pe._saved_cookie == DEAD)
     check("浏览器异常后落盘副本保留",
           json.load(open(sfe, encoding="utf-8")).get("_cookie") == DEAD)
-    check("浏览器异常不发失效通知", len(FakeSender.titles) == 0, str(FakeSender.titles))
+    check("浏览器异常不发失效通知", not pe.post_message.called)
     check("浏览器异常不误置 _cookie_valid=False", pe._cookie_valid is True)
 
     print("\n=== 9. 手工 header 让插件能自行恢复 ===")
     sfi = os.path.join(tmpdir, "i.json")
-    pi = new_plugin(sfi, _use_cookiecloud=False, _cookie_header="wwrt=manualX", _my_send=FakeSender())
-    FakeSender.titles.clear()
+    pi = new_plugin(sfi, _use_cookiecloud=False, _cookie_header="wwrt=manualX")
     pi._launch_browser_context_with_retry = lambda headless=True: _ready(FakeContext())
     pi.check_login_status = lambda page, task: _ready(False)
     for _ in range(3):
@@ -460,13 +441,12 @@ async def main_async():
 
     print("\n=== 10. 无可用 Cookie 时的退避 ===")
     sfn = os.path.join(tmpdir, "n.json")
-    pn = new_plugin(sfn, _use_cookiecloud=False, _cookie_header="", _my_send=FakeSender())
+    pn = new_plugin(sfn, _use_cookiecloud=False, _cookie_header="")
     pn._launch_browser_context_with_retry = lambda headless=True: _ready(FakeContext())
     pn.check_login_status = lambda page, task: _ready(False)
-    FakeSender.titles.clear()
     await pn.refresh_cookie()
     check("第 1 轮无 cookie 不判定失效", pn._cookie_valid is True)
-    check("第 1 轮无 cookie 不通知", len(FakeSender.titles) == 0)
+    check("第 1 轮无 cookie 不通知", not pn.post_message.called)
 
 
     print("\n=== 11. 独立复核发现的缺陷回归 ===")
@@ -507,9 +487,8 @@ async def main_async():
 
     # add_cookies 抛异常必须计入退避
     sfa = os.path.join(tmpdir, "a.json")
-    pa = new_plugin(sfa, _saved_cookie=list(DEAD), _my_send=FakeSender())
+    pa = new_plugin(sfa, _saved_cookie=list(DEAD))
     await pa._persist_cookie(DEAD)
-    FakeSender.titles.clear()
 
 
     class RejectContext(FakeContext):
@@ -564,7 +543,9 @@ async def main_async():
     check("伪造域 notqq.com.evil.net 不被混入",
           all(m["name"] != "evil" for m in got), str(got))
 
-    await check_trusted_ip_update(check, new_plugin, PyCookieCloud, helper.IpLocationParser)
+    await check_trusted_ip_update(
+        check, new_plugin, PyCookieCloud, helper.IpLocationParser, supports_delayed_notice=False
+    )
 
     print("\n" + "=" * 62)
     print(f"  通过 {len(PASS)} / {len(PASS) + len(FAIL)}")
