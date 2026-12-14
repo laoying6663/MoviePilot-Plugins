@@ -118,7 +118,7 @@ class MtCardManager(_PluginBase):
     plugin_name = "MTeam卡片管家（自用版）"
     plugin_desc = "管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录。"
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/MtCardManager.png"
-    plugin_version = "1.2.8"
+    plugin_version = "1.2.9"
     plugin_author = "cqyykj, laoying6663"
     author_url = "https://github.com/laoying6663/MoviePilot-Plugins"
     plugin_config_prefix = "mtcardmanager_"

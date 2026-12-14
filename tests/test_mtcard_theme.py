@@ -109,7 +109,7 @@ def test_teleported_dialog_styles_stay_scoped_and_keep_effect():
     content_selector, content_body = content_rules[0]
     assert ':where(' in content_selector
     assert 'width: calc(100% - 16px) !important' in content_body
-    assert 'max-width: calc(100% - 16px) !important' in content_body
+    assert 'max-width: min(760px, calc(100% - 16px)) !important' in content_body
     assert 'margin: 8px auto !important' in content_body
 
     scrim_rules = [rule for rule in overlay_rules if '.v-overlay__scrim' in rule[0]]

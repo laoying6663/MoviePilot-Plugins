@@ -861,6 +861,13 @@
 
 /* 7. 详情弹窗（.mt-detail 自带 mt-card 类 → 写成 .mt-card.mt-detail） */
 .mt-card.mt-detail.v-card {
+  /* Vuetify 的主题名可能是 glass/plain，而非 dark/light；直接使用宿主配对色，
+     确保 teleport 后的文字和面板始终属于同一主题。 */
+  --mt-reading: rgb(var(--v-theme-surface));
+  --mt-reading-border: rgba(var(--v-theme-on-surface), .16);
+  --mt-reading-edge: none;
+  --mt-ink-muted: rgba(var(--v-theme-on-surface), .78);
+  box-sizing: border-box;
   width: 100%;
   max-height: min(88vh, 860px);
   max-height: min(88dvh, 860px);
@@ -872,14 +879,15 @@
   /* 弹窗浮在页面之上，内容必须挡得住底层：这里用高遮蔽阅读玻璃，
      而不是一级卡片那种半透装饰玻璃（浅色透 28%~45%、暗色透 80%~85%），
      否则背后的正文会穿字。 */
-  background-image: var(--mt-sheen), var(--mt-glass-solid);
+  background-color: rgb(var(--v-theme-surface));
+  background-image: linear-gradient(145deg, rgba(var(--v-theme-on-surface), .035), transparent 45%);
   box-shadow: var(--mt-edge), var(--mt-shadow-float);
 }
 /* 内容容器在 .mt-card 子树之外（teleport 到 body），用 :has 精确限宽。
    :where() 只负责把 Vuetify 类名降到零特异性，不改变匹配范围。 */
 :where(.v-overlay__content):has(> .mt-card.mt-detail) {
   width: calc(100% - 16px) !important;
-  max-width: calc(100% - 16px) !important;
+  max-width: min(760px, calc(100% - 16px)) !important;
   margin: 8px auto !important;
 }
 /* 遮罩同理：只改承载本插件弹窗的 overlay；不用 on-surface，否则暗色发白 */
@@ -932,6 +940,7 @@
 .mt-card.mt-detail .v-table tbody td, .mt-card.mt-detail .v-table thead th { white-space: normal; padding-block: 8px; }
 /* 关闭按钮 44×44 触控区 */
 .mt-card.mt-detail .v-btn--icon { min-width: 44px; min-height: 44px; }
+.mt-card.mt-detail .v-card-actions .v-btn { color: var(--mt-ink) !important; }
 
 /* 8. 标题行与 chip：允许换行，chip 不被裁成半个字 ------------------- */
 .mt-card .v-card-title.d-flex { flex-wrap: wrap; }
