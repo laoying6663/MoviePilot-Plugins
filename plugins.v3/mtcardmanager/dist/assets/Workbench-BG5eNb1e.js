@@ -384,6 +384,16 @@ const buyCompare = __mf_6(() => buyRow.value?.lastTradePrice || null);
 
 // ---------------- API ----------------
 async function req(path, method = 'get', data = undefined) {
+  // MoviePilot 的插件路由把标量参数解析为查询参数，而不是 JSON 请求体。
+  // 下游 M-Team 接口的 JSON 字段仍由后端构造，交易只提交一次。
+  if (method === 'post' && data && typeof data === 'object') {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(data)) {
+      if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
+    }
+    const query = params.toString();
+    return props.api.post(`plugin/MtCardManager/${path}${query ? (path.includes('?') ? '&' : '?') + query : ''}`);
+  }
   return props.api[method](`plugin/MtCardManager/${path}`, data)
 }
 async function loadStatus() {
@@ -560,6 +570,9 @@ async function doSell() {
   let ok = 0; const fails = [];
   try {
     for (const c of confirmRow.value.sellCards) {
+      if (!Number.isSafeInteger(Number(c.cardId)) || Number(c.cardId) <= 0) {
+        fails.push(`${c.title || '卡片'}: 卡片 ID 无效，请刷新库存后核对`); break;
+      }
       try {
         const r = await req('sell', 'post', { card_id: c.cardId, net_price: Number(confirmPrice.value) });
         if (r?.success) ok++; else { fails.push(`${c.title || c.cardId}: ${r?.message || '失败'}`); break }
@@ -579,6 +592,9 @@ async function doReprice() {
   let ok = 0; const fails = [];
   try {
     for (const o of repriceRow.value.listedOrders || []) {
+      if (!Number.isSafeInteger(Number(o.cardId)) || Number(o.cardId) <= 0) {
+        fails.push('卡片 ID 无效，未执行撤单改价，请刷新后核对'); break;
+      }
       try {
         const cr = await req('cancel', 'post', { order_id: o.orderId });
         if (!cr?.success) { fails.push(`撤单 ${o.orderId}: ${cr?.message || '失败'}`); break }

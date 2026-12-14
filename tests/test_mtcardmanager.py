@@ -202,6 +202,29 @@ def test_buy_parameters_and_disabled_trade_guard(card_module):
         "filmId": "tt123", "rarity": "R", "price": 50, "provenance": "real"}
 
 
+def test_trade_routes_bind_query_parameters_without_contacting_site(card_module):
+    fastapi = pytest.importorskip('fastapi')
+    pytest.importorskip('httpx')
+    from fastapi.testclient import TestClient
+
+    plugin = card_module.MtCardManager()
+    plugin._enabled = True
+    plugin._ptcard = Mock(return_value={"ok": True, "data": {}})
+    app = fastapi.FastAPI()
+    app.add_api_route('/sell', plugin.api_sell, methods=['POST'])
+    app.add_api_route('/buy', plugin.api_buy, methods=['POST'])
+    app.add_api_route('/cancel', plugin.api_cancel, methods=['POST'])
+    client = TestClient(app)
+
+    # Same request shape as the shipped Vue adapter; the site call is mocked.
+    assert client.post('/sell', params={'card_id': 123, 'net_price': 456}).json()['success']
+    assert plugin._ptcard.call_args.args == ('/api/pt-card/market/sell', {'cardId': 123, 'netPrice': 456})
+    assert client.post('/buy', params={'order_id': 789}).json()['success']
+    assert plugin._ptcard.call_args.args == ('/api/pt-card/market/buy', {'orderId': 789})
+    assert client.post('/cancel', params={'order_id': 789}).json()['success']
+    assert plugin._ptcard.call_args.args == ('/api/pt-card/market/cancel', {'orderId': 789})
+
+
 def test_disabled_by_default_and_does_not_request_site(card_module):
     plugin = card_module.MtCardManager()
     plugin.init_plugin({})

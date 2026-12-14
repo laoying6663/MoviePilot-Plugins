@@ -28,6 +28,24 @@ async function main() {
     encodeURIComponent,
   };
   vm.createContext(ctx);
+  // Exercise the real request adapter, not just the action handlers' fake req().
+  const transported = [];
+  const apiContext = {
+    URLSearchParams,
+    props: { api: {
+      post: async (...args) => { transported.push(['post', ...args]); return { success: true }; },
+      get: async (...args) => { transported.push(['get', ...args]); return { success: true }; },
+    } },
+  };
+  vm.createContext(apiContext);
+  vm.runInContext(between('async function req(', 'async function loadStatus()'), apiContext);
+  await apiContext.req('sell', 'post', {card_id: 123, net_price: 456});
+  assert.equal(transported[0][1], 'plugin/MtCardManager/sell?card_id=123&net_price=456');
+  assert.equal(transported[0].length, 2, 'POST arguments must be in the query, not a JSON body');
+  await apiContext.req('cancel', 'post', {order_id: 789});
+  assert.equal(transported[1][1], 'plugin/MtCardManager/cancel?order_id=789');
+  await apiContext.req('buy', 'post', {film_id:'film / 1', rarity:'SR', price:500, provenance:'real'});
+  assert.equal(transported[2][1], 'plugin/MtCardManager/buy?film_id=film+%2F+1&rarity=SR&price=500&provenance=real');
   vm.runInContext(between('async function refreshOverview(', 'async function loadDup('), ctx);
   ctx.req = async (...args) => { calls.push(args); return {success:true, data:{_fetched_at:1700000000, _cached:true}}; };
   await ctx.refreshOverview(true);
@@ -100,6 +118,21 @@ async function main() {
   calls = []; ctx.status.value.enabled = false;
   await ctx.manualRefresh();
   assert.equal(calls.length, 0);
+  ctx.confirmPrice = ref(456);
+  ctx.confirmRow = ref({sellCards: [{cardId: 123, title: 'normal'}]});
+  ctx.confirmVisible = ref(true);
+  ctx.loadDup = async () => {};
+  ctx.req = async (...args) => { calls.push(args); return {success: true}; };
+  vm.runInContext(between('async function doSell()', '// 撤单改价'), ctx);
+  await ctx.doSell();
+  assert.equal(calls[0][0], 'sell');
+  assert.equal(calls[0][2].card_id, 123);
+  assert.equal(calls[0][2].net_price, 456);
+  calls = []; notices = [];
+  ctx.confirmRow.value = {sellCards: [{cardId: null, title: 'normal'}]};
+  await ctx.doSell();
+  assert.equal(calls.length, 0, 'missing card ID must not submit a sale');
+  assert.match(notices[0][0], /卡片 ID 无效/);
   console.log('Manual cancellation and market detail safeguards verified');
 }
 main().catch(err => { console.error(err); process.exitCode = 1; });
