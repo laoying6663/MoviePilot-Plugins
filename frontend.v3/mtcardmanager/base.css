@@ -1,0 +1,598 @@
+/* =========================================================================
+   MTeam 卡片管家 · 基础层（base.css）
+   材质：MoviePilot v3 玻璃拟态（半透填充 + 掠射光晕 + 细光边 + 极轻投影）。
+   1) 表面/文字/描边/主色全部从宿主 --v-theme-* 派生，不重定义任何主题变量。
+   2) 每条选择器都带 .mt-card；暗色统一 :where(.v-theme--dark) .mt-card
+      （主题类挂在 .v-application 祖先上，.mt-card 自身不携带）。
+   3) 无外部样式导入、无外链资源与网络字体；字体一律 inherit。
+      插件挂在宿主弹窗内部，该弹窗已完成玻璃光学采样，故此处不做任何二次
+      背景采样（既不声明模糊，也不声明饱和/亮度滤镜），只用填充与细线表达
+      玻璃层次——这也是 MP 官方对嵌套玻璃面的硬要求。
+   4) 表面按 MP 的**两档模型**分流：
+      · 装饰性/信息卡（指标卡、摘要卡、分组容器）→ --mt-glass，surface 的
+        极薄 alpha 填充（浅 .72/.55，暗 .20/.145 + 5% primary 色温），
+        壁纸色可以透上来；
+      · 内容密集面板（稀有度分布、表格容器、弹窗二级面板）→ --mt-reading，
+        MP 的静态吸收层（浅 255@.78，暗 13,14,17@.62），保证数字可读。
+      除此之外不出现大面积实色；语义色只出现在 chip 柔底、计量条与 2px 细线。
+   页面级组合（页签/栅格/表格/弹窗/响应式）在 theme.css。
+   ========================================================================= */
+
+/* 1. 玻璃令牌：全部派生自宿主变量，亮/暗自动跟随 ------------------- */
+.mt-card {
+  /* 文字三档 */
+  --mt-ink: rgb(var(--v-theme-on-surface));
+  --mt-ink-muted: rgba(var(--v-theme-on-surface), .74);
+  --mt-ink-faint: rgba(var(--v-theme-on-surface), .46);
+
+  /* 装饰性半透玻璃（MP glass-v3 的一级 card 配方，浅色档）：surface 带
+     alpha 的极薄填充，壁纸与宿主弹窗的色能透上来。浅色档取 0.72 → 0.55，
+     落在 MP --glass-v3-fill 0.12~0.32 的偏上区间——本插件压在真实壁纸上，
+     取偏高值换正文对比，再薄就压不住白底上的彩色光斑。 */
+  --mt-glass: linear-gradient(
+    160deg,
+    rgba(var(--v-theme-surface), .72),
+    rgba(var(--v-theme-surface), .55)
+  );
+  /* 内容密集面板的静态"阅读衬底"（MP --mp-reading-surface）：
+     稀有度分布、表格容器、弹窗内二级面板用它。这是一层**静态吸收色**，
+     不叠任何模糊、不做二次采样，只为把数字与长行文本压到能读。
+     solid 变体是同色的不透明等价层，专供窄屏吸左列（不能让下层文字透出）。 */
+  --mt-reading: rgba(255, 255, 255, .78);
+  --mt-reading-solid: #f7f8fa;
+  --mt-reading-border: rgba(15, 23, 42, .10);
+  --mt-reading-edge: inset 0 1px 0 rgba(255, 255, 255, .60);
+  /* 高遮蔽"阅读玻璃"：浮在页面之上、内容必须挡住底层的表面（弹窗/浮层）。
+     对应 MP 的 popover 令牌——不是半透装饰，而是先保证能读。 */
+  --mt-glass-solid: linear-gradient(
+    160deg,
+    rgba(var(--v-theme-surface), .99),
+    rgba(var(--v-theme-surface), .975)
+  );
+  /* 掠射光晕：左上向内衰减的高光，玻璃的"受光面" */
+  --mt-sheen: linear-gradient(128deg, rgba(255, 255, 255, .58), rgba(255, 255, 255, 0) 46%);
+  /* 光边：1px 内高光，替代硬描边 */
+  --mt-edge: inset 0 1px 0 rgba(255, 255, 255, .55);
+  --mt-shadow: 0 10px 28px -14px rgba(var(--v-theme-on-surface), .30);
+  --mt-shadow-float: 0 18px 44px -18px rgba(var(--v-theme-on-surface), .38);
+
+  /* 分组槽与描边：全部是 on-surface 的低透明度细线 */
+  --mt-well: rgba(var(--v-theme-on-surface), .05);
+  /* 卡内嵌套子面板：比 well 更低，避免大块区域糊成"灰胶带" */
+  --mt-panel: rgba(var(--v-theme-on-surface), .032);
+  --mt-hover: rgba(var(--v-theme-on-surface), .075);
+  --mt-active: rgba(var(--v-theme-on-surface), .11);
+  --mt-line: rgba(var(--v-theme-on-surface), .10);
+  --mt-line-subtle: rgba(var(--v-theme-on-surface), .07);
+  --mt-line-strong: rgba(var(--v-theme-on-surface), .16);
+
+  /* 强调色 */
+  --mt-primary: rgb(var(--v-theme-primary));
+  --mt-on-primary: rgb(var(--v-theme-on-primary));
+  --mt-primary-soft: rgba(var(--v-theme-primary), .16);
+  --mt-primary-glass: rgba(var(--v-theme-primary), .22);
+  --mt-primary-glass-hover: rgba(var(--v-theme-primary), .30);
+  --mt-primary-border: rgba(var(--v-theme-primary), .30);
+  /* 主按钮实心填充（≥92%），仍落在契约③ */
+  --mt-primary-strong: color-mix(in srgb, rgb(var(--v-theme-primary)) 92%, #000);
+  --mt-ring: color-mix(in oklab, rgb(var(--v-theme-primary)) 68%, transparent);
+
+  /* 对比契约①：柔底控件（≤15% 填充）的明度自适应语义前景。
+     公式照抄 MP tokens.scss：oklab 混色到 #111827（暗色 #fff）。 */
+  --mt-sem-mix: 54%;
+  --mt-sem-anchor: #111827;
+  --mt-primary-fg: color-mix(in oklab, rgb(var(--v-theme-primary)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-success-fg: color-mix(in oklab, rgb(var(--v-theme-success)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-warning-fg: color-mix(in oklab, rgb(var(--v-theme-warning)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-info-fg: color-mix(in oklab, rgb(var(--v-theme-info)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-error-fg: color-mix(in oklab, rgb(var(--v-theme-error)) var(--mt-sem-mix), var(--mt-sem-anchor));
+
+  /* 涨跌/状态文字沿用语义前景（不是填充色当小字用） */
+  --mt-up: var(--mt-success-fg);
+  --mt-down: var(--mt-error-fg);
+  --mt-warn: var(--mt-warning-fg);
+  --mt-info: var(--mt-info-fg);
+
+  /* 稀有度五档：全部映射到宿主语义色，不引入第二套色板 */
+  --mt-rn: var(--v-theme-secondary);
+  --mt-rr: var(--v-theme-info);
+  --mt-rsr: var(--v-theme-primary);
+  --mt-rssr: var(--v-theme-warning);
+  --mt-rur: var(--v-theme-error);
+  --mt-rn-fg: color-mix(in oklab, rgb(var(--mt-rn)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-rr-fg: color-mix(in oklab, rgb(var(--mt-rr)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-rsr-fg: color-mix(in oklab, rgb(var(--mt-rsr)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-rssr-fg: color-mix(in oklab, rgb(var(--mt-rssr)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-rur-fg: color-mix(in oklab, rgb(var(--mt-rur)) var(--mt-sem-mix), var(--mt-sem-anchor));
+
+  --mt-r-sm: 8px;
+  --mt-r-md: 12px;
+  --mt-r-lg: 16px;
+  --mt-r-xl: 20px;
+
+  background: transparent;
+  color: var(--mt-ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+/* 暗色只改自定值，不碰宿主主题变量 ---------------------------------- */
+:where(.v-theme--dark) .mt-card,
+.mt-card.v-theme--dark {
+  /* MP 暗色装饰玻璃：0.20 → 0.145 的极薄墨色填充 + 一层 5% primary 色温
+     （MP 的 card-tint），再叠 sheen。旧值 0.66/0.50 比 MP 厚三倍多，
+     结果卡片比壁纸还暗、读成"黑色实心面板"，通透感全丢。 */
+  --mt-glass:
+    linear-gradient(135deg, rgba(var(--v-theme-primary), .05), rgba(var(--v-theme-primary), .018)),
+    linear-gradient(180deg, rgba(var(--v-theme-surface), .20), rgba(var(--v-theme-surface), .145));
+  /* 阅读衬底：MP --mp-reading-surface 的暗色档（13,14,17 @ .62），
+     静态吸收层保证表格数字与长行文本可读，零额外模糊。 */
+  --mt-reading: rgba(13, 14, 17, .62);
+  --mt-reading-solid: #131418;
+  --mt-reading-border: rgba(255, 255, 255, .14);
+  --mt-reading-edge: inset 0 1px 0 rgba(255, 255, 255, .07);
+  /* 暗色下 22% primary 压在近黑壁纸上看不出选中，胶囊要单独加厚 */
+  --mt-primary-glass: rgba(var(--v-theme-primary), .34);
+  --mt-primary-glass-hover: rgba(var(--v-theme-primary), .44);
+  --mt-primary-border: rgba(var(--v-theme-primary), .42);
+  --mt-sheen: linear-gradient(128deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, 0) 40%);
+  --mt-edge: inset 0 1px 0 rgba(255, 255, 255, .09);
+  --mt-shadow: 0 12px 30px rgba(0, 0, 0, .34);
+  --mt-shadow-float: 0 22px 50px rgba(0, 0, 0, .46);
+  --mt-well: rgba(var(--v-theme-on-surface), .055);
+  --mt-panel: rgba(var(--v-theme-on-surface), .038);
+  --mt-hover: rgba(var(--v-theme-on-surface), .095);
+  --mt-active: rgba(var(--v-theme-on-surface), .13);
+  --mt-line: rgba(var(--v-theme-on-surface), .10);
+  --mt-line-subtle: rgba(var(--v-theme-on-surface), .07);
+  --mt-line-strong: rgba(var(--v-theme-on-surface), .18);
+  --mt-ink-muted: rgba(var(--v-theme-on-surface), .70);
+  --mt-ink-faint: rgba(var(--v-theme-on-surface), .46);
+  --mt-sem-mix: 74%;
+  --mt-sem-anchor: #fff;
+}
+
+/* 2. 排版：四档字号 16 / 14 / 13 / 12，字重 400/500/600 ----------- */
+.mt-card h1, .mt-card h2, .mt-card h3, .mt-card h4, .mt-card h5, .mt-card h6,
+.mt-card .text-h3, .mt-card .text-h4, .mt-card .text-h5, .mt-card .text-h6 {
+  color: var(--mt-ink);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-transform: none;
+  text-wrap: balance;
+}
+.mt-card .text-subtitle-1, .mt-card .text-subtitle-2 {
+  color: var(--mt-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  opacity: 1;
+}
+.mt-card .text-body-1, .mt-card .text-body-2 { color: var(--mt-ink); font-size: 14px; line-height: 1.6; }
+.mt-card .text-caption {
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+  opacity: 1;
+}
+.mt-card .text-medium-emphasis, .mt-card .text-disabled { color: var(--mt-ink-muted) !important; opacity: 1; }
+/* 语义文字走契约①前景，不写原始 theme 填充色 */
+.mt-card .text-success { color: var(--mt-up) !important; }
+.mt-card .text-warning { color: var(--mt-warn) !important; }
+.mt-card .text-error { color: var(--mt-down) !important; }
+.mt-card .text-info { color: var(--mt-info) !important; }
+.mt-card .text-primary { color: var(--mt-primary-fg) !important; }
+/* 涨跌不只靠颜色：表格单元格补 ▲/▼（数字本身已带 +/−） */
+.mt-card td .text-success::before { content: "▲ "; }
+.mt-card td .text-error::before { content: "▼ "; }
+.mt-card a { color: var(--mt-primary-fg); text-decoration: none; text-underline-offset: 3px; }
+.mt-card a:hover { text-decoration: underline; }
+.mt-card ::selection { background: var(--mt-primary-soft); color: var(--mt-ink); }
+
+/* 3. 一级卡片：半透玻璃 + 掠射光晕 + 光边 + 极轻投影 ------------- */
+.mt-card .v-card {
+  position: relative;
+  background-color: transparent;
+  background-image: var(--mt-sheen), var(--mt-glass);
+  border: 1px solid var(--mt-line);
+  border-radius: var(--mt-r-lg);
+  box-shadow: var(--mt-edge), var(--mt-shadow);
+  color: var(--mt-ink);
+}
+/* 必须归零：这层半透明覆盖会把玻璃染灰、把柔光搞脏 */
+.mt-card .v-card__underlay, .mt-card .v-card__overlay { display: none; }
+/* 卡内嵌套子表面：取消外阴影，只留细线分组（MP：嵌套一律无外投影），
+   填充用 --mt-panel（≈3%）而不是 well，避免大块区域糊成灰胶带 */
+.mt-card .v-card .v-card {
+  border: 1px solid var(--mt-line-subtle);
+  border-radius: var(--mt-r-md);
+  background-image: none;
+  background-color: var(--mt-panel);
+  box-shadow: none;
+}
+/* 裸 sheet（不含卡片的容器）同样交给玻璃层，不额外自绘底色。
+   :not(.v-card) 是必须的——Vuetify 的卡片也带 v-sheet 类，
+   否则会把上面的一级玻璃材质整块抹掉。 */
+.mt-card .v-sheet:not(.v-card) {
+  background-color: transparent;
+  background-image: none;
+  color: var(--mt-ink);
+  box-shadow: none;
+}
+.mt-card .v-card-title {
+  padding: 14px 16px 4px;
+  color: var(--mt-ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+.mt-card .v-card-subtitle {
+  padding: 0 16px 6px;
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  opacity: 1;
+}
+.mt-card .v-card-text { padding: 8px 16px 14px; color: var(--mt-ink); font-size: 14px; line-height: 1.6; }
+.mt-card .v-card-actions { gap: 8px; flex-wrap: wrap; padding: 6px 16px 14px; }
+.mt-card .v-divider { border-color: var(--mt-line); border-top-width: 1px; opacity: 1; }
+
+/* 4. 按钮：三档填充-前景契约 ------------------------------------- */
+.mt-card .v-btn {
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 16px;
+  border: 1px solid transparent;
+  border-radius: var(--mt-r-md);
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--mt-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+}
+.mt-card .v-btn:hover, .mt-card .v-btn:active { box-shadow: none; transform: none; }
+/* Vuetify 的 overlay / underlay 是 hover 变灰的元凶，直接关掉由我们自己控 */
+.mt-card .v-btn > .v-btn__overlay, .mt-card .v-btn > .v-btn__underlay { opacity: 0 !important; }
+.mt-card .v-btn--icon { min-width: 40px; min-height: 40px; padding-inline: 0; }
+.mt-card .v-btn--size-x-small, .mt-card .v-btn--size-small { min-height: 40px; padding-inline: 14px; font-size: 13px; }
+/* text：透明底，hover 升 3% alpha */
+.mt-card .v-btn.v-btn--variant-text { color: var(--mt-ink); }
+.mt-card .v-btn.v-btn--variant-text:hover { background-color: var(--mt-hover); }
+/* 契约③：实心 primary，文字 on-primary，无描边无硬投影（注意排除 .v-tab） */
+.mt-card .v-btn.bg-primary:not(.v-tab) {
+  background-color: var(--mt-primary-strong) !important;
+  border-color: transparent !important;
+  color: rgb(var(--v-theme-on-primary)) !important;
+  box-shadow: none !important;
+}
+.mt-card .v-btn.bg-primary:not(.v-tab):hover {
+  background-color: color-mix(in srgb, rgb(var(--v-theme-primary)) 86%, #000) !important;
+}
+.mt-card .v-btn.bg-error:not(.v-tab) {
+  background-color: color-mix(in srgb, rgb(var(--v-theme-error)) 92%, #000) !important;
+  color: rgb(var(--v-theme-on-error, 255, 255, 255)) !important;
+}
+/* 契约①：柔底/描边按钮，色相落在文字与细边上，填充 ≤15% */
+.mt-card .v-btn.v-btn--variant-tonal {
+  background-color: rgba(var(--v-theme-on-surface), .10);
+  border-color: transparent;
+  color: var(--mt-ink);
+}
+.mt-card .v-btn.v-btn--variant-tonal:hover { background-color: rgba(var(--v-theme-on-surface), .14); }
+/* 契约①：带语义色的柔底按钮 = ≤15% 该色玻璃填充 + 明度自适应语义前景。
+   应用里「撤单」是 variant=tonal color=warning、「详情」是 tonal primary，
+   若只给中性灰底会把语义整个丢掉。 */
+.mt-card .v-btn.v-btn--variant-tonal.text-primary {
+  background-color: var(--mt-primary-soft);
+  border-color: var(--mt-primary-border);
+  color: var(--mt-primary-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-tonal.text-warning {
+  background-color: rgba(var(--v-theme-warning), .14);
+  border-color: rgba(var(--v-theme-warning), .28);
+  color: var(--mt-warning-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-tonal.text-error {
+  background-color: rgba(var(--v-theme-error), .14);
+  border-color: rgba(var(--v-theme-error), .28);
+  color: var(--mt-error-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-tonal.text-info {
+  background-color: rgba(var(--v-theme-info), .14);
+  border-color: rgba(var(--v-theme-info), .28);
+  color: var(--mt-info-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-tonal.text-success {
+  background-color: rgba(var(--v-theme-success), .14);
+  border-color: rgba(var(--v-theme-success), .28);
+  color: var(--mt-success-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-outlined {
+  background-color: transparent;
+  border: 1px solid var(--mt-line-strong);
+}
+.mt-card .v-btn.v-btn--variant-outlined:hover { background-color: var(--mt-well); border-color: rgba(var(--v-theme-on-surface), .26); }
+.mt-card .v-btn--disabled, .mt-card .v-btn.v-btn--disabled:hover {
+  background-color: transparent !important;
+  border-color: var(--mt-line-subtle) !important;
+  color: var(--mt-ink-faint) !important;
+  box-shadow: none !important;
+}
+
+/* 5. 输入框：透明底 + 14% 描边（伪装成宿主 outlined） -------------- */
+.mt-card .v-field {
+  min-height: 44px;
+  border: 1px solid var(--mt-line-strong);
+  border-radius: var(--mt-r-md);
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--mt-ink);
+  font-size: 14px;
+}
+/* filled 的灰底来自这几个半透明层，必须归零 */
+.mt-card .v-field__overlay, .mt-card .v-field--variant-filled .v-field__overlay,
+.mt-card .v-field--variant-filled:hover .v-field__overlay,
+.mt-card .v-field--variant-filled.v-field--focused .v-field__overlay {
+  opacity: 0 !important;
+  background: transparent;
+}
+.mt-card .v-field__outline { display: none; }
+.mt-card .v-field--variant-filled { border-radius: var(--mt-r-md); background-color: transparent; }
+/* 带浮标标签的字段要装两行（12px 标签 + 16px 值），
+   44px 会把标签和值挤在同一格里，给到 52px */
+.mt-card .v-field:has(.v-field-label) { min-height: 52px; }
+.mt-card .v-field:hover { border-color: rgba(var(--v-theme-on-surface), .22); }
+.mt-card .v-field--focused, .mt-card .v-field.v-field--focused {
+  border-color: var(--mt-primary);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--mt-ring);
+}
+.mt-card .v-field--error { border-color: var(--mt-down); }
+.mt-card .v-field--disabled { background-color: var(--mt-well); opacity: .7; }
+.mt-card .v-field__input, .mt-card .v-field input, .mt-card .v-field textarea,
+.mt-card .v-select__selection { color: var(--mt-ink); caret-color: var(--mt-primary); opacity: 1; }
+.mt-card .v-field input::placeholder, .mt-card .v-field textarea::placeholder { color: var(--mt-ink-faint); opacity: 1; }
+.mt-card .v-label, .mt-card .v-field-label {
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  opacity: 1;
+}
+.mt-card .v-field--focused .v-label { color: var(--mt-primary-fg); }
+.mt-card .v-messages, .mt-card .v-counter { color: var(--mt-ink-muted); font-size: 12px; opacity: 1; }
+.mt-card .v-switch .v-switch__track { background-color: var(--mt-active) !important; opacity: 1; }
+.mt-card .v-switch .v-switch__track.bg-primary { background-color: var(--mt-primary) !important; }
+.mt-card .v-switch .v-switch__thumb { background-color: rgb(var(--v-theme-surface)) !important; color: var(--mt-primary-fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+
+/* 6. Chip：满圆胶囊，18% 软底 + 32% 细边，文字走契约① ------------ */
+.mt-card .v-chip {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--mt-line);
+  border-radius: 999px;
+  background-color: var(--mt-well);
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+.mt-card .v-chip__underlay, .mt-card .v-chip__overlay { display: none; }
+.mt-card .v-chip .v-icon { opacity: 1; }
+.mt-card .v-chip.bg-primary {
+  background-color: var(--mt-primary-soft) !important;
+  border-color: var(--mt-primary-border);
+  color: var(--mt-primary-fg) !important;
+}
+/* 稀有度五档：语义色柔底 + 细边，文字走契约①前景（明暗自适应） */
+.mt-card .v-chip.bg-grey {
+  background-color: rgba(var(--mt-rn), .18) !important;
+  border-color: rgba(var(--mt-rn), .32);
+  color: var(--mt-rn-fg) !important;
+}
+.mt-card .v-chip.bg-blue {
+  background-color: rgba(var(--mt-rr), .18) !important;
+  border-color: rgba(var(--mt-rr), .32);
+  color: var(--mt-rr-fg) !important;
+}
+.mt-card .v-chip.bg-purple {
+  background-color: rgba(var(--mt-rsr), .18) !important;
+  border-color: rgba(var(--mt-rsr), .32);
+  color: var(--mt-rsr-fg) !important;
+}
+.mt-card .v-chip.bg-orange {
+  background-color: rgba(var(--mt-rssr), .18) !important;
+  border-color: rgba(var(--mt-rssr), .32);
+  color: var(--mt-rssr-fg) !important;
+}
+.mt-card .v-chip.bg-red {
+  background-color: rgba(var(--mt-rur), .18) !important;
+  border-color: rgba(var(--mt-rur), .32);
+  color: var(--mt-rur-fg) !important;
+}
+
+/* 7. Alert：语义色 10% 玻璃底 + 左侧 2px 细线（非实底色块） -------- */
+.mt-card .v-alert {
+  position: relative;
+  padding: 10px 14px;
+  border: 1px solid var(--mt-line);
+  border-left: 2px solid var(--mt-line-strong);
+  border-radius: var(--mt-r-md);
+  background-color: var(--mt-well);
+  color: var(--mt-ink);
+  box-shadow: none;
+  font-size: 13px;
+  line-height: 1.6;
+}
+/* 必须归零：否则色块发脏 */
+.mt-card .v-alert__underlay, .mt-card .v-alert__overlay { opacity: 0 !important; }
+.mt-card .v-alert.text-info { --mt-sem: var(--v-theme-info); --mt-sem-fg: var(--mt-info-fg); }
+.mt-card .v-alert.text-warning { --mt-sem: var(--v-theme-warning); --mt-sem-fg: var(--mt-warning-fg); }
+.mt-card .v-alert.text-error { --mt-sem: var(--v-theme-error); --mt-sem-fg: var(--mt-error-fg); }
+.mt-card .v-alert.text-success { --mt-sem: var(--v-theme-success); --mt-sem-fg: var(--mt-success-fg); }
+.mt-card .v-alert.text-info, .mt-card .v-alert.text-warning,
+.mt-card .v-alert.text-error, .mt-card .v-alert.text-success {
+  background-color: rgba(var(--mt-sem), .10);
+  border-color: rgba(var(--mt-sem), .20);
+  border-left-color: rgba(var(--mt-sem), .62);
+  color: var(--mt-ink);
+}
+.mt-card .v-alert-title { color: var(--mt-sem-fg, var(--mt-ink)); font-size: 13px; font-weight: 600; }
+.mt-card .v-alert__prepend .v-icon { color: var(--mt-sem-fg, var(--mt-ink-muted)); opacity: 1; }
+
+/* 8. 表格：阅读衬底 + 行透明、表头衬槽、9% 行分隔、hover 6.5% -------
+   表格是内容密集面板，容器用 --mt-reading 静态吸收层（不是装饰玻璃）：
+   数字要压在确定的底色上，不能跟着壁纸明暗浮。 */
+.mt-card .v-table {
+  position: relative;
+  max-width: 100%;
+  border: 1px solid var(--mt-reading-border);
+  border-radius: var(--mt-r-md);
+  background-color: var(--mt-reading);
+  box-shadow: var(--mt-reading-edge);
+  color: var(--mt-ink);
+  overflow: hidden;
+}
+/* 横滚容器：不做 max-height（避免嵌套纵向滚动），行多靠页面滚动 */
+.mt-card .v-table__wrapper {
+  overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  border-radius: inherit;
+}
+.mt-card .v-table table { border-collapse: separate; border-spacing: 0; width: 100%; }
+.mt-card .v-table thead th {
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--mt-line);
+  background-color: var(--mt-well);
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+.mt-card .v-table tbody tr { background-color: transparent; transition: background-color .12s ease; }
+.mt-card .v-table tbody td {
+  padding: 11px 12px;
+  border: 0;
+  border-bottom: 1px solid rgba(var(--v-theme-on-surface), .09);
+  background-color: transparent;
+  font-size: 13px;
+  line-height: 1.45;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.mt-card .v-table tbody tr:last-child td { border-bottom: 0; }
+.mt-card .v-table tbody tr:hover { background-color: rgba(var(--v-theme-on-surface), .065); }
+.mt-card .v-table td.text-truncate { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.mt-card .v-table td .v-btn { min-height: 40px; padding-inline: 14px; font-size: 13px; }
+.mt-card .v-table td, .mt-card .v-table th { font-variant-numeric: tabular-nums; }
+
+/* 9. 进度/计量条：槽用 well，填充语义色，6px 满圆 ----------------
+   注意 Vuetify 的根节点没有 --indeterminate 类，是否 indeterminate 只能靠
+   “直接子节点是否为 .v-progress-linear__indeterminate”判断。 */
+.mt-card .v-progress-linear {
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--mt-well);
+  box-shadow: none;
+}
+/* 只有稀有度条带 --rounded（卡内 0 高度 loader 不带），避免被点亮 */
+.mt-card .v-progress-linear.v-progress-linear--rounded { height: 6px !important; --v-progress-linear-height: 6px !important; }
+.mt-card .v-progress-linear__background { opacity: 0 !important; }
+/* 默认仍然压掉 indeterminate：v-card 的 loading 条（.v-card__loader 内的
+   2px 条）与 absolute loader 不是页面级加载状态，不应被点亮。 */
+.mt-card .v-progress-linear__indeterminate { opacity: 0; }
+/* 重复卡/详情的加载条在文档流内、非 rounded、且不在卡片 loader 槽里。
+   只点亮这一种，重复卡切换与详情行情加载才有可见进度。 */
+.mt-card .v-progress-linear:has(> .v-progress-linear__indeterminate):not(.v-progress-linear--rounded):not(.v-card__loader .v-progress-linear):not(.v-progress-linear--absolute) > .v-progress-linear__indeterminate {
+  opacity: 1;
+  background-color: transparent;
+}
+.mt-card .v-progress-linear:has(> .v-progress-linear__indeterminate):not(.v-progress-linear--rounded):not(.v-card__loader .v-progress-linear):not(.v-progress-linear--absolute) > .v-progress-linear__indeterminate > .v-progress-linear__indeterminate {
+  opacity: 1;
+  background-color: var(--mt-primary);
+}
+.mt-card .v-progress-linear__determinate { border-radius: 999px; background-color: var(--mt-primary); }
+/* 压掉 Vuetify 的 bg-* 实色，映射到五档稀有度语义色 */
+.mt-card .v-progress-linear__determinate.bg-grey { background-color: var(--mt-rn-fg) !important; }
+.mt-card .v-progress-linear__determinate.bg-blue { background-color: var(--mt-rr-fg) !important; }
+.mt-card .v-progress-linear__determinate.bg-purple { background-color: var(--mt-rsr-fg) !important; }
+.mt-card .v-progress-linear__determinate.bg-orange { background-color: var(--mt-rssr-fg) !important; }
+.mt-card .v-progress-linear__determinate.bg-red { background-color: var(--mt-rur-fg) !important; }
+
+/* 10. 滚动条：8px、24% thumb、无 track 边框 ---------------------- */
+.mt-card * { scrollbar-color: rgba(var(--v-theme-on-surface), .24) transparent; scrollbar-width: thin; }
+.mt-card ::-webkit-scrollbar { width: 8px; height: 8px; }
+.mt-card ::-webkit-scrollbar-track { background: transparent; border: 0; }
+.mt-card ::-webkit-scrollbar-thumb { background: rgba(var(--v-theme-on-surface), .24); border: 0; border-radius: 4px; }
+.mt-card .v-table__wrapper::-webkit-scrollbar { height: 6px; }
+
+/* 11. 焦点环：primary 68% 混合，2px，绝不发光 ------------------- */
+.mt-card :focus-visible { outline: 2px solid var(--mt-ring); outline-offset: 2px; border-radius: var(--mt-r-sm); }
+/* 滚动容器内收进 3px，避免被裁切 */
+.mt-card .v-table__wrapper :focus-visible,
+.mt-card .v-slide-group__container :focus-visible { outline-offset: -3px; }
+
+/* 12. 触控尺寸：图标按钮 44px、表格行 48px、输入 16px ------------ */
+@media (max-width: 959.98px) {
+  .mt-card .v-btn--icon { min-width: 44px; min-height: 44px; }
+  .mt-card .v-table tbody td { padding-block: 14px; }
+  .mt-card .v-table thead th { padding-block: 9px; font-size: 12px; }
+}
+
+@media (max-width: 599.98px) {
+  .mt-card .v-btn { min-height: 44px; }
+  /* iOS 聚焦缩放：输入字号不得低于 16px */
+  .mt-card .v-field input, .mt-card .v-field textarea, .mt-card .v-field__input { font-size: 16px; }
+}
+
+/* 13. 尊重 prefers-reduced-motion ------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .mt-card *, .mt-card *::before, .mt-card *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  /* 减少动态效果时不隐藏加载状态：把动画条冻结成一条 35% 宽的静态主色条。
+     只作用于上面同一种页面级加载条，卡片内部 loader 仍保持隐藏。 */
+  .mt-card .v-progress-linear:has(> .v-progress-linear__indeterminate):not(.v-progress-linear--rounded):not(.v-card__loader .v-progress-linear):not(.v-progress-linear--absolute) .v-progress-linear__indeterminate > .long {
+    display: block !important;
+    left: 0 !important;
+    right: auto !important;
+    width: 35% !important;
+    height: 100% !important;
+    animation: none !important;
+    background-color: var(--mt-primary) !important;
+    border-radius: 999px;
+  }
+  .mt-card .v-progress-linear:has(> .v-progress-linear__indeterminate):not(.v-progress-linear--rounded):not(.v-card__loader .v-progress-linear):not(.v-progress-linear--absolute) .v-progress-linear__indeterminate > .short {
+    display: none !important;
+  }
+}

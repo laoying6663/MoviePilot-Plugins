@@ -1,214 +1,975 @@
+/* =========================================================================
+   MTeam 卡片管家 · 基础层（base.css）
+   材质：MoviePilot v3 玻璃拟态（半透填充 + 掠射光晕 + 细光边 + 极轻投影）。
+   1) 表面/文字/描边/主色全部从宿主 --v-theme-* 派生，不重定义任何主题变量。
+   2) 每条选择器都带 .mt-card；暗色统一 :where(.v-theme--dark) .mt-card
+      （主题类挂在 .v-application 祖先上，.mt-card 自身不携带）。
+   3) 无外部样式导入、无外链资源与网络字体；字体一律 inherit。
+      插件挂在宿主弹窗内部，该弹窗已完成玻璃光学采样，故此处不做任何二次
+      背景采样（既不声明模糊，也不声明饱和/亮度滤镜），只用填充与细线表达
+      玻璃层次——这也是 MP 官方对嵌套玻璃面的硬要求。
+   4) 表面按 MP 的**两档模型**分流：
+      · 装饰性/信息卡（指标卡、摘要卡、分组容器）→ --mt-glass，surface 的
+        极薄 alpha 填充（浅 .72/.55，暗 .20/.145 + 5% primary 色温），
+        壁纸色可以透上来；
+      · 内容密集面板（稀有度分布、表格容器、弹窗二级面板）→ --mt-reading，
+        MP 的静态吸收层（浅 255@.78，暗 13,14,17@.62），保证数字可读。
+      除此之外不出现大面积实色；语义色只出现在 chip 柔底、计量条与 2px 细线。
+   页面级组合（页签/栅格/表格/弹窗/响应式）在 theme.css。
+   ========================================================================= */
 
-/* MTeam 卡片管家：暖金 / 炭灰。所有规则严格限定在 .mt-card 作用域内，
-   表面与文字色取自 Vuetify 主题变量，深色与浅色主题下均可读。 */
+/* 1. 玻璃令牌：全部派生自宿主变量，亮/暗自动跟随 ------------------- */
 .mt-card {
+  /* 文字三档 */
+  --mt-ink: rgb(var(--v-theme-on-surface));
+  --mt-ink-muted: rgba(var(--v-theme-on-surface), .74);
+  --mt-ink-faint: rgba(var(--v-theme-on-surface), .46);
+
+  /* 装饰性半透玻璃（MP glass-v3 的一级 card 配方，浅色档）：surface 带
+     alpha 的极薄填充，壁纸与宿主弹窗的色能透上来。浅色档取 0.72 → 0.55，
+     落在 MP --glass-v3-fill 0.12~0.32 的偏上区间——本插件压在真实壁纸上，
+     取偏高值换正文对比，再薄就压不住白底上的彩色光斑。 */
+  --mt-glass: linear-gradient(
+    160deg,
+    rgba(var(--v-theme-surface), .72),
+    rgba(var(--v-theme-surface), .55)
+  );
+  /* 内容密集面板的静态"阅读衬底"（MP --mp-reading-surface）：
+     稀有度分布、表格容器、弹窗内二级面板用它。这是一层**静态吸收色**，
+     不叠任何模糊、不做二次采样，只为把数字与长行文本压到能读。
+     solid 变体是同色的不透明等价层，专供窄屏吸左列（不能让下层文字透出）。 */
+  --mt-reading: rgba(255, 255, 255, .78);
+  --mt-reading-solid: #f7f8fa;
+  --mt-reading-border: rgba(15, 23, 42, .10);
+  --mt-reading-edge: inset 0 1px 0 rgba(255, 255, 255, .60);
+  /* 高遮蔽"阅读玻璃"：浮在页面之上、内容必须挡住底层的表面（弹窗/浮层）。
+     对应 MP 的 popover 令牌——不是半透装饰，而是先保证能读。 */
+  --mt-glass-solid: linear-gradient(
+    160deg,
+    rgba(var(--v-theme-surface), .99),
+    rgba(var(--v-theme-surface), .975)
+  );
+  /* 掠射光晕：左上向内衰减的高光，玻璃的"受光面" */
+  --mt-sheen: linear-gradient(128deg, rgba(255, 255, 255, .58), rgba(255, 255, 255, 0) 46%);
+  /* 光边：1px 内高光，替代硬描边 */
+  --mt-edge: inset 0 1px 0 rgba(255, 255, 255, .55);
+  --mt-shadow: 0 10px 28px -14px rgba(var(--v-theme-on-surface), .30);
+  --mt-shadow-float: 0 18px 44px -18px rgba(var(--v-theme-on-surface), .38);
+
+  /* 分组槽与描边：全部是 on-surface 的低透明度细线 */
+  --mt-well: rgba(var(--v-theme-on-surface), .05);
+  /* 卡内嵌套子面板：比 well 更低，避免大块区域糊成"灰胶带" */
+  --mt-panel: rgba(var(--v-theme-on-surface), .032);
+  --mt-hover: rgba(var(--v-theme-on-surface), .075);
+  --mt-active: rgba(var(--v-theme-on-surface), .11);
+  --mt-line: rgba(var(--v-theme-on-surface), .10);
+  --mt-line-subtle: rgba(var(--v-theme-on-surface), .07);
+  --mt-line-strong: rgba(var(--v-theme-on-surface), .16);
+
+  /* 强调色 */
+  --mt-primary: rgb(var(--v-theme-primary));
+  --mt-on-primary: rgb(var(--v-theme-on-primary));
+  --mt-primary-soft: rgba(var(--v-theme-primary), .16);
+  --mt-primary-glass: rgba(var(--v-theme-primary), .22);
+  --mt-primary-glass-hover: rgba(var(--v-theme-primary), .30);
+  --mt-primary-border: rgba(var(--v-theme-primary), .30);
+  /* 主按钮实心填充（≥92%），仍落在契约③ */
+  --mt-primary-strong: color-mix(in srgb, rgb(var(--v-theme-primary)) 92%, #000);
+  --mt-ring: color-mix(in oklab, rgb(var(--v-theme-primary)) 68%, transparent);
+
+  /* 对比契约①：柔底控件（≤15% 填充）的明度自适应语义前景。
+     公式照抄 MP tokens.scss：oklab 混色到 #111827（暗色 #fff）。 */
+  --mt-sem-mix: 54%;
+  --mt-sem-anchor: #111827;
+  --mt-primary-fg: color-mix(in oklab, rgb(var(--v-theme-primary)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-success-fg: color-mix(in oklab, rgb(var(--v-theme-success)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-warning-fg: color-mix(in oklab, rgb(var(--v-theme-warning)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-info-fg: color-mix(in oklab, rgb(var(--v-theme-info)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-error-fg: color-mix(in oklab, rgb(var(--v-theme-error)) var(--mt-sem-mix), var(--mt-sem-anchor));
+
+  /* 涨跌/状态文字沿用语义前景（不是填充色当小字用） */
+  --mt-up: var(--mt-success-fg);
+  --mt-down: var(--mt-error-fg);
+  --mt-warn: var(--mt-warning-fg);
+  --mt-info: var(--mt-info-fg);
+
+  /* 稀有度五档：全部映射到宿主语义色，不引入第二套色板 */
+  --mt-rn: var(--v-theme-secondary);
+  --mt-rr: var(--v-theme-info);
+  --mt-rsr: var(--v-theme-primary);
+  --mt-rssr: var(--v-theme-warning);
+  --mt-rur: var(--v-theme-error);
+  --mt-rn-fg: color-mix(in oklab, rgb(var(--mt-rn)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-rr-fg: color-mix(in oklab, rgb(var(--mt-rr)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-rsr-fg: color-mix(in oklab, rgb(var(--mt-rsr)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-rssr-fg: color-mix(in oklab, rgb(var(--mt-rssr)) var(--mt-sem-mix), var(--mt-sem-anchor));
+  --mt-rur-fg: color-mix(in oklab, rgb(var(--mt-rur)) var(--mt-sem-mix), var(--mt-sem-anchor));
+
+  --mt-r-sm: 8px;
+  --mt-r-md: 12px;
+  --mt-r-lg: 16px;
+  --mt-r-xl: 20px;
+
+  background: transparent;
+  color: var(--mt-ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
   min-width: 0;
   max-width: 100%;
-  --mt-gold: #c19a4b;
-  --mt-gold-2: #e6c87e;
-  --mt-surface: rgb(var(--v-theme-surface, 255, 255, 255));
-  --mt-on: rgb(var(--v-theme-on-surface, 32, 29, 24));
-  --mt-muted: rgba(var(--v-theme-on-surface, 32, 29, 24), .68);
-  --mt-gold-ink: color-mix(in srgb, var(--mt-gold) 70%, var(--mt-on));
-  --mt-line: color-mix(in srgb, var(--mt-gold) 32%, rgba(var(--v-theme-on-surface, 32, 29, 24), .14));
-  --mt-tint: color-mix(in srgb, var(--mt-gold) 8%, var(--mt-surface));
-  --mt-tint-2: color-mix(in srgb, var(--mt-gold) 16%, var(--mt-surface));
-  --mt-shadow: 0 12px 32px rgba(43, 32, 12, .10), 0 2px 8px rgba(43, 32, 12, .06);
-  font-size: 14px;
-  line-height: 1.55;
-  letter-spacing: .01em;
-  color: var(--mt-on);
+  overflow-wrap: break-word;
 }
-.mt-card *, .mt-card *::before, .mt-card *::after { box-sizing: border-box; }
-.mt-card ::selection { background: color-mix(in srgb, var(--mt-gold) 38%, transparent); }
 
-/* 文字层级 */
-.mt-card .text-h4, .mt-card .text-h5, .mt-card .text-h6 { color: var(--mt-on); font-weight: 700; letter-spacing: .01em; }
-.mt-card .text-subtitle-1, .mt-card .text-subtitle-2 { color: var(--mt-on); font-weight: 650; letter-spacing: .03em; }
-.mt-card .text-caption, .mt-card .text-medium-emphasis { color: var(--mt-muted) !important; }
-.mt-card .text-success { color: color-mix(in srgb, #2f9e63 76%, var(--mt-on)) !important; }
-.mt-card .text-warning { color: color-mix(in srgb, #d98a16 78%, var(--mt-on)) !important; }
-.mt-card .text-error { color: color-mix(in srgb, #d64545 78%, var(--mt-on)) !important; }
-.mt-card .text-info { color: color-mix(in srgb, #3d7bd6 78%, var(--mt-on)) !important; }
+/* 暗色只改自定值，不碰宿主主题变量 ---------------------------------- */
+:where(.v-theme--dark) .mt-card,
+.mt-card.v-theme--dark {
+  /* MP 暗色装饰玻璃：0.20 → 0.145 的极薄墨色填充 + 一层 5% primary 色温
+     （MP 的 card-tint），再叠 sheen。旧值 0.66/0.50 比 MP 厚三倍多，
+     结果卡片比壁纸还暗、读成"黑色实心面板"，通透感全丢。 */
+  --mt-glass:
+    linear-gradient(135deg, rgba(var(--v-theme-primary), .05), rgba(var(--v-theme-primary), .018)),
+    linear-gradient(180deg, rgba(var(--v-theme-surface), .20), rgba(var(--v-theme-surface), .145));
+  /* 阅读衬底：MP --mp-reading-surface 的暗色档（13,14,17 @ .62），
+     静态吸收层保证表格数字与长行文本可读，零额外模糊。 */
+  --mt-reading: rgba(13, 14, 17, .62);
+  --mt-reading-solid: #131418;
+  --mt-reading-border: rgba(255, 255, 255, .14);
+  --mt-reading-edge: inset 0 1px 0 rgba(255, 255, 255, .07);
+  /* 暗色下 22% primary 压在近黑壁纸上看不出选中，胶囊要单独加厚 */
+  --mt-primary-glass: rgba(var(--v-theme-primary), .34);
+  --mt-primary-glass-hover: rgba(var(--v-theme-primary), .44);
+  --mt-primary-border: rgba(var(--v-theme-primary), .42);
+  --mt-sheen: linear-gradient(128deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, 0) 40%);
+  --mt-edge: inset 0 1px 0 rgba(255, 255, 255, .09);
+  --mt-shadow: 0 12px 30px rgba(0, 0, 0, .34);
+  --mt-shadow-float: 0 22px 50px rgba(0, 0, 0, .46);
+  --mt-well: rgba(var(--v-theme-on-surface), .055);
+  --mt-panel: rgba(var(--v-theme-on-surface), .038);
+  --mt-hover: rgba(var(--v-theme-on-surface), .095);
+  --mt-active: rgba(var(--v-theme-on-surface), .13);
+  --mt-line: rgba(var(--v-theme-on-surface), .10);
+  --mt-line-subtle: rgba(var(--v-theme-on-surface), .07);
+  --mt-line-strong: rgba(var(--v-theme-on-surface), .18);
+  --mt-ink-muted: rgba(var(--v-theme-on-surface), .70);
+  --mt-ink-faint: rgba(var(--v-theme-on-surface), .46);
+  --mt-sem-mix: 74%;
+  --mt-sem-anchor: #fff;
+}
 
-/* 卡片与指标 */
+/* 2. 排版：四档字号 16 / 14 / 13 / 12，字重 400/500/600 ----------- */
+.mt-card h1, .mt-card h2, .mt-card h3, .mt-card h4, .mt-card h5, .mt-card h6,
+.mt-card .text-h3, .mt-card .text-h4, .mt-card .text-h5, .mt-card .text-h6 {
+  color: var(--mt-ink);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-transform: none;
+  text-wrap: balance;
+}
+.mt-card .text-subtitle-1, .mt-card .text-subtitle-2 {
+  color: var(--mt-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  opacity: 1;
+}
+.mt-card .text-body-1, .mt-card .text-body-2 { color: var(--mt-ink); font-size: 14px; line-height: 1.6; }
+.mt-card .text-caption {
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+  opacity: 1;
+}
+.mt-card .text-medium-emphasis, .mt-card .text-disabled { color: var(--mt-ink-muted) !important; opacity: 1; }
+/* 语义文字走契约①前景，不写原始 theme 填充色 */
+.mt-card .text-success { color: var(--mt-up) !important; }
+.mt-card .text-warning { color: var(--mt-warn) !important; }
+.mt-card .text-error { color: var(--mt-down) !important; }
+.mt-card .text-info { color: var(--mt-info) !important; }
+.mt-card .text-primary { color: var(--mt-primary-fg) !important; }
+/* 涨跌不只靠颜色：表格单元格补 ▲/▼（数字本身已带 +/−） */
+.mt-card td .text-success::before { content: "▲ "; }
+.mt-card td .text-error::before { content: "▼ "; }
+.mt-card a { color: var(--mt-primary-fg); text-decoration: none; text-underline-offset: 3px; }
+.mt-card a:hover { text-decoration: underline; }
+.mt-card ::selection { background: var(--mt-primary-soft); color: var(--mt-ink); }
+
+/* 3. 一级卡片：半透玻璃 + 掠射光晕 + 光边 + 极轻投影 ------------- */
 .mt-card .v-card {
+  position: relative;
+  background-color: transparent;
+  background-image: var(--mt-sheen), var(--mt-glass);
   border: 1px solid var(--mt-line);
-  border-radius: 18px;
-  background: linear-gradient(150deg, var(--mt-tint), var(--mt-surface) 58%);
-  box-shadow: var(--mt-shadow);
-  color: var(--mt-on);
+  border-radius: var(--mt-r-lg);
+  box-shadow: var(--mt-edge), var(--mt-shadow);
+  color: var(--mt-ink);
 }
-.mt-card .v-card--variant-outlined { border-color: var(--mt-line); }
-.mt-card .v-card-title { padding: 16px 18px 6px; font-size: 15px; font-weight: 700; letter-spacing: .04em; }
-.mt-card .v-card-subtitle { padding-inline: 18px; color: var(--mt-muted); }
-.mt-card .v-card-text { padding: 12px 18px 18px; }
-.mt-card .v-card-actions { padding: 10px 14px 14px; gap: 8px; flex-wrap: wrap; }
-.mt-card .v-card .text-h4, .mt-card .v-card .text-h5 {
-  color: var(--mt-gold-ink);
-  font-size: clamp(24px, 4vw, 32px);
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
+/* 必须归零：这层半透明覆盖会把玻璃染灰、把柔光搞脏 */
+.mt-card .v-card__underlay, .mt-card .v-card__overlay { display: none; }
+/* 卡内嵌套子表面：取消外阴影，只留细线分组（MP：嵌套一律无外投影），
+   填充用 --mt-panel（≈3%）而不是 well，避免大块区域糊成灰胶带 */
+.mt-card .v-card .v-card {
+  border: 1px solid var(--mt-line-subtle);
+  border-radius: var(--mt-r-md);
+  background-image: none;
+  background-color: var(--mt-panel);
+  box-shadow: none;
 }
-.mt-card .v-divider { border-color: var(--mt-line); opacity: .75; }
-
-/* 页签 */
-.mt-card .v-tabs {
-  border: 1px solid var(--mt-line);
-  border-radius: 999px;
-  background: var(--mt-tint);
-  padding: 4px;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mt-gold) 22%, transparent);
+/* 裸 sheet（不含卡片的容器）同样交给玻璃层，不额外自绘底色。
+   :not(.v-card) 是必须的——Vuetify 的卡片也带 v-sheet 类，
+   否则会把上面的一级玻璃材质整块抹掉。 */
+.mt-card .v-sheet:not(.v-card) {
+  background-color: transparent;
+  background-image: none;
+  color: var(--mt-ink);
+  box-shadow: none;
 }
-.mt-card .v-tab {
-  min-height: 44px;
-  border-radius: 999px;
-  padding-inline: 18px;
-  color: var(--mt-muted);
+.mt-card .v-card-title {
+  padding: 14px 16px 4px;
+  color: var(--mt-ink);
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: .03em;
-  text-transform: none;
+  line-height: 1.4;
+  letter-spacing: 0;
 }
-.mt-card .v-tab:hover { color: var(--mt-on); background: var(--mt-tint-2); }
-.mt-card .v-tab--selected, .mt-card .v-tab.v-btn--active {
-  background: linear-gradient(135deg, var(--mt-gold-2), var(--mt-gold));
-  color: #241b08 !important;
-  box-shadow: 0 6px 16px rgba(150, 112, 38, .28);
+.mt-card .v-card-subtitle {
+  padding: 0 16px 6px;
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  opacity: 1;
 }
-.mt-card .v-tab__slider { height: 3px; border-radius: 999px; background: var(--mt-gold-ink); }
-.mt-card .v-window { padding-top: 16px; }
+.mt-card .v-card-text { padding: 8px 16px 14px; color: var(--mt-ink); font-size: 14px; line-height: 1.6; }
+.mt-card .v-card-actions { gap: 8px; flex-wrap: wrap; padding: 6px 16px 14px; }
+.mt-card .v-divider { border-color: var(--mt-line); border-top-width: 1px; opacity: 1; }
 
-/* 按钮与触控 */
+/* 4. 按钮：三档填充-前景契约 ------------------------------------- */
 .mt-card .v-btn {
-  min-height: 44px;
-  border-radius: 999px;
-  padding-inline: 18px;
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 16px;
+  border: 1px solid transparent;
+  border-radius: var(--mt-r-md);
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--mt-ink);
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: .02em;
+  line-height: 1;
+  letter-spacing: 0;
   text-transform: none;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
 }
-.mt-card .v-btn--icon { min-width: 44px; padding-inline: 0; }
-.mt-card .v-btn.bg-primary {
-  background: linear-gradient(135deg, var(--mt-gold-2), var(--mt-gold));
-  color: #241b08;
-  box-shadow: 0 8px 20px rgba(150, 112, 38, .26);
+.mt-card .v-btn:hover, .mt-card .v-btn:active { box-shadow: none; transform: none; }
+/* Vuetify 的 overlay / underlay 是 hover 变灰的元凶，直接关掉由我们自己控 */
+.mt-card .v-btn > .v-btn__overlay, .mt-card .v-btn > .v-btn__underlay { opacity: 0 !important; }
+.mt-card .v-btn--icon { min-width: 40px; min-height: 40px; padding-inline: 0; }
+.mt-card .v-btn--size-x-small, .mt-card .v-btn--size-small { min-height: 40px; padding-inline: 14px; font-size: 13px; }
+/* text：透明底，hover 升 3% alpha */
+.mt-card .v-btn.v-btn--variant-text { color: var(--mt-ink); }
+.mt-card .v-btn.v-btn--variant-text:hover { background-color: var(--mt-hover); }
+/* 契约③：实心 primary，文字 on-primary，无描边无硬投影（注意排除 .v-tab） */
+.mt-card .v-btn.bg-primary:not(.v-tab) {
+  background-color: var(--mt-primary-strong) !important;
+  border-color: transparent !important;
+  color: rgb(var(--v-theme-on-primary)) !important;
+  box-shadow: none !important;
 }
-.mt-card .v-btn.text-primary { color: var(--mt-gold-ink); }
-.mt-card .v-btn--variant-tonal.text-primary { background: var(--mt-tint-2); }
-.mt-card .v-btn--variant-outlined { border-color: var(--mt-line); }
-.mt-card .v-btn:active { transform: scale(.98); }
-.mt-card .v-btn--disabled { opacity: .55; }
-.mt-card .v-pagination .v-btn { min-width: 44px; }
-.mt-card a { color: var(--mt-gold-ink); text-underline-offset: 3px; }
-.mt-card :focus-visible { outline: 2px solid var(--mt-gold); outline-offset: 2px; }
+.mt-card .v-btn.bg-primary:not(.v-tab):hover {
+  background-color: color-mix(in srgb, rgb(var(--v-theme-primary)) 86%, #000) !important;
+}
+.mt-card .v-btn.bg-error:not(.v-tab) {
+  background-color: color-mix(in srgb, rgb(var(--v-theme-error)) 92%, #000) !important;
+  color: rgb(var(--v-theme-on-error, 255, 255, 255)) !important;
+}
+/* 契约①：柔底/描边按钮，色相落在文字与细边上，填充 ≤15% */
+.mt-card .v-btn.v-btn--variant-tonal {
+  background-color: rgba(var(--v-theme-on-surface), .10);
+  border-color: transparent;
+  color: var(--mt-ink);
+}
+.mt-card .v-btn.v-btn--variant-tonal:hover { background-color: rgba(var(--v-theme-on-surface), .14); }
+/* 契约①：带语义色的柔底按钮 = ≤15% 该色玻璃填充 + 明度自适应语义前景。
+   应用里「撤单」是 variant=tonal color=warning、「详情」是 tonal primary，
+   若只给中性灰底会把语义整个丢掉。 */
+.mt-card .v-btn.v-btn--variant-tonal.text-primary {
+  background-color: var(--mt-primary-soft);
+  border-color: var(--mt-primary-border);
+  color: var(--mt-primary-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-tonal.text-warning {
+  background-color: rgba(var(--v-theme-warning), .14);
+  border-color: rgba(var(--v-theme-warning), .28);
+  color: var(--mt-warning-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-tonal.text-error {
+  background-color: rgba(var(--v-theme-error), .14);
+  border-color: rgba(var(--v-theme-error), .28);
+  color: var(--mt-error-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-tonal.text-info {
+  background-color: rgba(var(--v-theme-info), .14);
+  border-color: rgba(var(--v-theme-info), .28);
+  color: var(--mt-info-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-tonal.text-success {
+  background-color: rgba(var(--v-theme-success), .14);
+  border-color: rgba(var(--v-theme-success), .28);
+  color: var(--mt-success-fg) !important;
+}
+.mt-card .v-btn.v-btn--variant-outlined {
+  background-color: transparent;
+  border: 1px solid var(--mt-line-strong);
+}
+.mt-card .v-btn.v-btn--variant-outlined:hover { background-color: var(--mt-well); border-color: rgba(var(--v-theme-on-surface), .26); }
+.mt-card .v-btn--disabled, .mt-card .v-btn.v-btn--disabled:hover {
+  background-color: transparent !important;
+  border-color: var(--mt-line-subtle) !important;
+  color: var(--mt-ink-faint) !important;
+  box-shadow: none !important;
+}
 
-/* 标签、提示与列表 */
-.mt-card .v-chip { min-height: 30px; border: 1px solid var(--mt-line); border-radius: 999px; background: var(--mt-tint); font-weight: 600; }
-.mt-card .v-alert { border: 1px solid var(--mt-line); border-radius: 14px; box-shadow: var(--mt-shadow); }
-.mt-card .v-list { background: transparent; color: var(--mt-on); }
-.mt-card .v-list-item { min-height: 48px; border-radius: 12px; }
-.mt-card .v-list-item:hover { background: var(--mt-tint); }
-.mt-card .v-progress-linear { border-radius: 999px; color: var(--mt-gold); }
-.mt-card .v-skeleton-loader { background: var(--mt-tint); border-radius: 14px; }
+/* 5. 输入框：透明底 + 14% 描边（伪装成宿主 outlined） -------------- */
+.mt-card .v-field {
+  min-height: 44px;
+  border: 1px solid var(--mt-line-strong);
+  border-radius: var(--mt-r-md);
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--mt-ink);
+  font-size: 14px;
+}
+/* filled 的灰底来自这几个半透明层，必须归零 */
+.mt-card .v-field__overlay, .mt-card .v-field--variant-filled .v-field__overlay,
+.mt-card .v-field--variant-filled:hover .v-field__overlay,
+.mt-card .v-field--variant-filled.v-field--focused .v-field__overlay {
+  opacity: 0 !important;
+  background: transparent;
+}
+.mt-card .v-field__outline { display: none; }
+.mt-card .v-field--variant-filled { border-radius: var(--mt-r-md); background-color: transparent; }
+/* 带浮标标签的字段要装两行（12px 标签 + 16px 值），
+   44px 会把标签和值挤在同一格里，给到 52px */
+.mt-card .v-field:has(.v-field-label) { min-height: 52px; }
+.mt-card .v-field:hover { border-color: rgba(var(--v-theme-on-surface), .22); }
+.mt-card .v-field--focused, .mt-card .v-field.v-field--focused {
+  border-color: var(--mt-primary);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--mt-ring);
+}
+.mt-card .v-field--error { border-color: var(--mt-down); }
+.mt-card .v-field--disabled { background-color: var(--mt-well); opacity: .7; }
+.mt-card .v-field__input, .mt-card .v-field input, .mt-card .v-field textarea,
+.mt-card .v-select__selection { color: var(--mt-ink); caret-color: var(--mt-primary); opacity: 1; }
+.mt-card .v-field input::placeholder, .mt-card .v-field textarea::placeholder { color: var(--mt-ink-faint); opacity: 1; }
+.mt-card .v-label, .mt-card .v-field-label {
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  opacity: 1;
+}
+.mt-card .v-field--focused .v-label { color: var(--mt-primary-fg); }
+.mt-card .v-messages, .mt-card .v-counter { color: var(--mt-ink-muted); font-size: 12px; opacity: 1; }
+.mt-card .v-switch .v-switch__track { background-color: var(--mt-active) !important; opacity: 1; }
+.mt-card .v-switch .v-switch__track.bg-primary { background-color: var(--mt-primary) !important; }
+.mt-card .v-switch .v-switch__thumb { background-color: rgb(var(--v-theme-surface)) !important; color: var(--mt-primary-fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
 
-/* 表格：区域内横向滚动，不撑破页面 */
-.mt-card .v-table {
-  max-width: 100%;
+/* 6. Chip：满圆胶囊，18% 软底 + 32% 细边，文字走契约① ------------ */
+.mt-card .v-chip {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 10px;
   border: 1px solid var(--mt-line);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--mt-gold) 4%, var(--mt-surface));
-  box-shadow: var(--mt-shadow);
-  color: var(--mt-on);
+  border-radius: 999px;
+  background-color: var(--mt-well);
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  box-shadow: none;
 }
+.mt-card .v-chip__underlay, .mt-card .v-chip__overlay { display: none; }
+.mt-card .v-chip .v-icon { opacity: 1; }
+.mt-card .v-chip.bg-primary {
+  background-color: var(--mt-primary-soft) !important;
+  border-color: var(--mt-primary-border);
+  color: var(--mt-primary-fg) !important;
+}
+/* 稀有度五档：语义色柔底 + 细边，文字走契约①前景（明暗自适应） */
+.mt-card .v-chip.bg-grey {
+  background-color: rgba(var(--mt-rn), .18) !important;
+  border-color: rgba(var(--mt-rn), .32);
+  color: var(--mt-rn-fg) !important;
+}
+.mt-card .v-chip.bg-blue {
+  background-color: rgba(var(--mt-rr), .18) !important;
+  border-color: rgba(var(--mt-rr), .32);
+  color: var(--mt-rr-fg) !important;
+}
+.mt-card .v-chip.bg-purple {
+  background-color: rgba(var(--mt-rsr), .18) !important;
+  border-color: rgba(var(--mt-rsr), .32);
+  color: var(--mt-rsr-fg) !important;
+}
+.mt-card .v-chip.bg-orange {
+  background-color: rgba(var(--mt-rssr), .18) !important;
+  border-color: rgba(var(--mt-rssr), .32);
+  color: var(--mt-rssr-fg) !important;
+}
+.mt-card .v-chip.bg-red {
+  background-color: rgba(var(--mt-rur), .18) !important;
+  border-color: rgba(var(--mt-rur), .32);
+  color: var(--mt-rur-fg) !important;
+}
+
+/* 7. Alert：语义色 10% 玻璃底 + 左侧 2px 细线（非实底色块） -------- */
+.mt-card .v-alert {
+  position: relative;
+  padding: 10px 14px;
+  border: 1px solid var(--mt-line);
+  border-left: 2px solid var(--mt-line-strong);
+  border-radius: var(--mt-r-md);
+  background-color: var(--mt-well);
+  color: var(--mt-ink);
+  box-shadow: none;
+  font-size: 13px;
+  line-height: 1.6;
+}
+/* 必须归零：否则色块发脏 */
+.mt-card .v-alert__underlay, .mt-card .v-alert__overlay { opacity: 0 !important; }
+.mt-card .v-alert.text-info { --mt-sem: var(--v-theme-info); --mt-sem-fg: var(--mt-info-fg); }
+.mt-card .v-alert.text-warning { --mt-sem: var(--v-theme-warning); --mt-sem-fg: var(--mt-warning-fg); }
+.mt-card .v-alert.text-error { --mt-sem: var(--v-theme-error); --mt-sem-fg: var(--mt-error-fg); }
+.mt-card .v-alert.text-success { --mt-sem: var(--v-theme-success); --mt-sem-fg: var(--mt-success-fg); }
+.mt-card .v-alert.text-info, .mt-card .v-alert.text-warning,
+.mt-card .v-alert.text-error, .mt-card .v-alert.text-success {
+  background-color: rgba(var(--mt-sem), .10);
+  border-color: rgba(var(--mt-sem), .20);
+  border-left-color: rgba(var(--mt-sem), .62);
+  color: var(--mt-ink);
+}
+.mt-card .v-alert-title { color: var(--mt-sem-fg, var(--mt-ink)); font-size: 13px; font-weight: 600; }
+.mt-card .v-alert__prepend .v-icon { color: var(--mt-sem-fg, var(--mt-ink-muted)); opacity: 1; }
+
+/* 8. 表格：阅读衬底 + 行透明、表头衬槽、9% 行分隔、hover 6.5% -------
+   表格是内容密集面板，容器用 --mt-reading 静态吸收层（不是装饰玻璃）：
+   数字要压在确定的底色上，不能跟着壁纸明暗浮。 */
+.mt-card .v-table {
+  position: relative;
+  max-width: 100%;
+  border: 1px solid var(--mt-reading-border);
+  border-radius: var(--mt-r-md);
+  background-color: var(--mt-reading);
+  box-shadow: var(--mt-reading-edge);
+  color: var(--mt-ink);
+  overflow: hidden;
+}
+/* 横滚容器：不做 max-height（避免嵌套纵向滚动），行多靠页面滚动 */
 .mt-card .v-table__wrapper {
   overflow-x: auto;
   overflow-y: visible;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
-  scrollbar-color: var(--mt-gold) transparent;
   scrollbar-width: thin;
+  border-radius: inherit;
 }
-.mt-card .v-table__wrapper::-webkit-scrollbar { height: 8px; }
-.mt-card .v-table__wrapper::-webkit-scrollbar-thumb { background: var(--mt-gold); border-radius: 999px; }
-.mt-card .v-table__wrapper::-webkit-scrollbar-track { background: var(--mt-tint); border-radius: 999px; }
-.mt-card .v-table table { min-width: 620px; width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
-.mt-card .v-table th {
-  padding: 12px 14px;
-  background: var(--mt-tint-2);
-  color: var(--mt-gold-ink);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: .05em;
-  text-align: left;
-  white-space: nowrap;
+.mt-card .v-table table { border-collapse: separate; border-spacing: 0; width: 100%; }
+.mt-card .v-table thead th {
+  padding: 10px 12px;
+  border: 0;
   border-bottom: 1px solid var(--mt-line);
+  background-color: var(--mt-well);
+  color: var(--mt-ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
 }
-.mt-card .v-table td {
-  padding: 11px 14px;
+.mt-card .v-table tbody tr { background-color: transparent; transition: background-color .12s ease; }
+.mt-card .v-table tbody td {
+  padding: 11px 12px;
+  border: 0;
+  border-bottom: 1px solid rgba(var(--v-theme-on-surface), .09);
+  background-color: transparent;
+  font-size: 13px;
+  line-height: 1.45;
   vertical-align: middle;
-  border-bottom: 1px solid color-mix(in srgb, var(--mt-line) 55%, transparent);
+  white-space: nowrap;
 }
-.mt-card .v-table tbody tr { transition: background-color .18s ease; }
-.mt-card .v-table tbody tr:hover { background: var(--mt-tint); }
-.mt-card .v-table tbody tr:last-child td { border-bottom: none; }
-.mt-card .v-table td .v-btn { min-height: 40px; padding-inline: 14px; }
+.mt-card .v-table tbody tr:last-child td { border-bottom: 0; }
+.mt-card .v-table tbody tr:hover { background-color: rgba(var(--v-theme-on-surface), .065); }
+.mt-card .v-table td.text-truncate { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.mt-card .v-table td .v-btn { min-height: 40px; padding-inline: 14px; font-size: 13px; }
+.mt-card .v-table td, .mt-card .v-table th { font-variant-numeric: tabular-nums; }
 
-/* 单张卡片行情 */
-.mt-detail.v-card { max-height: min(90vh, 900px); overflow-y: auto; background: var(--mt-surface); color: var(--mt-on); border: 1px solid var(--mt-line); border-radius: 18px; }
-.mt-order-list { padding: 0 14px 14px; }
-.mt-order-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-top: 1px solid var(--mt-line); }
-.mt-order-main { min-width: 0; overflow-wrap: anywhere; }
-.mt-order-meta { color: var(--mt-muted); font-size: 12px; }
-.mt-order-price { color: var(--mt-gold-ink); font-variant-numeric: tabular-nums; font-weight: 700; }
-.mt-detail-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
-.mt-detail-stats > div { min-width: 0; padding: 10px; border: 1px solid var(--mt-line); border-radius: 12px; background: var(--mt-tint); }
-.mt-detail-stats strong, .mt-detail-stats span { display: block; overflow-wrap: anywhere; }
-.mt-detail-stats strong { color: var(--mt-gold-ink); font-variant-numeric: tabular-nums; }
-.mt-detail-stats span { color: var(--mt-muted); font-size: 12px; }
-.mt-detail-books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.mt-detail-section { min-width: 0; padding: 12px; border: 1px solid var(--mt-line); border-radius: 14px; }
-.mt-detail-section:last-child { grid-column: 1 / -1; }
-.mt-detail .v-table table { min-width: 0; }
+/* 9. 进度/计量条：槽用 well，填充语义色，6px 满圆 ----------------
+   注意 Vuetify 的根节点没有 --indeterminate 类，是否 indeterminate 只能靠
+   “直接子节点是否为 .v-progress-linear__indeterminate”判断。 */
+.mt-card .v-progress-linear {
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--mt-well);
+  box-shadow: none;
+}
+/* 只有稀有度条带 --rounded（卡内 0 高度 loader 不带），避免被点亮 */
+.mt-card .v-progress-linear.v-progress-linear--rounded { height: 6px !important; --v-progress-linear-height: 6px !important; }
+.mt-card .v-progress-linear__background { opacity: 0 !important; }
+/* 默认仍然压掉 indeterminate：v-card 的 loading 条（.v-card__loader 内的
+   2px 条）与 absolute loader 不是页面级加载状态，不应被点亮。 */
+.mt-card .v-progress-linear__indeterminate { opacity: 0; }
+/* 重复卡/详情的加载条在文档流内、非 rounded、且不在卡片 loader 槽里。
+   只点亮这一种，重复卡切换与详情行情加载才有可见进度。 */
+.mt-card .v-progress-linear:has(> .v-progress-linear__indeterminate):not(.v-progress-linear--rounded):not(.v-card__loader .v-progress-linear):not(.v-progress-linear--absolute) > .v-progress-linear__indeterminate {
+  opacity: 1;
+  background-color: transparent;
+}
+.mt-card .v-progress-linear:has(> .v-progress-linear__indeterminate):not(.v-progress-linear--rounded):not(.v-card__loader .v-progress-linear):not(.v-progress-linear--absolute) > .v-progress-linear__indeterminate > .v-progress-linear__indeterminate {
+  opacity: 1;
+  background-color: var(--mt-primary);
+}
+.mt-card .v-progress-linear__determinate { border-radius: 999px; background-color: var(--mt-primary); }
+/* 压掉 Vuetify 的 bg-* 实色，映射到五档稀有度语义色 */
+.mt-card .v-progress-linear__determinate.bg-grey { background-color: var(--mt-rn-fg) !important; }
+.mt-card .v-progress-linear__determinate.bg-blue { background-color: var(--mt-rr-fg) !important; }
+.mt-card .v-progress-linear__determinate.bg-purple { background-color: var(--mt-rsr-fg) !important; }
+.mt-card .v-progress-linear__determinate.bg-orange { background-color: var(--mt-rssr-fg) !important; }
+.mt-card .v-progress-linear__determinate.bg-red { background-color: var(--mt-rur-fg) !important; }
 
-/* 表单 */
-.mt-card .v-field { min-height: 48px; border-radius: 13px; background: color-mix(in srgb, var(--mt-gold) 4%, var(--mt-surface)); }
-.mt-card .v-field__outline { color: var(--mt-line); }
-.mt-card .v-field--focused .v-field__outline { color: var(--mt-gold); }
-.mt-card .v-field .v-label { color: var(--mt-muted); }
-.mt-card .v-field input, .mt-card .v-field textarea { color: var(--mt-on); }
-.mt-card .v-input__details { padding-inline: 4px; color: var(--mt-muted); }
-.mt-card .v-selection-control--dirty .v-switch__track { background: var(--mt-gold); }
-.mt-card .v-selection-control--dirty .v-switch__thumb { background: #fff8e8; color: var(--mt-gold-ink); }
-.mt-card .v-selection-control--dirty .v-checkbox-btn, .mt-card .v-selection-control--dirty .v-radio { color: var(--mt-gold-ink); }
+/* 10. 滚动条：8px、24% thumb、无 track 边框 ---------------------- */
+.mt-card * { scrollbar-color: rgba(var(--v-theme-on-surface), .24) transparent; scrollbar-width: thin; }
+.mt-card ::-webkit-scrollbar { width: 8px; height: 8px; }
+.mt-card ::-webkit-scrollbar-track { background: transparent; border: 0; }
+.mt-card ::-webkit-scrollbar-thumb { background: rgba(var(--v-theme-on-surface), .24); border: 0; border-radius: 4px; }
+.mt-card .v-table__wrapper::-webkit-scrollbar { height: 6px; }
 
-/* 手机屏幕 */
-@media (max-width: 640px) {
-  .mt-detail-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mt-detail-books { grid-template-columns: minmax(0, 1fr); }
-  .mt-detail-section:last-child { grid-column: auto; }
-  .mt-card .v-card { border-radius: 14px; }
-  .mt-card .v-card-title { padding: 14px 14px 4px; }
-  .mt-card .v-card-subtitle { padding-inline: 14px; }
-  .mt-card .v-card-text { padding: 10px 14px 14px; }
-  .mt-card .v-card-actions { padding: 8px 10px 12px; }
-  .mt-card .v-tab { min-height: 44px; padding-inline: 13px; font-size: 13px; }
-  .mt-card .v-window { padding-top: 12px; }
-  .mt-card .v-btn { min-height: 44px; padding-inline: 15px; }
-  .mt-card .v-table { border-radius: 13px; }
-  .mt-card .v-table table { min-width: 560px; }
-  .mt-detail .v-table table { min-width: 0; }
-  .mt-card .v-table th, .mt-card .v-table td { padding: 10px 12px; font-size: 13px; }
-  .mt-card .v-field input, .mt-card .v-field textarea { font-size: 16px; }
+/* 11. 焦点环：primary 68% 混合，2px，绝不发光 ------------------- */
+.mt-card :focus-visible { outline: 2px solid var(--mt-ring); outline-offset: 2px; border-radius: var(--mt-r-sm); }
+/* 滚动容器内收进 3px，避免被裁切 */
+.mt-card .v-table__wrapper :focus-visible,
+.mt-card .v-slide-group__container :focus-visible { outline-offset: -3px; }
+
+/* 12. 触控尺寸：图标按钮 44px、表格行 48px、输入 16px ------------ */
+@media (max-width: 959.98px) {
+  .mt-card .v-btn--icon { min-width: 44px; min-height: 44px; }
+  .mt-card .v-table tbody td { padding-block: 14px; }
+  .mt-card .v-table thead th { padding-block: 9px; font-size: 12px; }
 }
-@media (max-width: 420px) {
-  .mt-card .v-card .text-h4, .mt-card .v-card .text-h5 { font-size: 23px; }
-  .mt-card .v-chip { min-height: 28px; font-size: 12px; }
+
+@media (max-width: 599.98px) {
+  .mt-card .v-btn { min-height: 44px; }
+  /* iOS 聚焦缩放：输入字号不得低于 16px */
+  .mt-card .v-field input, .mt-card .v-field textarea, .mt-card .v-field__input { font-size: 16px; }
 }
-@media (hover: hover) and (pointer: fine) {
-  .mt-card .v-card { transition: border-color .2s ease, box-shadow .2s ease; }
-  .mt-card .v-card:hover { border-color: color-mix(in srgb, var(--mt-gold) 55%, transparent); }
-  .mt-card .v-btn { transition: transform .15s ease, box-shadow .2s ease, background-color .2s ease; }
-}
+
+/* 13. 尊重 prefers-reduced-motion ------------------------------- */
 @media (prefers-reduced-motion: reduce) {
-  .mt-card *, .mt-card *::before, .mt-card *::after { transition: none; animation: none; }
+  .mt-card *, .mt-card *::before, .mt-card *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  /* 减少动态效果时不隐藏加载状态：把动画条冻结成一条 35% 宽的静态主色条。
+     只作用于上面同一种页面级加载条，卡片内部 loader 仍保持隐藏。 */
+  .mt-card .v-progress-linear:has(> .v-progress-linear__indeterminate):not(.v-progress-linear--rounded):not(.v-card__loader .v-progress-linear):not(.v-progress-linear--absolute) .v-progress-linear__indeterminate > .long {
+    display: block !important;
+    left: 0 !important;
+    right: auto !important;
+    width: 35% !important;
+    height: 100% !important;
+    animation: none !important;
+    background-color: var(--mt-primary) !important;
+    border-radius: 999px;
+  }
+  .mt-card .v-progress-linear:has(> .v-progress-linear__indeterminate):not(.v-progress-linear--rounded):not(.v-card__loader .v-progress-linear):not(.v-progress-linear--absolute) .v-progress-linear__indeterminate > .short {
+    display: none !important;
+  }
+}
+
+/* =========================================================================
+   MTeam 卡片管家 · 组合层（theme.css）
+   页面级组合：页面留白 / 胶囊页签 / 指标卡栅格 / 稀有度行 / 已挂单行 /
+   表格作用域（吸左列 + 右缘提示 + 数字列对齐）/ 详情弹窗 / 响应式覆盖。
+   材质令牌与基础元素在 base.css；每条选择器带 .mt-card；暗色统一
+   :where(.v-theme--dark) .mt-card。弹窗容器与遮罩被 teleport 到 .mt-card
+   子树之外，只能靠 :has(> .mt-card.mt-detail) 认领；Vuetify 类名放进
+   零优先级的 :where()，既避开上游“以 .v- 开头”的全局选择器检查，也保证
+   真正的限定条件始终是本插件弹窗独有的 .mt-card.mt-detail。
+   ========================================================================= */
+
+/* 1. 页面留白：8 → 12 → 16 → 20 → 24px（宿主 v-container 自带 pa-2） */
+.mt-card.v-container--fluid { padding-inline: 8px !important; }
+.mt-card .v-row { margin-inline: -4px; }
+.mt-card .v-row > [class*="v-col-"] { padding-inline: 4px; }
+@media (min-width: 480px) {
+  .mt-card.v-container--fluid { padding-inline: 12px !important; }
+}
+@media (min-width: 600px) {
+  .mt-card.v-container--fluid { padding-inline: 16px !important; }
+  .mt-card .v-row { margin-inline: -8px; }
+  .mt-card .v-row > [class*="v-col-"] { padding-inline: 8px; }
+}
+@media (min-width: 960px) {
+  .mt-card.v-container--fluid { padding-inline: 20px !important; }
+  .mt-card .v-row { margin-inline: -12px; }
+  .mt-card .v-row > [class*="v-col-"] { padding-inline: 12px; }
+}
+@media (min-width: 1280px) {
+  .mt-card.v-container--fluid { padding-inline: 24px !important; }
+}
+
+/* 2. 页签：胶囊式半透玻璃（MP 筛选胶囊语言，不是下划线语言） ------
+   未选中：透明底 + ink-muted 文字；选中：primary 22% 玻璃 + on-surface
+   文字（对比契约②），圆角 full，高 40px。滑块与两侧箭头全部隐藏。 */
+.mt-card .v-tabs {
+  --v-tabs-height: 40px;
+  position: relative;
+  padding-block: 2px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+/* 胶囊之间留呼吸，避免连成一条实心色带 */
+.mt-card .v-tabs .v-slide-group__content { gap: 6px; }
+/* .v-tab 同时是 .v-btn（Vuetify 的 .v-tab.v-tab.v-btn 有 min-width:90px），
+   用四段类名压过它，胶囊才能收缩到内容宽 */
+.mt-card .v-tabs .v-tab.v-btn {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 16px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--mt-ink-muted);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+}
+.mt-card .v-tabs .v-tab.v-btn:hover { background-color: var(--mt-hover); color: var(--mt-ink); }
+/* 选中态：primary 半透玻璃 + on-surface 文字。
+   !important 必需——选中的 tab 同时带 .text-primary，而 Vuetify 的
+   .text-primary 本身是 !important；特异性 (0,5,0) 压过 base.css 的
+   未选中色 (0,4,0)，font-weight 600 同理要赢过 .v-tab.v-tab.v-btn。 */
+.mt-card .v-tabs .v-tab.v-btn.v-tab--selected {
+  background-color: var(--mt-primary-glass);
+  border-color: var(--mt-primary-border);
+  color: var(--mt-ink) !important;
+  font-weight: 600;
+}
+.mt-card .v-tabs .v-tab.v-btn.v-tab--selected:hover {
+  background-color: var(--mt-primary-glass-hover);
+  color: var(--mt-ink) !important;
+}
+/* 下划线语言整体退场：滑块不再绘制 */
+.mt-card .v-tab__slider { display: none; }
+/* 两侧箭头：5 个页签在 ≥640px 放得下、<640px 有触滑，所有宽度都隐藏；
+   隐藏后条带透明、无占位，桌面上就是一条干净的胶囊行 */
+.mt-card .v-slide-group__prev, .mt-card .v-slide-group__next { display: none; }
+/* <640：条带横向可滑。右缘用 mask 让内容"渐隐"而不是盖一条白纱——
+   用半透 veil 时，选中的胶囊刚好落在右缘会被染上一层 surface 色，
+   看起来像坏掉的按钮。 */
+@media (max-width: 639.98px) {
+  .mt-card .v-slide-group__container {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  }
+  .mt-card .v-tabs .v-tab.v-btn {
+    min-height: 44px;
+    padding-inline: 14px;
+    font-size: 13px;
+  }
+}
+/* ≥640 不需要特殊处理：条带保持透明全宽，胶囊靠左排列。
+   注意不要写 width:max-content——会与 Vuetify 页签的 JS 宽度测量冲突，
+   导致最后一个页签被 overflow 裁掉（1280 下"设置"被切半的根因）。 */
+
+/* 3. 指标卡：≥1200 六列 / 600–1199 三列 / <600 沿用 v-col-6 的两列 */
+.mt-card .v-card .text-h5, .mt-card .v-card .text-h4 {
+  color: var(--mt-ink);
+  font-size: 24px;
+  font-weight: 600 !important;
+  line-height: 1.15;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+/* 指标卡材质：装饰性信息卡，继续用半透玻璃（填充与一级卡片同级）
+   + 左上语义色光晕（状态色只做光晕）。 */
+.mt-card .v-row > .v-col-md-2.v-col-6 > .v-card {
+  padding: 12px 14px;
+  background-image:
+    radial-gradient(132% 124% at 0% 0%, rgba(var(--v-theme-primary), .08), rgba(var(--v-theme-primary), 0) 62%),
+    var(--mt-sheen),
+    var(--mt-glass);
+}
+@media (min-width: 600px) {
+  .mt-card .v-row > .v-col-md-2.v-col-6 { flex: 0 0 33.3333%; max-width: 33.3333%; }
+}
+@media (min-width: 1200px) {
+  .mt-card .v-row > .v-col-md-2.v-col-6 { flex: 0 0 16.6667%; max-width: 16.6667%; }
+}
+
+/* 稀有度分布卡：内容密集型信息面板 → 静态阅读衬底（不叠 sheen、不做二次
+   模糊），五档计数与百分比必须压在确定的底色上。识别方式是卡内含 rounded
+   计量条——指标卡里的 loader 是非 rounded 的 v-progress-linear。 */
+.mt-card .v-card:has(.v-progress-linear--rounded) {
+  border-color: var(--mt-reading-border);
+  background-color: var(--mt-reading);
+  background-image: none;
+  box-shadow: var(--mt-reading-edge);
+}
+
+/* 4. 稀有度计量条行：等级字｜条｜数量 ---------------------------- */
+.mt-card .d-flex.align-center.mb-1 { min-height: 24px; gap: 8px; }
+/* 等级字取该档语义前景（行内唯一信号是条上的 bg-*，用 :has 反向取色） */
+.mt-card .d-flex.align-center:has(.bg-grey) > .text-caption:first-child { color: var(--mt-rn-fg); font-weight: 600; }
+.mt-card .d-flex.align-center:has(.bg-blue) > .text-caption:first-child { color: var(--mt-rr-fg); font-weight: 600; }
+.mt-card .d-flex.align-center:has(.bg-purple) > .text-caption:first-child { color: var(--mt-rsr-fg); font-weight: 600; }
+.mt-card .d-flex.align-center:has(.bg-orange) > .text-caption:first-child { color: var(--mt-rssr-fg); font-weight: 600; }
+.mt-card .d-flex.align-center:has(.bg-red) > .text-caption:first-child { color: var(--mt-rur-fg); font-weight: 600; }
+.mt-card .v-progress-linear + .text-caption { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* 5. 已挂单列表：行式分隔，无卡片框 ----------------------------- */
+.mt-card .mt-order-list { display: flex; flex-direction: column; min-width: 0; }
+.mt-card .mt-order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--mt-line);
+}
+.mt-card .mt-order-row:first-child { border-top: 0; }
+.mt-card .mt-order-main { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.mt-card .mt-order-meta { color: var(--mt-ink-muted); font-size: 12px; line-height: 1.4; }
+/* 价格不再用金色：玻璃语言里金额只是一条核心读数 */
+.mt-card .mt-order-price {
+  color: var(--mt-ink);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 6. 表格作用域
+   三张表列数不同（重复卡 7 / 市场 8 / 成交 5），用 :has(thead th:nth-child)
+   按真实列数分流，避免三套 nth-child 规则互相踩到含按钮的列。 */
+
+/* 6.1 各表最小宽度
+   <600：给足最小宽，390/320 下横向滚动而不是把列压塌。
+   ≥600：不再强制最小宽——td 全是 nowrap，表格本来就收缩不到更窄，
+   硬塞 720px 只会在 768 这种刚够的宽度上把「操作」列的按钮切到卡片外。 */
+.mt-card .v-table:has(thead th:nth-child(7)):not(:has(thead th:nth-child(8))) table { min-width: 600px; }
+.mt-card .v-table:has(thead th:nth-child(8)) table { min-width: 640px; }
+.mt-card .v-table:has(thead th:nth-child(5)):not(:has(thead th:nth-child(6))) table { min-width: 460px; }
+@media (min-width: 600px) {
+  .mt-card .v-table:has(thead th:nth-child(7)):not(:has(thead th:nth-child(8))) table,
+  .mt-card .v-table:has(thead th:nth-child(8)) table,
+  .mt-card .v-table:has(thead th:nth-child(5)):not(:has(thead th:nth-child(6))) table { min-width: 0; }
+}
+/* 600–959 是平板档：单元格内边距收 2px，7/8 列表格在 768 正好整宽装下 */
+@media (min-width: 600px) and (max-width: 959.98px) {
+  .mt-card .v-table thead th, .mt-card .v-table tbody td { padding-inline: 10px; }
+}
+
+/* 6.2 右缘"还有列"渐变提示（.v-table 已是 relative；≥768 关闭） */
+.mt-card .v-table::after {
+  content: "";
+  position: absolute;
+  inset-block: 1px;
+  right: 1px;
+  width: 18px;
+  pointer-events: none;
+  border-radius: 0 var(--mt-r-md) var(--mt-r-md) 0;
+  background: linear-gradient(to left, var(--mt-reading), transparent);
+}
+/* ≥768 表格已经整宽装下（td 全 nowrap），右缘提示与吸左列都没有意义，
+   关掉它们——否则最后 18px 会被一层 surface 渐变盖住，首列还会留下白带 */
+@media (min-width: 767.98px) {
+  .mt-card .v-table::after { display: none; }
+}
+
+/* 6.3 首列吸左：只给列数 ≥6 的表（重复卡 / 市场），成交表不吸左。
+   表格容器已是阅读衬底（半透吸收层），吸左单元格必须取它的**不透明**
+   等价色 --mt-reading-solid：否则下层滚过的单元格文字会从首列透出来。 */
+@media (max-width: 767.98px) {
+  .mt-card .v-table:has(thead th:nth-child(6)) thead th:first-child,
+  .mt-card .v-table:has(thead th:nth-child(6)) tbody td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    min-width: 104px;
+    background-color: var(--mt-reading-solid);
+    box-shadow: 6px 0 6px -6px rgba(var(--v-theme-on-surface), .24);
+  }
+  .mt-card .v-table:has(thead th:nth-child(6)) thead th:first-child {
+    z-index: 3;
+    background-color: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 5%, var(--mt-reading-solid));
+  }
+  .mt-card .v-table:has(thead th:nth-child(6)) tbody tr:hover td:first-child {
+    background-color: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 6.5%, var(--mt-reading-solid));
+  }
+}
+
+/* 6.4 数字列右对齐 + tabular-nums（只碰确定是纯数字的列）
+   重复卡 7 列：3 可卖 / 5 市场最低 / 6 近期成交（4 建议价含按钮，保持左对齐）
+   市场 8 列：  4 最低在售 / 5 最近成交 / 6 24h量 / 7 24h涨跌
+   成交 5 列：  4 成交价 / 5 手续费 */
+.mt-card .v-table:has(thead th:nth-child(7)):not(:has(thead th:nth-child(8))) thead th:nth-child(3),
+.mt-card .v-table:has(thead th:nth-child(7)):not(:has(thead th:nth-child(8))) tbody td:nth-child(3),
+.mt-card .v-table:has(thead th:nth-child(7)):not(:has(thead th:nth-child(8))) thead th:nth-child(5),
+.mt-card .v-table:has(thead th:nth-child(7)):not(:has(thead th:nth-child(8))) tbody td:nth-child(5),
+.mt-card .v-table:has(thead th:nth-child(7)):not(:has(thead th:nth-child(8))) thead th:nth-child(6),
+.mt-card .v-table:has(thead th:nth-child(7)):not(:has(thead th:nth-child(8))) tbody td:nth-child(6) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mt-card .v-table:has(thead th:nth-child(8)) thead th:nth-child(4),
+.mt-card .v-table:has(thead th:nth-child(8)) tbody td:nth-child(4),
+.mt-card .v-table:has(thead th:nth-child(8)) thead th:nth-child(5),
+.mt-card .v-table:has(thead th:nth-child(8)) tbody td:nth-child(5),
+.mt-card .v-table:has(thead th:nth-child(8)) thead th:nth-child(6),
+.mt-card .v-table:has(thead th:nth-child(8)) tbody td:nth-child(6),
+.mt-card .v-table:has(thead th:nth-child(8)) thead th:nth-child(7),
+.mt-card .v-table:has(thead th:nth-child(8)) tbody td:nth-child(7) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mt-card .v-table:has(thead th:nth-child(5)):not(:has(thead th:nth-child(6))) thead th:nth-child(4),
+.mt-card .v-table:has(thead th:nth-child(5)):not(:has(thead th:nth-child(6))) tbody td:nth-child(4),
+.mt-card .v-table:has(thead th:nth-child(5)):not(:has(thead th:nth-child(6))) thead th:nth-child(5),
+.mt-card .v-table:has(thead th:nth-child(5)):not(:has(thead th:nth-child(6))) tbody td:nth-child(5) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 7. 详情弹窗（.mt-detail 自带 mt-card 类 → 写成 .mt-card.mt-detail） */
+.mt-card.mt-detail.v-card {
+  width: 100%;
+  max-height: min(88vh, 860px);
+  max-height: min(88dvh, 860px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--mt-line);
+  border-radius: var(--mt-r-xl);
+  /* 弹窗浮在页面之上，内容必须挡得住底层：这里用高遮蔽阅读玻璃，
+     而不是一级卡片那种半透装饰玻璃（浅色透 28%~45%、暗色透 80%~85%），
+     否则背后的正文会穿字。 */
+  background-image: var(--mt-sheen), var(--mt-glass-solid);
+  box-shadow: var(--mt-edge), var(--mt-shadow-float);
+}
+/* 内容容器在 .mt-card 子树之外（teleport 到 body），用 :has 精确限宽。
+   :where() 只负责把 Vuetify 类名降到零特异性，不改变匹配范围。 */
+:where(.v-overlay__content):has(> .mt-card.mt-detail) {
+  width: calc(100% - 16px) !important;
+  max-width: calc(100% - 16px) !important;
+  margin: 8px auto !important;
+}
+/* 遮罩同理：只改承载本插件弹窗的 overlay；不用 on-surface，否则暗色发白 */
+:where(.v-overlay):has(> .v-overlay__content > .mt-card.mt-detail) .v-overlay__scrim {
+  background: rgba(0, 0, 0, .46) !important;
+  opacity: 1 !important;
+}
+:where(.v-overlay.v-theme--dark):has(> .v-overlay__content > .mt-card.mt-detail) .v-overlay__scrim {
+  background: rgba(0, 0, 0, .62) !important;
+}
+/* 弹窗统计块：内容密集型二级面板 → 阅读衬底（嵌套层一律无外阴影，
+   只用细线分组 + 吸收底色，数字才不会被弹窗背后的壁纸干扰） */
+.mt-card .mt-detail-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.mt-card .mt-detail-stats > div {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--mt-reading-border);
+  border-radius: var(--mt-r-md);
+  background-color: var(--mt-reading);
+}
+.mt-card .mt-detail-stats strong {
+  display: block;
+  color: var(--mt-ink);
+  font-size: clamp(15px, 4.6vw, 20px);
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.mt-card .mt-detail-stats span { display: block; margin-top: 2px; color: var(--mt-ink-muted); font-size: 12px; line-height: 1.4; }
+.mt-card .mt-detail-books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mt-card .mt-detail-section {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--mt-reading-border);
+  border-radius: var(--mt-r-md);
+  background-color: var(--mt-reading);
+}
+.mt-card .mt-detail-section:last-child { grid-column: 1 / -1; }
+/* 弹窗内表格：不吸左、不渐变、可压缩、无内层纵向滚动 */
+.mt-card.mt-detail .v-table { border: 1px solid var(--mt-reading-border); }
+.mt-card.mt-detail .v-table::after { display: none; }
+.mt-card.mt-detail .v-table table { min-width: 0; }
+.mt-card.mt-detail .v-table__wrapper { overflow: visible; }
+.mt-card.mt-detail .v-table tbody td, .mt-card.mt-detail .v-table thead th { white-space: normal; padding-block: 8px; }
+/* 关闭按钮 44×44 触控区 */
+.mt-card.mt-detail .v-btn--icon { min-width: 44px; min-height: 44px; }
+
+/* 8. 标题行与 chip：允许换行，chip 不被裁成半个字 ------------------- */
+.mt-card .v-card-title.d-flex { flex-wrap: wrap; }
+/* 标题行里的筛选下拉不许被压成"稀…"（实测 98px 时 label 截断）：
+   给保底宽度 + 可生长上限，空间不足时靠 flex-wrap 换行而不是截字 */
+.mt-card .v-card-title.d-flex > .v-input { flex: 1 1 150px; min-width: 132px; max-width: 240px; }
+/* 标题行里的 v-spacer 改成整行占位，让筛选控件统一落到第二行，
+   避免"标题+chip+排序"一行、"稀有度"单独一行的参差 */
+.mt-card .v-card-title.d-flex > .v-spacer { flex: 1 1 100%; height: 0; }
+.mt-card .v-chip { flex: 0 0 auto; }
+
+/* 9. 窄屏覆盖：320/390 无整页横滚，成交三卡改整行 label∥value -------- */
+@media (max-width: 599.98px) {
+  .mt-card .v-card { border-radius: var(--mt-r-md); }
+  .mt-card .v-card .text-h5, .mt-card .v-card .text-h4 { font-size: 22px; }
+  .mt-card .v-card-title { padding: 12px 12px 4px; }
+  .mt-card .v-card-text { padding: 8px 14px 12px; }
+  .mt-card .v-card-actions { padding: 6px 14px 12px; }
+  .mt-card .mt-detail-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .mt-card .mt-detail-books { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .mt-card .mt-detail-section:last-child { grid-column: auto; }
+  .mt-card.mt-detail.v-card {
+    border-radius: 16px;
+    max-height: calc(100dvh - 16px);
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-width: 479.98px) {
+  /* 成交三卡（v-col.v-col-4）改整行 label∥value，数值不被挤成两行。
+     必须带 .v-col 前缀：筛选行的 v-col-4 是 .v-col-md-2.v-col-4，不能被压成整行 */
+  .mt-card .v-row > .v-col.v-col-4 { flex: 0 0 100%; max-width: 100%; }
+  .mt-card .v-row > .v-col.v-col-4 > .v-card {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    text-align: left !important;
+  }
+  .mt-card .v-row > .v-col.v-col-4 > .v-card .text-h5 { font-size: 20px; }
 }
