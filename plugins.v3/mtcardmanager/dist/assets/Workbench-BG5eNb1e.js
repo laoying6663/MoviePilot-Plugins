@@ -267,12 +267,22 @@ const _sfc_main = {
   setup(__props, { emit }) {
 
 const props = __props;
+const normalizeSyncInterval = value => value != null && [0, 10, 30, 60].includes(Number(value)) ? Number(value) : 30;
+const syncInterval = __mf_2(normalizeSyncInterval(props.initialConfig?.sync_interval));
 const pluginEnabled = __mf_2(Boolean(props.initialConfig?.enabled));
-__mf_18(() => props.initialConfig, value => {
+__mf_18(() => props.initialConfig, async (value, previous) => {
   pluginEnabled.value = Boolean(value?.enabled);
+  syncInterval.value = normalizeSyncInterval(value?.sync_interval);
+  if (Boolean(value?.enabled) !== Boolean(previous?.enabled)) {
+    await loadStatus();
+    if (status.value?.enabled) {
+      await Promise.all([refreshOverview(), loadConfig()]);
+    }
+    setupAuto();
+  }
 });
 function savePluginConfig() {
-  emit('save', { ...props.initialConfig, enabled: pluginEnabled.value });
+  emit('save', { ...props.initialConfig, enabled: pluginEnabled.value, sync_interval: syncInterval.value });
 }
 
 
@@ -281,6 +291,7 @@ const tab = __mf_2('overview');
 const status = __mf_2(null);            // null=加载中，避免首屏误报
 const overview = __mf_2(null);
 const overviewLoading = __mf_2(false);
+const manualLoading = __mf_2(false);
 const loaded = __mf_2(false);
 const lastSync = __mf_2('');
 const dupGroups = __mf_2([]);
@@ -324,7 +335,6 @@ const buyVisible = __mf_2(false);
 const buyRow = __mf_2(null);
 
 // 设置
-const syncInterval = __mf_2(30);
 const syncOptions = [
   { label: '10 分钟', value: 10 }, { label: '30 分钟', value: 30 },
   { label: '60 分钟', value: 60 }, { label: '不自动刷新', value: 0 },
@@ -370,7 +380,7 @@ const filteredDup = __mf_6(() => {
 });
 const confirmPrice = __mf_6(() => confirmCustomPrice.value || confirmRow.value?.suggestedPrice || 0);
 const buyerPrice = __mf_6(() => Math.ceil(confirmPrice.value / 0.95));
-const buyCompare = __mf_6(() => marketData.value?.lastTradePrice || null);
+const buyCompare = __mf_6(() => buyRow.value?.lastTradePrice || null);
 
 // ---------------- API ----------------
 async function req(path, method = 'get', data = undefined) {
@@ -379,23 +389,30 @@ async function req(path, method = 'get', data = undefined) {
 async function loadStatus() {
   try { const r = await req('status'); if (r?.success) status.value = r.data; } catch {}
 }
-async function refreshOverview() {
+async function refreshOverview(force = false) {
+  if (overviewLoading.value) return;
   overviewLoading.value = true;
   try {
-    const r = await req('overview');
+    const r = await req(force ? 'overview?refresh=true' : 'overview');
     if (r?.success) {
       overview.value = r.data;
-      lastSync.value = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+      const fetchedAt = Number(r.data?._fetched_at);
+      if (Number.isFinite(fetchedAt) && fetchedAt > 0) {
+        lastSync.value = new Date(fetchedAt * 1000).toLocaleString('zh-CN', {
+          month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+        });
+      }
+      if (force && r.data?._cached) notify('总览刚刚同步，请稍后再刷新', 'info');
     } else notify(r?.message || '总览加载失败', 'error');
     loaded.value = true;
-  } catch { loaded.value = true; }
+  } catch { loaded.value = true; notify('总览加载失败，请稍后重试', 'error'); }
   finally { overviewLoading.value = false; }
 }
-async function loadDup() {
+async function loadDup(force = false) {
   if (dupLoading.value) return;
   dupLoading.value = true;
   try {
-    const r = await req('dup-plan');
+    const r = await req(force ? 'dup-plan?refresh=true' : 'dup-plan');
     if (r?.success) { dupGroups.value = r.data; dupSummaryLoaded.value = true; }
     else notify(r?.message || '重复卡加载失败', 'error');
   } finally { dupLoading.value = false; await loadMyOrders(); }
@@ -450,36 +467,57 @@ async function cancelOne(order) {
     myOrdersError.value = '撤单结果未知，请先到站点核对后再刷新';
   } finally { pending.value = false; }
 }
-async function loadTrades() {
+async function loadTrades(force = false) {
+  if (tradesLoading.value) return;
   tradesLoading.value = true;
-  try { const r = await req('mytrades'); if (r?.success) trades.value = r.data; }
+  try { const r = await req(force ? 'mytrades?refresh=true' : 'mytrades'); if (r?.success) trades.value = r.data; else notify(r?.message || '成交记录加载失败', 'error'); }
+  catch { notify('成交记录加载失败，请稍后重试', 'error'); }
   finally { tradesLoading.value = false; }
 }
 async function loadConfig() {
   try { const r = await req('config'); if (r?.success) cfg.value = r.data; } catch {}
 }
-async function loadMarket() {
+async function loadMarket(force = false) {
   if (!marketQuery.value.trim()) { notify('请输入片名', 'warning'); return }
+  if (marketLoading.value) return;
   marketLoading.value = true; marketSearched.value = true;
   try {
     // GET 参数拼进 URL（宿主 api.get 的 data 不一定转 query，拼接最稳妥）
     const q = encodeURIComponent(marketQuery.value.trim());
     const rv = encodeURIComponent(marketRarity.value || '');
-    const r = await req(`market?film_name=${q}&rarity=${rv}`);
+    const r = await req(`market?film_name=${q}&rarity=${rv}${force === true ? '&refresh=true' : ''}`);
     if (r?.success) marketData.value = r.data;
     else { marketData.value = null; notify(r?.message || '行情加载失败', 'error'); }
-  } finally { marketLoading.value = false; }
+  } catch { notify('行情加载失败，请稍后重试', 'error'); }
+  finally { marketLoading.value = false; }
 }
 // 全市场行情列表（免搜索直出；切到行情页签时自动加载）
-async function loadMlist(page = 1) {
+async function loadMlist(page = 1, force = false) {
+  if (mlistLoading.value) return;
   mlistLoading.value = true;
   try {
     const parts = [`page=${page}`, `page_size=30`, `sort=${mlistSort.value || ''}`];
+    if (force) parts.push('refresh=true');
     if (mlistRarity.value) parts.push(`rarity=${encodeURIComponent(mlistRarity.value)}`);
     const r = await req(`market/list?${parts.join('&')}`);
     if (r?.success) mlist.value = r.data;
     else notify(r?.message || '全市场行情加载失败', 'error');
-  } finally { mlistLoading.value = false; }
+  } catch { notify('全市场行情加载失败，请稍后重试', 'error'); }
+  finally { mlistLoading.value = false; }
+}
+async function manualRefresh() {
+  if (manualLoading.value || !status.value?.enabled) return;
+  manualLoading.value = true;
+  try {
+    await refreshOverview(true);
+    if (tab.value === 'dup') await loadDup(true);
+    else if (tab.value === 'market') {
+      await loadMlist(mlist.value.page || 1, true);
+      if (marketSearched.value && marketQuery.value.trim()) await loadMarket(true);
+    }
+    else if (tab.value === 'trades') await loadTrades(true);
+  } catch { notify('当前页面刷新失败，请稍后重试', 'error'); }
+  finally { manualLoading.value = false; }
 }
 // 从全市场列表点「详情」：按 filmId+稀有度+来源查订单簿（卖盘/买盘/近期成交）
 async function focusDetail(row) {
@@ -562,7 +600,9 @@ async function doBuy() {
     const body = buyRow.value.orderId
       ? { order_id: buyRow.value.orderId }
       : { film_id: buyRow.value.filmId, rarity: buyRow.value.rarity, provenance: buyRow.value.provenance || "", price: Number(buyRow.value.price) };
-    const r = await req('buy', 'post', body);
+    let r;
+    try { r = await req('buy', 'post', body); }
+    catch { notify('买入结果未知，请先核对站点订单和成交记录，勿重复提交', 'error'); return; }
     if (r?.success) { notify('买入成功'); buyVisible.value = false; await loadMarket(); }
     else notify(`买入失败：${r?.message || '未知错误'}`, 'error');
   } finally { pending.value = false; buyVisible.value = false; }
@@ -575,6 +615,7 @@ function setupAuto() {
   if (!status.value?.enabled) return;
   const m = Number(syncInterval.value);
   if (m > 0) autoTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     refreshOverview();
     if (tab.value === 'dup') loadDup();
     if (tab.value === 'trades') loadTrades();
@@ -636,6 +677,18 @@ return (_ctx, _cache) => {
             text: "未找到馒头 API Key，请先在 MP「站点管理」给馒头填写 apikey（控制台→实验室→存取令牌）"
           }))
         : __mf_8("", true),
+      __mf_10("div", _hoisted_1, [
+        __mf_10("div", _hoisted_2, [
+          __mf_10("span", {
+            class: __mf_3(status.value?.diag?.call_code === '0' ? 'text-success' : 'text-medium-emphasis')
+          }, __mf_4(status.value?.diag?.call_code === '0' ? '● 已连接站点' : (status.value?.has_key ? '○ 站点连接未确认' : '○ 未配置站点')), 3),
+          lastSync.value ? (__mf_15(), __mf_9("span", _hoisted_3, "总览同步 " + __mf_4(lastSync.value), 1)) : __mf_8("", true)
+        ]),
+        __mf_12(_component_v_btn, {
+          size: "x-small", variant: "tonal", loading: manualLoading.value,
+          disabled: !status.value?.enabled, onClick: manualRefresh
+        }, { default: __mf_19(() => [__mf_11("手动刷新")]), _: 1 }, 8, ["loading", "disabled"])
+      ]),
       __mf_12(_component_v_tabs, {
         modelValue: tab.value,
         "onUpdate:modelValue": _cache[0] || (_cache[0] = $event => ((tab).value = $event)),
@@ -684,27 +737,6 @@ return (_ctx, _cache) => {
         default: __mf_19(() => [
           __mf_12(_component_v_window_item, { value: "overview" }, {
             default: __mf_19(() => [
-              __mf_10("div", _hoisted_1, [
-                __mf_10("div", _hoisted_2, [
-                  __mf_10("span", {
-                    class: __mf_3(status.value?.has_key ? 'text-success' : 'text-medium-emphasis')
-                  }, __mf_4(status.value?.has_key ? '● 已连接站点' : '○ 连接状态未知'), 3),
-                  (lastSync.value)
-                    ? (__mf_15(), __mf_9("span", _hoisted_3, "上次同步 " + __mf_4(lastSync.value), 1))
-                    : __mf_8("", true)
-                ]),
-                __mf_12(_component_v_btn, {
-                  size: "x-small",
-                  variant: "tonal",
-                  loading: overviewLoading.value,
-                  onClick: refreshOverview
-                }, {
-                  default: __mf_19(() => [...(_cache[25] || (_cache[25] = [
-                    __mf_11(" 手动刷新 ", -1)
-                  ]))]),
-                  _: 1
-                }, 8, ["loading"])
-              ]),
               (overview.value)
                 ? (__mf_15(), __mf_7(_component_v_row, { key: 0 }, {
                     default: __mf_19(() => [
@@ -882,7 +914,7 @@ return (_ctx, _cache) => {
                   size: "x-small",
                   variant: "tonal",
                   loading: dupLoading.value,
-                  onClick: loadDup
+                  onClick: () => loadDup(true)
                 }, {
                   default: __mf_19(() => [...(_cache[33] || (_cache[33] = [
                     __mf_11("刷新", -1)
@@ -1036,7 +1068,7 @@ return (_ctx, _cache) => {
               {title: '24h 成交量', value: 'vol'},
               {title: '24h 涨跌', value: 'chg'},
             ],
-                        label: "排序",
+                        label: "排序（本页）",
                         density: "compact",
                         "hide-details": "",
                         style: {"max-width":"150px"}
@@ -1061,7 +1093,7 @@ return (_ctx, _cache) => {
                         variant: "text",
                         class: "ml-2",
                         loading: mlistLoading.value,
-                        onClick: _cache[6] || (_cache[6] = $event => (loadMlist()))
+                        onClick: _cache[6] || (_cache[6] = $event => (loadMlist(mlist.value.page || 1, true)))
                       }, null, 8, ["loading"])
                     ]),
                     _: 1
@@ -1268,7 +1300,7 @@ return (_ctx, _cache) => {
                             }, {
                               default: __mf_19(() => [
                                 __mf_10("div", _hoisted_26, __mf_4(marketData.value.totalOrders ?? '—'), 1),
-                                _cache[41] || (_cache[41] = __mf_10("div", { class: "text-caption" }, "挂单总数", -1))
+                                _cache[41] || (_cache[41] = __mf_10("div", { class: "text-caption" }, "当前页匹配数", -1))
                               ]),
                               _: 1
                             })
@@ -1332,7 +1364,7 @@ return (_ctx, _cache) => {
                                           ]))]),
                                           _: 1
                                         }))
-                                      : (marketData.value.hasRealTrades)
+                                      : (o.lastTradePrice)
                                         ? (__mf_15(), __mf_7(_component_v_chip, {
                                             key: 1,
                                             size: "x-small",
@@ -1469,7 +1501,7 @@ return (_ctx, _cache) => {
                           }, {
                             default: __mf_19(() => [
                               __mf_10("div", _hoisted_31, __mf_4(trades.value.count), 1),
-                              _cache[52] || (_cache[52] = __mf_10("div", { class: "text-caption" }, "成交笔数", -1))
+                              _cache[52] || (_cache[52] = __mf_10("div", { class: "text-caption" }, "本页成交数（最多100笔）", -1))
                             ]),
                             _: 1
                           })
@@ -1484,7 +1516,7 @@ return (_ctx, _cache) => {
                           }, {
                             default: __mf_19(() => [
                               __mf_10("div", _hoisted_32, __mf_4(fmt(trades.value.totalNet)), 1),
-                              _cache[53] || (_cache[53] = __mf_10("div", { class: "text-caption" }, "净收入", -1))
+                              _cache[53] || (_cache[53] = __mf_10("div", { class: "text-caption" }, "本页成交额减手续费", -1))
                             ]),
                             _: 1
                           })
@@ -1499,7 +1531,7 @@ return (_ctx, _cache) => {
                           }, {
                             default: __mf_19(() => [
                               __mf_10("div", _hoisted_33, __mf_4(fmt(trades.value.totalFee)), 1),
-                              _cache[54] || (_cache[54] = __mf_10("div", { class: "text-caption" }, "手续费", -1))
+                              _cache[54] || (_cache[54] = __mf_10("div", { class: "text-caption" }, "本页手续费", -1))
                             ]),
                             _: 1
                           })

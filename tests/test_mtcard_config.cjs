@@ -14,7 +14,7 @@ const context = {
   __mf_13: () => {}, __mf_14: () => {}, __mf_18: () => {},
   __mf_15: () => {}, __mf_7: vnode, __mf_12: vnode,
   __mf_17: name => name, __mf_19: fn => fn, __mf_8: () => null,
-  __mf_10: vnode, __mf_11: value => value, __mf_4: String,
+  __mf_10: vnode, __mf_11: value => value, __mf_4: String, __mf_3: value => value,
   __mf_9: vnode, __mf_16: () => [], __mf_5: 'fragment',
 };
 for (let n = 1; n <= 50; n++) context[`_hoisted_${n}`] = {};
@@ -42,12 +42,16 @@ save.props.onClick();
 assert.equal(first.emitted[0][0], 'save');
 assert.equal(first.emitted[0][1].enabled, true);
 assert.equal(first.emitted[0][1].otherSetting, 42);
+assert.equal(first.emitted[0][1].sync_interval, 30);
 const previous = render({ enabled: true });
 const [onSwitch, savePrevious] = previous.card.children.default();
 assert.equal(onSwitch.props.modelValue, true);
 onSwitch.props['onUpdate:modelValue'](false);
 savePrevious.props.onClick();
 assert.equal(previous.emitted[0][1].enabled, false);
+const configured = render({ enabled: true, sync_interval: 0 });
+configured.card.children.default()[1].props.onClick();
+assert.equal(configured.emitted[0][1].sync_interval, 0);
 assert.equal(render({}, false).card, null);
 
 const configSource = fs.readFileSync(path.join(assets, 'Config-jNXxjOej.js'), 'utf8');

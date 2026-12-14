@@ -1,7 +1,9 @@
 """Offline checks for card-market request and pricing safeguards."""
 import importlib.util
 import sys
+import threading
 import types
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -53,6 +55,17 @@ def test_rate_limit_is_not_retried(card_module):
     assert post.call_count == 1
 
 
+def test_site_forbidden_pauses_subsequent_requests(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._enabled = True
+    plugin._get_api_key = lambda: "key"
+    post = Mock(return_value=types.SimpleNamespace(status_code=403, headers={}))
+    plugin._get_session = lambda: types.SimpleNamespace(post=post)
+    assert '403' in plugin._ptcard('/api/pt-card/summary', {})['error']
+    assert not plugin._ptcard('/api/pt-card/config', {})['ok']
+    assert post.call_count == 1
+
+
 def test_cache_is_isolated_by_key_and_returns_copies(card_module):
     plugin = card_module.MtCardManager()
     plugin._enabled = True
@@ -68,6 +81,102 @@ def test_cache_is_isolated_by_key_and_returns_copies(card_module):
     key[0] = "two"
     plugin._ptcard("/api/pt-card/summary", {})
     assert post.call_count == 2
+
+
+def test_overview_cache_refresh_uses_original_fetch_time_and_cooldown(card_module, monkeypatch):
+    plugin = card_module.MtCardManager()
+    plugin._enabled = True
+    plugin._get_api_key = lambda: "key"
+    clock = [1000.0]
+    monkeypatch.setattr(card_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(card_module.time, "time", lambda: clock[0] + 10000)
+    response = Mock(status_code=200)
+    response.json.return_value = {"code": "0", "data": {"spines": []}}
+    post = Mock(return_value=response)
+    plugin._get_session = lambda: types.SimpleNamespace(post=post)
+    first = plugin.api_overview()
+    assert first['data']['_fetched_at'] == 11000 and not first['data']['_cached']
+    clock[0] += 10
+    recent = plugin.api_overview(refresh=True)
+    assert recent['data']['_fetched_at'] == 11000 and recent['data']['_cached']
+    assert post.call_count == 1
+    clock[0] += 6
+    refreshed = plugin.api_overview(refresh=True)
+    assert refreshed['data']['_fetched_at'] == 11016 and not refreshed['data']['_cached']
+    assert post.call_count == 2
+    clock[0] += 299
+    assert plugin.api_overview()['data']['_cached']
+    clock[0] += 2
+    assert not plugin.api_overview()['data']['_cached']
+    assert post.call_count == 3
+
+
+def test_concurrent_identical_reads_share_cached_request(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._enabled = True
+    plugin._get_api_key = lambda: "key"
+    entered, release = threading.Event(), threading.Event()
+    response = Mock(status_code=200)
+    response.json.return_value = {"code": "0", "data": {"cards": [1]}}
+    def respond(*args, **kwargs):
+        entered.set()
+        assert release.wait(3)
+        return response
+    post = Mock(side_effect=respond)
+    plugin._get_session = lambda: types.SimpleNamespace(post=post)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(plugin._ptcard, "/api/pt-card/summary", {})
+        assert entered.wait(3)
+        second = executor.submit(plugin._ptcard, "/api/pt-card/summary", {})
+        release.set()
+        assert first.result(timeout=3)["data"] == second.result(timeout=3)["data"]
+    assert post.call_count == 1
+
+
+def test_market_cache_expires_sooner_than_inventory(card_module, monkeypatch):
+    plugin = card_module.MtCardManager()
+    plugin._enabled = True
+    plugin._get_api_key = lambda: "key"
+    clock = [1000.0]
+    monkeypatch.setattr(card_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(card_module.time, "time", lambda: clock[0])
+    response = Mock(status_code=200)
+    response.json.return_value = {"code": "0", "data": {}}
+    post = Mock(return_value=response)
+    plugin._get_session = lambda: types.SimpleNamespace(post=post)
+    plugin._ptcard('/api/pt-card/inventory', {})
+    plugin._ptcard('/api/pt-card/market/list', {})
+    clock[0] += 61
+    assert plugin._ptcard('/api/pt-card/inventory', {})['cached']
+    assert not plugin._ptcard('/api/pt-card/market/list', {})['cached']
+    assert post.call_count == 3
+
+
+def test_market_uses_documented_search_fields_and_compares_matching_variant(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._ptcard = Mock(return_value={"ok": True, "data": {"data": [
+        {"filmId": "a", "rarity": "R", "provenance": "real", "price": 200},
+        {"filmId": "b", "rarity": "R", "provenance": "real", "price": 50},
+        {"filmId": "a", "rarity": "SR", "provenance": "real", "price": 20},
+    ]}})
+    plugin._recent_trades = Mock(return_value=[{"price": 100}])
+    result = plugin.api_market("film", "R")['data']
+    assert plugin._ptcard.call_args.args[1] == {"keyword": "film", "pageNumber": 1, "pageSize": 50}
+    assert len(result['asks']) == 2
+    assert result['asks'][0]['lastTradePrice'] == 100 and result['asks'][0]['aboveLastTrade']
+    assert result['asks'][1]['lastTradePrice'] is None and not result['asks'][1]['aboveLastTrade']
+    assert result['totalOrders'] == 2
+
+
+def test_market_does_not_guess_missing_card_provenance(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._ptcard = Mock(return_value={"ok": True, "data": {"data": [
+        {"filmId": "a", "rarity": "R", "price": 100}
+    ]}})
+    plugin._recent_trades = Mock()
+    result = plugin.api_market('film', 'R')['data']
+    plugin._recent_trades.assert_not_called()
+    assert result['asks'][0]['lastTradePrice'] is None
 
 
 def test_cookie_policy_rejects_incoming_cookies(card_module):
@@ -115,6 +224,17 @@ def test_incomplete_inventory_fails_closed(card_module):
         plugin._fetch_inventory()
 
 
+def test_manual_inventory_refresh_fetches_all_pages_as_one_batch(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._ptcard = Mock(side_effect=[
+        {"ok": True, "cached": False, "data": {"total": 101, "data": [{"id": i} for i in range(100)]}},
+        {"ok": True, "cached": False, "data": {"total": 101, "data": [{"id": 100}]}},
+    ])
+    assert len(plugin._fetch_inventory(True)) == 101
+    assert plugin._ptcard.call_args_list[0].kwargs['min_cache_age'] == 15
+    assert plugin._ptcard.call_args_list[1].kwargs['min_cache_age'] == 0
+
+
 def test_price_uses_only_matching_variant_and_correct_fee(card_module):
     plugin = card_module.MtCardManager()
     plugin._ptcard = lambda *_: {"ok": True, "data": {"data": [
@@ -125,6 +245,14 @@ def test_price_uses_only_matching_variant_and_correct_fee(card_module):
     assert plugin._market_lowest("film", "R", "1", "real", "")[0] == 100
     assert plugin._suggested_price("film", "R", "1", "real", "")[0] == 95
     assert plugin._suggested_price("film", "R", "3", "real", "")[0] == 0
+
+
+def test_incomplete_market_search_does_not_propose_a_minimum(card_module):
+    plugin = card_module.MtCardManager()
+    plugin._ptcard = Mock(return_value={"ok": True, "data": {"total": 100, "data": [
+        {"filmId": "1", "rarity": "R", "provenance": "real", "title": "", "price": 100}
+    ]}})
+    assert plugin._market_lowest("film", "R", "1", "real", "") == (None, [])
 
 
 def test_dump_plan_underprices_according_to_displayed_formula(card_module):

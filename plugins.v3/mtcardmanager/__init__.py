@@ -118,7 +118,7 @@ class MtCardManager(_PluginBase):
     plugin_name = "MTeam卡片管家（自用版）"
     plugin_desc = "管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录。"
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/MtCardManager.png"
-    plugin_version = "1.2.9"
+    plugin_version = "1.2.10"
     plugin_author = "cqyykj, laoying6663"
     author_url = "https://github.com/laoying6663/MoviePilot-Plugins"
     plugin_config_prefix = "mtcardmanager_"
@@ -128,12 +128,26 @@ class MtCardManager(_PluginBase):
     _bucket = _TokenBucket(rate=1.0, capacity=1)
     _session: Optional[requests.Session] = None
     _session_lock = threading.Lock()
-    # 只读响应短时缓存（TTL 90s）：dup-plan 每组会重复查同款行情，缓存避免
-    # 40 组 ×3 请求在 1req/s 限流下拖到 2 分钟。写操作（sell/buy/cancel）绝不缓存。
-    _cache: Dict[str, Tuple[float, Any]] = {}
+    # 数据只缓存在内存中；行情与订单比库存更容易变化，使用更短有效期。
+    # 交易写请求不缓存，并会使所有旧缓存失效。
+    _cache: Dict[str, Tuple[float, Any, float]] = {}
     _cache_lock = threading.Lock()
+    # 固定数量的分片锁合并并发的相同只读请求，避免缓存刚过期时重复访问站点。
+    _read_locks = [threading.Lock() for _ in range(64)]
     _cache_generation = 0
     _CACHE_TTL = 90.0
+    _CACHE_TTLS = {
+        "/api/pt-card/summary": 300.0,
+        "/api/pt-card/inventory": 300.0,
+        "/api/pt-card/config": 600.0,
+        "/api/pt-card/market/list": 60.0,
+        "/api/pt-card/market/search": 60.0,
+        "/api/pt-card/market/orderbook": 60.0,
+        "/api/pt-card/market/recent": 60.0,
+        "/api/pt-card/market/myorders": 60.0,
+        "/api/pt-card/market/myTrades": 60.0,
+    }
+    _MANUAL_REFRESH_MIN_INTERVAL = 15.0
     _rate_lock = threading.Lock()
     _rate_limited_until = 0.0
 
@@ -174,7 +188,7 @@ class MtCardManager(_PluginBase):
                      "props": {"model": "enabled", "label": "启用插件"}},
                 ],
             }
-        ], {"enabled": False}
+        ], {"enabled": False, "sync_interval": 30}
 
     def get_page(self) -> list[dict]:
         """Vue 联邦模式：远程组件由 dist 提供，此处仅声明占位。"""
@@ -280,7 +294,18 @@ class MtCardManager(_PluginBase):
                 })
             return self._session
 
-    def _ptcard(self, endpoint: str, body: dict = None) -> Dict[str, Any]:
+    def _ptcard(self, endpoint: str, body: dict = None, force_refresh: bool = False,
+                min_cache_age: float = 15.0) -> Dict[str, Any]:
+        if endpoint in {"/api/pt-card/market/sell", "/api/pt-card/market/buy",
+                        "/api/pt-card/market/cancel"}:
+            return self._ptcard_impl(endpoint, body, force_refresh, min_cache_age)
+        signature = json.dumps([endpoint, body or {}], sort_keys=True, ensure_ascii=False)
+        lock_index = int(hashlib.sha256(signature.encode()).hexdigest()[:8], 16) % len(self._read_locks)
+        with self._read_locks[lock_index]:
+            return self._ptcard_impl(endpoint, body, force_refresh, min_cache_age)
+
+    def _ptcard_impl(self, endpoint: str, body: dict = None, force_refresh: bool = False,
+                     min_cache_age: float = 15.0) -> Dict[str, Any]:
         """
         调用 /api/pt-card/** 端点（白名单校验 + 限流 + 重试）。
         Returns: {"ok": bool, "data": ...|None, "error": str|None}
@@ -306,8 +331,11 @@ class MtCardManager(_PluginBase):
         if endpoint not in write_ops:
             with self._cache_lock:
                 hit = self._cache.get(cache_key)
-                if hit and (time.monotonic() - hit[0]) < self._CACHE_TTL:
-                    return {"ok": True, "data": copy.deepcopy(hit[1]), "error": None}
+                age = time.monotonic() - hit[0] if hit else float("inf")
+                ttl = self._CACHE_TTLS.get(endpoint, self._CACHE_TTL)
+                if hit and age < ttl and (not force_refresh or age < min_cache_age):
+                    return {"ok": True, "data": copy.deepcopy(hit[1]), "error": None,
+                            "fetched_at": hit[2], "cached": True}
         sess = self._get_session()
         last_err = ""
         for attempt in range(1 if endpoint in write_ops else 3):
@@ -338,7 +366,9 @@ class MtCardManager(_PluginBase):
                              if endpoint in write_ops else "站点返回重定向，请检查 API 地址")
                     return {"ok": False, "data": None, "error": error}
                 if resp.status_code == 403:
-                    return {"ok": False, "data": None, "error": "站点拒绝(403)，请稍后重试"}
+                    with self._rate_lock:
+                        cls._rate_limited_until = max(cls._rate_limited_until, time.monotonic() + 60)
+                    return {"ok": False, "data": None, "error": "站点拒绝(403)，已暂停请求，请稍后检查站点状态"}
                 resp.raise_for_status()
                 out = resp.json()
                 if str(out.get("code")) != "0":
@@ -349,18 +379,20 @@ class MtCardManager(_PluginBase):
                     return {"ok": False, "data": None,
                             "error": f"站点返回异常: {out.get('code')} {message[:100]}"}
                 data = out.get("data")
+                fetched_at = time.time()
                 if endpoint not in write_ops:
                     with self._cache_lock:
                         if generation == cls._cache_generation:
                             now = time.monotonic()
                             for expired in [k for k, v in self._cache.items()
-                                            if now - v[0] >= self._CACHE_TTL]:
+                                            if now - v[0] >= max(self._CACHE_TTLS.values())]:
                                 self._cache.pop(expired, None)
                             if len(self._cache) >= 512:
                                 oldest = min(self._cache, key=lambda k: self._cache[k][0])
                                 self._cache.pop(oldest, None)
-                            self._cache[cache_key] = (time.monotonic(), copy.deepcopy(data))
-                return {"ok": True, "data": data, "error": None}
+                            self._cache[cache_key] = (time.monotonic(), copy.deepcopy(data), fetched_at)
+                return {"ok": True, "data": data, "error": None,
+                        "fetched_at": fetched_at, "cached": False}
             except Exception as e:  # noqa: BLE001
                 if endpoint in write_ops:
                     logger.warning("MtCardManager %s 交易结果未知，请核对站点订单和成交记录", endpoint)
@@ -381,14 +413,20 @@ class MtCardManager(_PluginBase):
     # ------------------------------------------------------------------
     # 库存与重复卡识别
     # ------------------------------------------------------------------
-    def _fetch_inventory(self) -> List[dict]:
+    def _fetch_inventory(self, force_refresh: bool = False) -> List[dict]:
         """分页拉全量库存。"""
         cards: List[dict] = []
         page = 1
+        refreshed_batch = False
         while page <= 20:
-            r = self._ptcard("/api/pt-card/inventory", {"pageNumber": page, "pageSize": 100})
+            body = {"pageNumber": page, "pageSize": 100}
+            r = (self._ptcard("/api/pt-card/inventory", body, force_refresh=True,
+                              min_cache_age=0.0 if refreshed_batch else self._MANUAL_REFRESH_MIN_INTERVAL)
+                 if force_refresh else self._ptcard("/api/pt-card/inventory", body))
             if not r["ok"]:
                 raise RuntimeError(f"库存第 {page} 页读取失败，已停止生成交易方案：{r['error']}")
+            if page == 1 and force_refresh:
+                refreshed_batch = not r.get("cached", False)
             data = r["data"] or {}
             lst = data.get("data") or data.get("list") or []
             if not isinstance(lst, list):
@@ -476,14 +514,21 @@ class MtCardManager(_PluginBase):
                        provenance: str, title: str, strict: bool = False) -> Tuple[Optional[int], List[int]]:
         """按片名+稀有度搜在售卖单，返回最低价与最低3档（供建议价中位数用）。"""
         r = self._ptcard("/api/pt-card/market/search",
-                         {"keyword": film_name, "rarity": rarity,
-                          "pageNumber": 1, "pageSize": 50})
+                         {"keyword": film_name, "pageNumber": 1, "pageSize": 50})
         if not r["ok"]:
             if strict:
                 raise RuntimeError(r["error"])
             return None, []
         data = r["data"] or {}
         items = data.get("data") or data.get("list") or []
+        # 搜索接口只读取一页，无法确认其他页是否有更低的同款价格时不生成建议价。
+        total = data.get("total")
+        try:
+            incomplete = int(total) > len(items) if total is not None else len(items) >= 50
+        except (TypeError, ValueError):
+            incomplete = True
+        if incomplete:
+            return None, []
         prices = []
         for it in items:
             if not isinstance(it, dict) or not film_id:
@@ -505,7 +550,8 @@ class MtCardManager(_PluginBase):
         return (prices[0] if prices else None), prices[:3]
 
     def _recent_trades(self, film_id: str, rarity: str,
-                       provenance: str = "real", strict: bool = False) -> List[dict]:
+                       provenance: str = "real", strict: bool = False,
+                       force_refresh: bool = False) -> List[dict]:
         """查单卡订单簿的近期成交。
 
         注意：api2 要求 filmId + rarity + provenance 三者齐全，缺任一返回
@@ -514,9 +560,9 @@ class MtCardManager(_PluginBase):
         """
         if not film_id:
             return []
-        r = self._ptcard("/api/pt-card/market/orderbook",
-                         {"filmId": film_id, "rarity": rarity,
-                          "provenance": provenance or "real"})
+        body = {"filmId": film_id, "rarity": rarity, "provenance": provenance or "real"}
+        r = (self._ptcard("/api/pt-card/market/orderbook", body, force_refresh=True)
+             if force_refresh else self._ptcard("/api/pt-card/market/orderbook", body))
         if not r["ok"]:
             if strict:
                 raise RuntimeError(r["error"])
@@ -576,8 +622,8 @@ class MtCardManager(_PluginBase):
             },
         })
 
-    def api_overview(self) -> Dict[str, Any]:
-        r = self._ptcard("/api/pt-card/summary", {})
+    def api_overview(self, refresh: bool = False) -> Dict[str, Any]:
+        r = self._ptcard("/api/pt-card/summary", {}, force_refresh=refresh)
         if not r["ok"]:
             return self._fail(r["error"])
         data = dict(r["data"] or {})
@@ -589,6 +635,8 @@ class MtCardManager(_PluginBase):
             dist[rv] = dist.get(rv, 0) + 1
         data["rarityDistribution"] = dist
         data["rarityOrder"] = ["N", "R", "SR", "SSR", "UR"]
+        data["_fetched_at"] = r.get("fetched_at")
+        data["_cached"] = bool(r.get("cached"))
         return self._ok(data)
 
     def api_inventory(self) -> Dict[str, Any]:
@@ -598,14 +646,14 @@ class MtCardManager(_PluginBase):
             return self._fail(str(e))
         return self._ok({"total": len(cards), "cards": cards})
 
-    def api_dup_plan(self) -> Dict[str, Any]:
+    def api_dup_plan(self, refresh: bool = False) -> Dict[str, Any]:
         """先读取库存和挂单；每组行情由用户按需查询。"""
         try:
-            cards = self._fetch_inventory()
+            cards = self._fetch_inventory(True) if refresh else self._fetch_inventory()
         except RuntimeError as e:
             return self._fail(str(e))
         plan = self._dup_plan(cards)
-        orders = self.api_myorders()
+        orders = self.api_myorders(refresh=True) if refresh else self.api_myorders()
         if not orders.get("success"):
             return self._fail("无法读取现有挂单，已停止生成交易方案：" + str(orders.get("message") or "未知错误"))
         my_price_map: Dict[str, int] = {}
@@ -669,13 +717,13 @@ class MtCardManager(_PluginBase):
 
     def api_market_list(self, rarity: str = "", sort: str = "",
                         page: int = 1, page_size: int = 50,
-                        keyword: str = "") -> Dict[str, Any]:
+                        keyword: str = "", refresh: bool = False) -> Dict[str, Any]:
         """全市场行情列表（v1.2.0 新增）：无需搜索片名即可浏览。
 
         站点 market/list 返回每个「片名+卡面+稀有度」变体的聚合行情：
         lowestAsk 最低在售 / highestBid 最高求购 / last 最近成交 /
         chg24h 24h 涨跌 / vol24h 24h 成交量 / spark7d 7 天走势。
-        站点不支持服务端排序，排序在本地做：
+        文档未说明 sort 的具体可用值，以下排序仅在当前页本地进行：
         - "price_asc"  最低在售价升序（最便宜在前）
         - "price_desc" 最低在售价降序
         - "vol"        24h 成交量降序（最活跃在前）
@@ -684,10 +732,11 @@ class MtCardManager(_PluginBase):
         """
         page = max(1, int(page or 1))
         page_size = min(100, max(1, int(page_size or 50)))
-        r = self._ptcard("/api/pt-card/market/list",
-                         {"pageNumber": page, "pageSize": page_size,
-                          **({"rarity": rarity} if rarity else {}),
-                          **({"keyword": keyword} if keyword else {})})
+        body = {"pageNumber": page, "pageSize": page_size,
+                **({"rarity": rarity} if rarity else {}),
+                **({"keyword": keyword} if keyword else {})}
+        r = (self._ptcard("/api/pt-card/market/list", body, force_refresh=True)
+             if refresh else self._ptcard("/api/pt-card/market/list", body))
         if not r["ok"]:
             return self._fail(r["error"])
         dd = r["data"] or {}
@@ -716,7 +765,7 @@ class MtCardManager(_PluginBase):
                 "filmName": it.get("filmName"),
                 "title": it.get("title"),
                 "rarity": variant.get("rarity"),
-                "provenance": variant.get("provenance") or "real",
+                "provenance": variant.get("provenance") or "",
                 "year": it.get("year"),
                 "poster": it.get("poster"),
                 "lowestAsk": low, "last": last,
@@ -739,7 +788,7 @@ class MtCardManager(_PluginBase):
             "sort": s, "rarity": rarity,
         })
 
-    def api_market(self, film_name: str = "", rarity: str = "") -> Dict[str, Any]:
+    def api_market(self, film_name: str = "", rarity: str = "", refresh: bool = False) -> Dict[str, Any]:
         """市场行情：按片名搜在售挂单，并给出该片稀有度的真实成交对照。
 
         明确区分「挂价」（可能是虚高/玩笑价）与「成交价」：
@@ -747,13 +796,15 @@ class MtCardManager(_PluginBase):
         """
         if not film_name:
             return self._fail("请输入片名")
-        r = self._ptcard("/api/pt-card/market/search",
-                         {"keyword": film_name, "rarity": rarity,
-                          "pageNumber": 1, "pageSize": 50})
+        body = {"keyword": film_name, "pageNumber": 1, "pageSize": 50}
+        r = (self._ptcard("/api/pt-card/market/search", body, force_refresh=True)
+             if refresh else self._ptcard("/api/pt-card/market/search", body))
         if not r["ok"]:
             return self._fail(r["error"])
         dd = r["data"] or {}
         raw = dd.get("data") or dd.get("list") or []
+        raw = [o for o in raw if isinstance(o, dict)
+               and (not rarity or str(o.get("rarity") or "") == rarity)]
         asks = [o for o in raw
                 if str(o.get("side", "sell")).lower() == "sell"
                 and self._open_status(o.get("status"))]
@@ -761,17 +812,23 @@ class MtCardManager(_PluginBase):
                 if str(o.get("side", "")).lower() == "buy"
                 and self._open_status(o.get("status"))]
         # 取第一个挂单的 filmId/provenance/rarity 查订单簿成交
-        first = raw[0] if raw else {}
+        first = asks[0] if asks else (raw[0] if raw else {})
         film_id = first.get("filmId")
-        provenance = first.get("provenance") or "real"
+        provenance = first.get("provenance") or ""
         # 未指定稀有度时从挂单推断（orderbook 必须带 rarity，否则 code=1）
         eff_rarity = rarity or first.get("rarity") or ""
-        trades = self._recent_trades(film_id, eff_rarity, provenance) if film_id else []
+        trades = (self._recent_trades(film_id, eff_rarity, provenance, force_refresh=True)
+                  if film_id and eff_rarity and provenance and refresh else
+                  self._recent_trades(film_id, eff_rarity, provenance) if film_id and eff_rarity and provenance else [])
         last_price = int(trades[0]["price"]) if trades else None
         # 挂价是否高于最近成交（买卡避坑提示）
         for o in asks:
             p = int(o.get("price") or 0)
-            o["aboveLastTrade"] = bool(last_price and p > last_price)
+            same_variant = (str(o.get("filmId") or "") == str(film_id or "")
+                            and str(o.get("rarity") or "") == str(eff_rarity)
+                            and bool(provenance) and str(o.get("provenance") or "") == str(provenance))
+            o["lastTradePrice"] = last_price if same_variant else None
+            o["aboveLastTrade"] = bool(o["lastTradePrice"] and p > o["lastTradePrice"])
         return self._ok({
             "keyword": film_name, "rarity": rarity,
             "matchedRarity": eff_rarity,  # 成交对比基于的稀有度（可能由挂单推断）
@@ -779,7 +836,7 @@ class MtCardManager(_PluginBase):
             "recentTrades": trades, "hasRealTrades": bool(trades),
             "lastTradePrice": last_price,
             "lowestAsk": min((int(o["price"]) for o in asks if o.get("price")), default=None),
-            "totalOrders": dd.get("total"),
+            "totalOrders": len(raw),
         })
 
     def api_orderbook(self, film_id: str = "", rarity: str = "",
@@ -808,9 +865,11 @@ class MtCardManager(_PluginBase):
         r = self._ptcard("/api/pt-card/config", {})
         return self._ok(r["data"]) if r["ok"] else self._fail(r["error"])
 
-    def api_myorders(self) -> Dict[str, Any]:
+    def api_myorders(self, refresh: bool = False) -> Dict[str, Any]:
         """我的挂单：未成交未撤单的卖单 + 订单占用预警（上限约 61）。"""
-        r = self._ptcard("/api/pt-card/market/myorders", {"pageNumber": 1, "pageSize": 100})
+        body = {"pageNumber": 1, "pageSize": 100}
+        r = (self._ptcard("/api/pt-card/market/myorders", body, force_refresh=True)
+             if refresh else self._ptcard("/api/pt-card/market/myorders", body))
         if not r["ok"]:
             return self._fail(r["error"])
         dd = r["data"] or {}
@@ -828,8 +887,10 @@ class MtCardManager(_PluginBase):
                          "orderLimitWarn": total >= 55,
                          "approxLimit": 61})
 
-    def api_mytrades(self) -> Dict[str, Any]:
-        r = self._ptcard("/api/pt-card/market/myTrades", {"pageNumber": 1, "pageSize": 100})
+    def api_mytrades(self, refresh: bool = False) -> Dict[str, Any]:
+        body = {"pageNumber": 1, "pageSize": 100}
+        r = (self._ptcard("/api/pt-card/market/myTrades", body, force_refresh=True)
+             if refresh else self._ptcard("/api/pt-card/market/myTrades", body))
         if not r["ok"]:
             return self._fail(r["error"])
         dd = r["data"] or {}

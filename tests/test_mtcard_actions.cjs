@@ -17,15 +17,28 @@ async function main() {
     pending: ref(false), myOrders: ref({ orders: [{orderId: 1}] }),
     myOrdersError: ref(''), myOrdersLoading: ref(false),
     detailVisible: ref(false), detailLoading: ref(false), detailRow: ref(null), detailBook: ref(null),
+    buyRow: ref({orderId: 42}), buyVisible: ref(true),
+    overviewLoading: ref(false), overview: ref(null), lastSync: ref(''), loaded: ref(false),
     marketQuery: ref(''), marketRarity: ref(''),
     window: { confirm: () => confirmed }, fmt: String,
     notify: (...args) => notices.push(args),
     req: async (...args) => { calls.push(args); return {success: true, data: {asks: [{price: 5}], bids: [], recentTrades: []}}; },
     loadDup: async () => { calls.push(['loadDup']); },
+    loadMarket: async () => { calls.push(['loadMarket']); },
     encodeURIComponent,
   };
   vm.createContext(ctx);
-  vm.runInContext(between('async function loadMyOrders()', 'async function loadTrades()'), ctx);
+  vm.runInContext(between('async function refreshOverview(', 'async function loadDup('), ctx);
+  ctx.req = async (...args) => { calls.push(args); return {success:true, data:{_fetched_at:1700000000, _cached:true}}; };
+  await ctx.refreshOverview(true);
+  assert.equal(calls[0][0], 'overview?refresh=true');
+  assert.equal(ctx.lastSync.value, new Date(1700000000 * 1000).toLocaleString('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+  }));
+  assert.match(notices[0][0], /刚刚同步/);
+  calls = []; notices = [];
+  ctx.req = async (...args) => { calls.push(args); return {success: true, data: {asks: [{price: 5}], bids: [], recentTrades: []}}; };
+  vm.runInContext(between('async function loadMyOrders()', 'async function loadTrades('), ctx);
   vm.runInContext(between('async function focusDetail(row)', 'function detailPrice('), ctx);
   await ctx.cancelOne({orderId: 1, filmName: 'Test', rarity: 'R', price: 10});
   assert.equal(calls.length, 0, 'cancel must require confirmation');
@@ -53,6 +66,40 @@ async function main() {
   calls = [];
   await ctx.focusDetail({filmId:'',rarity:'SR',provenance:'real'});
   assert.equal(calls.length, 0, 'missing card identity must not request another card');
+  vm.runInContext(between('async function doBuy()', '// ---------------- 生命周期'), ctx);
+  ctx.req = async () => { throw new Error('network'); };
+  notices = [];
+  await ctx.doBuy();
+  assert.match(notices[0][0], /买入结果未知.*勿重复提交/);
+  assert.equal(ctx.pending.value, false);
+  assert.equal(ctx.buyVisible.value, false);
+  assert.equal(calls.length, 0, 'failed buy must not reload the market');
+  ctx.manualLoading = ref(false);
+  ctx.status = ref({enabled: true});
+  ctx.tab = ref('market');
+  ctx.mlist = ref({page: 3});
+  ctx.marketSearched = ref(false);
+  ctx.refreshOverview = async force => calls.push(['overview', force]);
+  ctx.loadMlist = async (...args) => calls.push(['market', ...args]);
+  ctx.loadMarket = async force => calls.push(['search', force]);
+  ctx.loadDup = async force => calls.push(['dup', force]);
+  ctx.loadTrades = async force => calls.push(['trades', force]);
+  vm.runInContext(between('async function manualRefresh()', '// 从全市场列表点'), ctx);
+  await ctx.manualRefresh();
+  assert.deepEqual(calls[0], ['overview', true]);
+  assert.deepEqual(calls[1], ['market', 3, true]);
+  calls = []; ctx.marketSearched.value = true; ctx.marketQuery.value = 'film';
+  await ctx.manualRefresh();
+  assert.deepEqual(calls[2], ['search', true]);
+  calls = []; ctx.tab.value = 'dup';
+  await ctx.manualRefresh();
+  assert.deepEqual(calls[1], ['dup', true]);
+  calls = []; ctx.tab.value = 'trades';
+  await ctx.manualRefresh();
+  assert.deepEqual(calls[1], ['trades', true]);
+  calls = []; ctx.status.value.enabled = false;
+  await ctx.manualRefresh();
+  assert.equal(calls.length, 0);
   console.log('Manual cancellation and market detail safeguards verified');
 }
 main().catch(err => { console.error(err); process.exitCode = 1; });

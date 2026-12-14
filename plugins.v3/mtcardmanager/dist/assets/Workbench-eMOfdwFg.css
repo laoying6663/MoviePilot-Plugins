@@ -2,8 +2,8 @@
    MTeam 卡片管家 · 基础层（base.css）
    材质：MoviePilot v3 玻璃拟态（半透填充 + 掠射光晕 + 细光边 + 极轻投影）。
    1) 表面/文字/描边/主色全部从宿主 --v-theme-* 派生，不重定义任何主题变量。
-   2) 每条选择器都带 .mt-card；暗色统一 :where(.v-theme--dark) .mt-card
-      （主题类挂在 .v-application 祖先上，.mt-card 自身不携带）。
+   2) 每条选择器都带 .mt-card；正文和阅读背景直接使用宿主主题的配对颜色，
+      不依赖 Vuetify 主题必须命名为 dark（MoviePilot 也使用 glass/plain）。
    3) 无外部样式导入、无外链资源与网络字体；字体一律 inherit。
       插件挂在宿主弹窗内部，该弹窗已完成玻璃光学采样，故此处不做任何二次
       背景采样（既不声明模糊，也不声明饱和/亮度滤镜），只用填充与细线表达
@@ -34,14 +34,14 @@
     rgba(var(--v-theme-surface), .72),
     rgba(var(--v-theme-surface), .55)
   );
-  /* 内容密集面板的静态"阅读衬底"（MP --mp-reading-surface）：
+  /* 内容密集面板的静态"阅读衬底"：
      稀有度分布、表格容器、弹窗内二级面板用它。这是一层**静态吸收色**，
      不叠任何模糊、不做二次采样，只为把数字与长行文本压到能读。
      solid 变体是同色的不透明等价层，专供窄屏吸左列（不能让下层文字透出）。 */
-  --mt-reading: rgba(255, 255, 255, .78);
-  --mt-reading-solid: #f7f8fa;
-  --mt-reading-border: rgba(15, 23, 42, .10);
-  --mt-reading-edge: inset 0 1px 0 rgba(255, 255, 255, .60);
+  --mt-reading: rgba(var(--v-theme-surface), .97);
+  --mt-reading-solid: rgb(var(--v-theme-surface));
+  --mt-reading-border: rgba(var(--v-theme-on-surface), .14);
+  --mt-reading-edge: inset 0 1px 0 rgba(var(--v-theme-on-surface), .06);
   /* 高遮蔽"阅读玻璃"：浮在页面之上、内容必须挡住底层的表面（弹窗/浮层）。
      对应 MP 的 popover 令牌——不是半透装饰，而是先保证能读。 */
   --mt-glass-solid: linear-gradient(
@@ -50,9 +50,9 @@
     rgba(var(--v-theme-surface), .975)
   );
   /* 掠射光晕：左上向内衰减的高光，玻璃的"受光面" */
-  --mt-sheen: linear-gradient(128deg, rgba(255, 255, 255, .58), rgba(255, 255, 255, 0) 46%);
+  --mt-sheen: linear-gradient(128deg, rgba(var(--v-theme-on-surface), .08), transparent 46%);
   /* 光边：1px 内高光，替代硬描边 */
-  --mt-edge: inset 0 1px 0 rgba(255, 255, 255, .55);
+  --mt-edge: inset 0 1px 0 rgba(var(--v-theme-on-surface), .08);
   --mt-shadow: 0 10px 28px -14px rgba(var(--v-theme-on-surface), .30);
   --mt-shadow-float: 0 18px 44px -18px rgba(var(--v-theme-on-surface), .38);
 
@@ -77,10 +77,9 @@
   --mt-primary-strong: color-mix(in srgb, rgb(var(--v-theme-primary)) 92%, #000);
   --mt-ring: color-mix(in oklab, rgb(var(--v-theme-primary)) 68%, transparent);
 
-  /* 对比契约①：柔底控件（≤15% 填充）的明度自适应语义前景。
-     公式照抄 MP tokens.scss：oklab 混色到 #111827（暗色 #fff）。 */
-  --mt-sem-mix: 54%;
-  --mt-sem-anchor: #111827;
+  /* 柔底控件语义色与宿主前景混合，兼容不同主题名称与明暗配色。 */
+  --mt-sem-mix: 40%;
+  --mt-sem-anchor: rgb(var(--v-theme-on-surface));
   --mt-primary-fg: color-mix(in oklab, rgb(var(--v-theme-primary)) var(--mt-sem-mix), var(--mt-sem-anchor));
   --mt-success-fg: color-mix(in oklab, rgb(var(--v-theme-success)) var(--mt-sem-mix), var(--mt-sem-anchor));
   --mt-warning-fg: color-mix(in oklab, rgb(var(--v-theme-warning)) var(--mt-sem-mix), var(--mt-sem-anchor));
@@ -155,8 +154,8 @@
   --mt-line-strong: rgba(var(--v-theme-on-surface), .18);
   --mt-ink-muted: rgba(var(--v-theme-on-surface), .70);
   --mt-ink-faint: rgba(var(--v-theme-on-surface), .46);
-  --mt-sem-mix: 74%;
-  --mt-sem-anchor: #fff;
+  --mt-sem-mix: 40%;
+  --mt-sem-anchor: rgb(var(--v-theme-on-surface));
 }
 
 /* 2. 排版：四档字号 16 / 14 / 13 / 12，字重 400/500/600 ----------- */
