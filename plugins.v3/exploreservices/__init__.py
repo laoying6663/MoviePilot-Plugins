@@ -1,3 +1,4 @@
+import asyncio
 from time import perf_counter
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -10,6 +11,7 @@ from app.schemas.types import ChainEventType, MediaSource
 from .modules import MODULE_LABELS, MODULE_ORDER, build_module
 from .modules.base import SourceModule as _SourceModule
 from .search import UnifiedSearchResult, group_search_results
+from .search_adapters import EXPLORE_SEARCH_ADAPTERS
 
 MODULE_SWITCH_KEYS = tuple(f"{key}_enabled" for key in MODULE_ORDER)
 
@@ -29,7 +31,7 @@ class ExploreServices(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png"
     # 插件版本
-    plugin_version = "3.1.1"
+    plugin_version = "3.1.2"
     # 插件作者
     plugin_author = "KoWming, laoying6663"
     # 作者主页
@@ -388,6 +390,7 @@ class ExploreServices(_PluginBase):
                 data=UnifiedSearchResult(keyword="", total=0, items=[]),
             )
         selected: Optional[Tuple[MediaSource, ...]] = None
+        selected_names: Optional[set[str]] = None
         if sources:
             parsed: List[MediaSource] = []
             for raw in sources.split(","):
@@ -400,25 +403,55 @@ class ExploreServices(_PluginBase):
                     continue
             if parsed:
                 selected = tuple(dict.fromkeys(parsed))
-        try:
+                selected_names = {str(item) for item in selected}
+
+        explore_keys = [
+            module.module_key
+            for module in self._iter_enabled()
+            if module.module_key in EXPLORE_SEARCH_ADAPTERS
+            and (selected_names is None or module.module_key in selected_names)
+        ]
+
+        async def host_search() -> List[Dict[str, Any]]:
             from app.chain.media import MediaChain
 
             _, medias = await MediaChain().async_search(
                 title=keyword, media_source=selected
             )
+            output: List[Dict[str, Any]] = []
+            for media in medias or []:
+                if hasattr(media, "to_dict"):
+                    payload = media.to_dict()
+                elif isinstance(media, dict):
+                    payload = dict(media)
+                else:
+                    continue
+                if isinstance(payload, dict):
+                    output.append(payload)
+            return output
+
+        tasks: List[Any] = [host_search()]
+        for module_key in explore_keys:
+            tasks.append(asyncio.to_thread(EXPLORE_SEARCH_ADAPTERS[module_key], keyword))
+        try:
+            results = await asyncio.gather(*tasks, return_exceptions=True)
         except Exception as err:
             logger.error(f"联合搜索失败：{err}", exc_info=True)
             return Response(success=False, message="联合搜索失败")
+
         records: List[Dict[str, Any]] = []
-        for media in medias or []:
-            if hasattr(media, "to_dict"):
-                payload = media.to_dict()
-            elif isinstance(media, dict):
-                payload = dict(media)
-            else:
+        for index, result in enumerate(results):
+            if isinstance(result, Exception):
+                source_label = "宿主搜索" if index == 0 else explore_keys[index - 1]
+                logger.warning(f"联合搜索来源 {source_label} 失败：{result}")
                 continue
-            if isinstance(payload, dict):
-                records.append(payload)
+            if not isinstance(result, list):
+                continue
+            for item in result:
+                if isinstance(item, dict):
+                    records.append(item)
+        if results and all(isinstance(result, Exception) for result in results):
+            return Response(success=False, message="联合搜索失败")
         groups = group_search_results(records)
         result = UnifiedSearchResult(
             keyword=keyword,
