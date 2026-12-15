@@ -40,6 +40,7 @@ const activeGroup = ref(null)
 const feedback = ref('')
 const brokenPosters = ref(new Set())
 let requestSeq = 0
+let rerunQueued = false
 
 function sourceMeta(source) {
   return SOURCE_META[source] || {
@@ -73,6 +74,15 @@ function markPosterBroken(key) {
   brokenPosters.value = next
 }
 
+function triggerSearchIfReady() {
+  if (!keyword.value.trim()) return
+  if (loading.value) {
+    rerunQueued = true
+    return
+  }
+  void runSearch()
+}
+
 function toggleSource(source) {
   const current = selectedSources.value
   if (current.includes(source)) {
@@ -80,10 +90,12 @@ function toggleSource(source) {
   } else {
     selectedSources.value = [...current, source]
   }
+  triggerSearchIfReady()
 }
 
 function clearSources() {
   selectedSources.value = []
+  triggerSearchIfReady()
 }
 
 function formatError(error) {
@@ -126,7 +138,13 @@ async function runSearch() {
     total.value = 0
     searched.value = true
   } finally {
-    if (seq === requestSeq) loading.value = false
+    if (seq === requestSeq) {
+      loading.value = false
+      if (rerunQueued) {
+        rerunQueued = false
+        void runSearch()
+      }
+    }
   }
 }
 
