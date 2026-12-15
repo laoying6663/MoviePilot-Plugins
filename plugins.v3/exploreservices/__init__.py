@@ -22,17 +22,17 @@ class ExploreServices(_PluginBase):
     """
 
     # 插件名称
-    plugin_name = "探索服务聚合"
+    plugin_name = "探索服务聚合（自用版）"
     # 插件描述
     plugin_desc = "统一管理和配置所有探索数据源插件。"
     # 插件图标
-    plugin_icon = "https://raw.githubusercontent.com/KoWming/MoviePilot-Plugins/main/icons/ExploreServices.png"
+    plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png"
     # 插件版本
-    plugin_version = "3.0.2"
+    plugin_version = "3.0.3"
     # 插件作者
-    plugin_author = "KoWming"
+    plugin_author = "KoWming, laoying6663"
     # 作者主页
-    author_url = "https://github.com/KoWming"
+    author_url = "https://github.com/laoying6663"
     # 插件配置项ID前缀
     plugin_config_prefix = "exploreservices_"
     # 加载顺序
