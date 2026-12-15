@@ -48,7 +48,9 @@ const filteredResults = computed(() => {
 const activeGroup = ref(null)
 const feedback = ref('')
 const brokenPosters = ref(new Set())
+const libraryStatus = ref({})
 let requestSeq = 0
+let statusSeq = 0
 
 function sourceMeta(source) {
   return SOURCE_META[source] || {
@@ -82,6 +84,75 @@ function markPosterBroken(key) {
   brokenPosters.value = next
 }
 
+function libraryInfo(group) {
+  return libraryStatus.value[group?.key] || { inLibrary: false, server: '', subscribed: false }
+}
+
+function isInLibrary(group) {
+  return Boolean(libraryInfo(group).inLibrary)
+}
+
+function statusQueryForGroup(group) {
+  const primary = (group.sources || [])[0] || {}
+  const query = {
+    title: group.title || undefined,
+    year: group.year ? String(group.year) : undefined,
+    mtype: group.type || undefined,
+  }
+  const source = primary.media_source
+  const mediaId = primary.media_id
+  if (source && mediaId !== undefined && mediaId !== null && String(mediaId).trim()) {
+    query.media_source = source
+    query.media_id = String(mediaId)
+  }
+  const season = primary.media?.season ?? group.season
+  if (season !== undefined && season !== null && season !== '') {
+    const seasonNumber = Number(season)
+    if (Number.isFinite(seasonNumber)) query.season = seasonNumber
+  }
+  return query
+}
+
+async function loadLibraryStatuses(groups) {
+  const runId = ++statusSeq
+  const nextStatus = {}
+  if (!Array.isArray(groups) || groups.length === 0) {
+    libraryStatus.value = nextStatus
+    return
+  }
+  for (let start = 0; start < groups.length; start += 50) {
+    const chunk = groups.slice(start, start + 50)
+    const queries = chunk.map(statusQueryForGroup)
+    try {
+      const response = await props.api.post('media/status', queries, { feedback: 'silent' })
+      if (runId !== statusSeq) return
+      const envelope = response && typeof response === 'object' && 'success' in response ? response : null
+      if (envelope && envelope.success === false) continue
+      const rows = Array.isArray(response)
+        ? response
+        : Array.isArray(envelope?.data)
+          ? envelope.data
+          : Array.isArray(response?.data)
+            ? response.data
+            : []
+      chunk.forEach((group, index) => {
+        const row = rows[index]
+        if (!row) return
+        nextStatus[group.key] = {
+          inLibrary: Boolean(row.item_id),
+          itemId: row.item_id || '',
+          server: row.server || '',
+          subscribed: Boolean(row.subscribed),
+        }
+      })
+    } catch (error) {
+      console.warn('查询本地影视库状态失败', error)
+    }
+    if (runId === statusSeq) libraryStatus.value = { ...nextStatus }
+  }
+  if (runId === statusSeq) libraryStatus.value = nextStatus
+}
+
 function toggleSource(source) {
   const current = selectedSources.value
   if (current.includes(source)) {
@@ -105,6 +176,8 @@ async function runSearch() {
   const text = keyword.value.trim()
   if (!text || loading.value) return
   const seq = ++requestSeq
+  statusSeq += 1
+  libraryStatus.value = {}
   loading.value = true
   errorMessage.value = ''
   feedback.value = ''
@@ -123,6 +196,7 @@ async function runSearch() {
       const data = envelope.data || {}
       results.value = Array.isArray(data.items) ? data.items : []
       total.value = typeof data.total === 'number' ? data.total : results.value.length
+      void loadLibraryStatuses(results.value)
     }
     searched.value = true
   } catch (error) {
@@ -130,6 +204,8 @@ async function runSearch() {
     errorMessage.value = formatError(error)
     results.value = []
     total.value = 0
+    statusSeq += 1
+    libraryStatus.value = {}
     searched.value = true
   } finally {
     if (seq === requestSeq) loading.value = false
@@ -266,7 +342,19 @@ async function openSourceDetail(source) {
               <span class="mdi mdi-movie-open-outline"></span>
             </div>
             <span class="es-type-badge">{{ group.type || '影视' }}</span>
-            <span v-if="group.vote_average" class="es-rating-badge">★ {{ Number(group.vote_average).toFixed(1) }}</span>
+            <span
+              v-if="isInLibrary(group)"
+              class="es-library-badge"
+              :title="`本地影视库已有${libraryInfo(group).server ? `（${libraryInfo(group).server}）` : ''}`"
+              aria-label="本地影视库已有"
+            >
+              <span class="mdi mdi-check-bold"></span>
+            </span>
+            <span
+              v-if="group.vote_average"
+              class="es-rating-badge"
+              :class="{ 'has-library': isInLibrary(group) }"
+            >★ {{ Number(group.vote_average).toFixed(1) }}</span>
           </div>
           <div class="es-card-body">
             <div class="es-badges">
@@ -313,6 +401,9 @@ async function openSourceDetail(source) {
               {{ activeGroup.type || '影视' }}
               <span> · {{ activeGroup.year || '年份未知' }}</span>
               <span v-if="activeGroup.vote_average"> · ★ {{ Number(activeGroup.vote_average).toFixed(1) }}</span>
+              <span v-if="isInLibrary(activeGroup)" class="es-modal-library">
+                ✓ 本地影视库已有<template v-if="libraryInfo(activeGroup).server">（{{ libraryInfo(activeGroup).server }}）</template>
+              </span>
             </p>
             <p v-if="activeGroup.overview" class="es-modal-overview">{{ activeGroup.overview }}</p>
           </div>
@@ -596,6 +687,32 @@ async function openSourceDetail(source) {
 .es-rating-badge {
   right: 8px;
   color: #ffd54f;
+}
+
+.es-rating-badge.has-library {
+  right: 38px;
+}
+
+.es-library-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #2ecc71;
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  font-size: 14px;
+}
+
+.es-modal-library {
+  margin-left: 6px;
+  color: #4ade80;
+  font-weight: 600;
 }
 
 .es-card-body {
