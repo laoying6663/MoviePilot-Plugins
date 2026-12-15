@@ -2,6 +2,7 @@
 import asyncio
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.schemas import (
@@ -479,7 +480,7 @@ class CCTVDiscover(SourceModule):
             result = self._parse_response(self.__request(**params))
         except Exception as err:
             logger.error(str(err))
-            return Response(success=True, data=[])
+            return Response(success=False, message="获取CCTV探索数据失败")
         if not result:
             return Response(success=True, data=[])
         self._save_media_identities(result.data.list)
@@ -679,7 +680,7 @@ class CCTVDiscover(SourceModule):
         ]
 
         # 年份分类（电视剧，电影，纪录片）
-        year = [str(i) for i in range(2025, 1996, -1)]
+        year = [str(i) for i in range(datetime.now().year, 1996, -1)]
         year_ui = [
             {
                 "component": "VChip",

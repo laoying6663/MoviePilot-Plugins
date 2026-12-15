@@ -1,5 +1,6 @@
 # 适配自 DDSRem-Dev/MoviePilot-Plugins 的 plugins.v3/migudiscover，保留原生媒体身份与筛选参数
 import asyncio
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.schemas import (
@@ -503,7 +504,7 @@ class MiGuDiscover(SourceModule):
             result = self.__request(**params)
         except Exception as err:
             logger.error(str(err))
-            return Response(success=True, data=[])
+            return Response(success=False, message="获取咪咕视频探索数据失败")
         if not result:
             return Response(success=True, data=[])
         self._save_media_identities(result)
@@ -945,6 +946,11 @@ class MiGuDiscover(SourceModule):
                 "更早",
             ],
         ]
+        current_year = datetime.now().year
+        for year_list in mediaYear:
+            top_year = int(year_list[0]) if year_list and year_list[0].isdigit() else None
+            if top_year is not None and current_year > top_year:
+                year_list[0:0] = [str(y) for y in range(current_year, top_year, -1)]
         mediaYear_list = []
         for i in range(len(mtype)):
             mediaYear_list.append(

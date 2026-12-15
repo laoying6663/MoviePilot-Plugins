@@ -554,7 +554,7 @@ class MangGuoDiscover(SourceModule):
             result = self.__request(**params)
         except Exception as err:
             logger.error(str(err))
-            return Response(success=True, data=[])
+            return Response(success=False, message="获取芒果TV探索数据失败")
         if not result:
             return Response(success=True, data=[])
         self._save_media_identities(result)

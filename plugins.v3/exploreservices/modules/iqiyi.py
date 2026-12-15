@@ -124,7 +124,13 @@ def init_base_ui() -> List[dict]:
                     "props": {
                         "filter": True,
                         "tile": True,
-                        "value": tag.get("query_value", ""),
+                        "value": tag.get("tag_param")
+                        or (
+                            f"{tag.get('query_param')}={tag.get('query_value')}"
+                            if tag.get("query_param")
+                            and tag.get("query_value") not in (None, "")
+                            else ""
+                        ),
                     },
                     "text": tag.get("text", ""),
                 }
@@ -214,6 +220,7 @@ class IqiyiDiscover(SourceModule):
         self._refresh_cron = ""
         self._cookie_lock = threading.Lock()
         self._cookie_task: Optional[threading.Thread] = None
+        self._closed = False
 
     def init_plugin(self, config: Optional[dict] = None) -> None:
         """
@@ -222,6 +229,7 @@ class IqiyiDiscover(SourceModule):
         :param config (dict): 模块配置，包含 enabled、cookie、refresh_cron
         """
         config = config or {}
+        self._closed = False
         self._enabled = bool(config.get("enabled", False))
         self._cookie = self._parse_cookie(config.get("cookie") or "")
         self._refresh_cron = config.get("refresh_cron") or ""
@@ -231,13 +239,8 @@ class IqiyiDiscover(SourceModule):
             return
         if not self._cookie:
             self._cookie = self.get_data(self.COOKIE_KEY) or ""
-        if not self._cookie and launch_context is not None:
-            self._cookie_task = threading.Thread(
-                target=self._auto_refresh_cookie,
-                daemon=True,
-                name="iqiyi-cookie-prewarm",
-            )
-            self._cookie_task.start()
+        if not self._cookie:
+            self._schedule_cookie_refresh("iqiyi-cookie-prewarm")
         ensure_base_ui(timeout=2.0)
 
     def get_state(self) -> bool:
@@ -400,7 +403,10 @@ class IqiyiDiscover(SourceModule):
             return bool(self._cookie)
         context = None
         page = None
+        self._cookie_refresh_time = time.time()
         try:
+            if self._closed:
+                return False
             logger.info("正在通过浏览器自动获取爱奇艺 Cookie")
             context = self._launch_browser()
             page = context.new_page()
@@ -418,6 +424,9 @@ class IqiyiDiscover(SourceModule):
             )
             if not cookie_str:
                 logger.warning("爱奇艺 Cookie 为空")
+                return False
+            if self._closed:
+                logger.info("爱奇艺探索模块已停止，放弃本次 Cookie 获取结果")
                 return False
             self._cookie = cookie_str
             self._cookie_refresh_time = time.time()
@@ -443,14 +452,42 @@ class IqiyiDiscover(SourceModule):
             except RuntimeError:
                 pass
 
+    def _schedule_cookie_refresh(
+        self, thread_name: str = "iqiyi-cookie-refresh"
+    ) -> None:
+        """
+        在后台线程刷新爱奇艺 Cookie，避免阻塞探索请求
+
+        :param thread_name (str): 后台线程名称
+        """
+        if self._closed:
+            return
+        if self._cookie_task and self._cookie_task.is_alive():
+            return
+        if self._cookie_lock.locked():
+            return
+        self._cookie_task = threading.Thread(
+            target=self._auto_refresh_cookie,
+            daemon=True,
+            name=thread_name,
+        )
+        self._cookie_task.start()
+
     def _ensure_cookie(self) -> None:
         """
-        确保请求前存在可用 Cookie，缺失时同步获取
+        确保请求前存在可用 Cookie
+
+        已有预热/刷新任务时做有限等待，否则安排后台刷新，不再在请求线程同步启动浏览器
         """
         if not self._cookie:
             self._cookie = self.get_data(self.COOKIE_KEY) or ""
-        if not self._cookie:
-            self._auto_refresh_cookie()
+        thread = self._cookie_task
+        if thread and thread.is_alive():
+            thread.join(timeout=15)
+            if not self._cookie:
+                self._cookie = self.get_data(self.COOKIE_KEY) or ""
+        elif not self._cookie:
+            self._schedule_cookie_refresh()
 
     def _request(self, channel_id: str, page: int, filter_params: str) -> List[dict]:
         """
@@ -466,45 +503,38 @@ class IqiyiDiscover(SourceModule):
         params["channel_id"] = channel_id
         params["page_id"] = str(page)
         params["filter"] = filter_params or '{"mode":"11"}'
-        headers = dict(HEADERS)
         self._ensure_cookie()
-        device_id = self._extract_device_id(self._cookie)
-        if not self._cookie:
-            if self._cookie_task and self._cookie_task.is_alive():
-                self._cookie_task.join(timeout=15)
-            else:
-                self._auto_refresh_cookie()
-            self._cookie_task = None
-        if self._cookie:
-            headers["Cookie"] = self._cookie
-        device_id = self._extract_device_id(self._cookie)
-        if device_id:
-            params["device_id"] = device_id
-        res = RequestUtils(headers=headers).get_res(VIDEOLIB_DATA_URL, params=params)
-        if res is None:
-            raise ConnectionError("无法连接爱奇艺，请检查网络连接！")
-        if not res.ok:
-            raise ValueError(f"请求爱奇艺 API失败：{res.text}")
-        data = res.json() or {}
+
+        def send() -> Dict[str, Any]:
+            headers = dict(HEADERS)
+            device_id = self._extract_device_id(self._cookie)
+            if device_id:
+                params["device_id"] = device_id
+            if self._cookie:
+                headers["Cookie"] = self._cookie
+            res = RequestUtils(headers=headers).get_res(
+                VIDEOLIB_DATA_URL, params=params
+            )
+            if res is None:
+                raise ConnectionError("无法连接爱奇艺，请检查网络连接！")
+            if not res.ok:
+                raise ValueError(f"请求爱奇艺 API失败：{res.text}")
+            return res.json() or {}
+
+        data = send()
         if data.get("code") == 0 and not data.get("data"):
             logger.warning("爱奇艺接口返回空数据，可能被风控拦截")
-            if not self._cookie_refresh_time or time.time() - self._cookie_refresh_time < 60:
-                if self._auto_refresh_cookie():
-                    device_id = self._extract_device_id(self._cookie)
-                    headers["Cookie"] = self._cookie
-                    if device_id:
-                        params["device_id"] = device_id
-                    res = RequestUtils(headers=headers).get_res(
-                        VIDEOLIB_DATA_URL, params=params
-                    )
-                    if res is not None and res.ok:
-                        data = res.json() or {}
-            else:
-                threading.Thread(
-                    target=self._auto_refresh_cookie,
-                    daemon=True,
-                    name="iqiyi-cookie-refresh",
-                ).start()
+            previous_cookie = self._cookie
+            if (
+                not previous_cookie
+                or time.time() - self._cookie_refresh_time >= 60
+            ):
+                self._schedule_cookie_refresh()
+            thread = self._cookie_task
+            if previous_cookie and thread and thread.is_alive():
+                thread.join(timeout=15)
+            if self._cookie and self._cookie != previous_cookie:
+                data = send()
         return data.get("data") or []
 
     def _save_media_identities(self, items: List[dict]) -> None:
@@ -684,6 +714,22 @@ class IqiyiDiscover(SourceModule):
             media_id=media_id,
         )
 
+    _LEGACY_FILTER_KEYS = {
+        "mode": "mode",
+        "type": "three_category_id_v2",
+        "area": "three_category_id_v2",
+        "year": "market_release_date_level",
+        "pay": "is_purchase",
+        "hall": "smart_tag_v2",
+        "recommend": "smart_tag_v2",
+        "award": "structure_id",
+        "theater": "smart_tag_v2",
+        "serial": "is_album_finished",
+        "version": "three_category_id_v2",
+        "style": "three_category_id_v2",
+        "star": "smart_tag_v2",
+    }
+
     @staticmethod
     def _clean_param(value: Optional[str]) -> Optional[str]:
         """
@@ -697,6 +743,39 @@ class IqiyiDiscover(SourceModule):
             return None
         return value
 
+    @classmethod
+    def _append_filter_param(
+        cls, filter_params: Dict[str, str], name: str, value: Optional[str]
+    ) -> None:
+        """
+        将前端筛选参数写入爱奇艺 filter JSON
+
+        优先解析标签接口返回的 tag_param（形如 key=value 或 key=value,key2=value2），
+        兼容旧 UI 直接提交 query_value 的情况
+
+        :param filter_params (Dict): 待提交的筛选参数字典
+        :param name (str): 前端参数名
+        :param value (str): 前端参数值
+        """
+        if not value:
+            return
+        value = value.strip()
+        if not value:
+            return
+        applied = False
+        if "=" in value:
+            for part in value.split(","):
+                key, sep, val = part.partition("=")
+                key = key.strip()
+                val = val.strip()
+                if sep and key and val:
+                    filter_params[key] = val
+                    applied = True
+        if not applied:
+            key = cls._LEGACY_FILTER_KEYS.get(name)
+            if key:
+                filter_params[key] = value
+
     def iqiyi_discover(
         self,
         mtype: str = "tv",
@@ -709,6 +788,10 @@ class IqiyiDiscover(SourceModule):
         recommend: Optional[str] = None,
         award: Optional[str] = None,
         theater: Optional[str] = None,
+        serial: Optional[str] = None,
+        version: Optional[str] = None,
+        style: Optional[str] = None,
+        star: Optional[str] = None,
         page: int = 1,
         count: int = 60,
     ) -> Response[List[SchemaMediaInfo]]:
@@ -725,6 +808,10 @@ class IqiyiDiscover(SourceModule):
         :param recommend (str): 推荐筛选
         :param award (str): 奖项筛选
         :param theater (str): 剧场筛选
+        :param serial (str): 连载状态筛选
+        :param version (str): 版本筛选
+        :param style (str): 风格筛选
+        :param star (str): 明星筛选
         :param page (int): 页码
         :param count (int): 每页数量
 
@@ -732,37 +819,27 @@ class IqiyiDiscover(SourceModule):
         """
         if mtype not in CHANNEL_PARAMS:
             logger.warning(f"未知的爱奇艺频道类型: {mtype}")
-            return Response(success=True, data=[])
-
-        mode = self._clean_param(mode)
-        type = self._clean_param(type)
-        area = self._clean_param(area)
-        year = self._clean_param(year)
-        pay = self._clean_param(pay)
-        hall = self._clean_param(hall)
-        recommend = self._clean_param(recommend)
-        award = self._clean_param(award)
-        theater = self._clean_param(theater)
+            return Response(success=False, message="未知的爱奇艺频道类型")
 
         filter_params: Dict[str, str] = {}
-        if mode:
-            filter_params["mode"] = mode
-        if type:
-            filter_params["three_category_id_v2"] = type
-        if area:
-            filter_params["three_category_id_v2"] = area
-        if year:
-            filter_params["market_release_date_level"] = year
-        if pay:
-            filter_params["is_purchase"] = pay
-        if hall:
-            filter_params["smart_tag_v2"] = hall
-        if recommend:
-            filter_params["smart_tag_v2"] = recommend
-        if award:
-            filter_params["structure_id"] = award
-        if theater:
-            filter_params["smart_tag_v2"] = theater
+        for name, value in (
+            ("mode", mode),
+            ("type", type),
+            ("area", area),
+            ("year", year),
+            ("pay", pay),
+            ("hall", hall),
+            ("recommend", recommend),
+            ("award", award),
+            ("theater", theater),
+            ("serial", serial),
+            ("version", version),
+            ("style", style),
+            ("star", star),
+        ):
+            self._append_filter_param(
+                filter_params, name, self._clean_param(value)
+            )
         if not filter_params:
             filter_params = {"mode": "11"}
 
@@ -774,7 +851,7 @@ class IqiyiDiscover(SourceModule):
             )
         except Exception as err:
             logger.error(str(err))
-            return Response(success=True, data=[])
+            return Response(success=False, message="获取爱奇艺探索数据失败")
 
         if not result:
             return Response(success=True, data=[])
@@ -950,6 +1027,10 @@ class IqiyiDiscover(SourceModule):
                 "recommend": None,
                 "award": None,
                 "theater": None,
+                "serial": None,
+                "version": None,
+                "style": None,
+                "star": None,
             },
             filter_ui=self.iqiyi_filter_ui(),
             depends={
@@ -962,6 +1043,10 @@ class IqiyiDiscover(SourceModule):
                 "recommend": ["mtype"],
                 "award": ["mtype"],
                 "theater": ["mtype"],
+                "serial": ["mtype"],
+                "version": ["mtype"],
+                "style": ["mtype"],
+                "star": ["mtype"],
             },
         )
         if not event_data.extra_sources:
@@ -971,6 +1056,8 @@ class IqiyiDiscover(SourceModule):
 
     def stop_service(self) -> None:
         """
-        停止爱奇艺探索模块，当前无后台线程需要释放
+        停止爱奇艺探索模块，标记停用状态以阻止后台 Cookie 线程继续写回数据
         """
+        self._closed = True
         self._cookie = ""
+        self._cookie_task = None

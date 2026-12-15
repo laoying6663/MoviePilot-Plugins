@@ -1,5 +1,6 @@
 # 适配自 DDSRem-Dev/MoviePilot-Plugins 的 plugins.v3/bilibilidiscover，保留原生媒体身份与筛选参数
 import asyncio
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.schemas import (
@@ -502,7 +503,7 @@ class BilibiliDiscover(SourceModule):
             result = self.__request_bilibili_api(**params)
         except Exception as err:
             logger.error(str(err))
-            return Response(success=True, data=[])
+            return Response(success=False, message="获取哔哩哔哩探索数据失败")
         if not result:
             return Response(success=True, data=[])
         self._save_media_identities(result)
@@ -538,19 +539,18 @@ class BilibiliDiscover(SourceModule):
             for value in CHANNEL_PARAMS
         ]
 
+        current_year = datetime.now().year
         year = {
             "Id": "release_date",
             "Text": "年份",
             "Options": [
-                {"Value": "[2024-01-01 00:00:00,2025-01-01 00:00:00]", "Text": "2024"},
-                {"Value": "[2023-01-01 00:00:00,2024-01-01 00:00:00)", "Text": "2023"},
-                {"Value": "[2022-01-01 00:00:00,2023-01-01 00:00:00)", "Text": "2022"},
-                {"Value": "[2021-01-01 00:00:00,2022-01-01 00:00:00)", "Text": "2021"},
-                {"Value": "[2020-01-01 00:00:00,2021-01-01 00:00:00)", "Text": "2020"},
-                {"Value": "[2019-01-01 00:00:00,2020-01-01 00:00:00)", "Text": "2019"},
-                {"Value": "[2018-01-01 00:00:00,2019-01-01 00:00:00)", "Text": "2018"},
-                {"Value": "[2017-01-01 00:00:00,2018-01-01 00:00:00)", "Text": "2017"},
-                {"Value": "[2016-01-01 00:00:00,2017-01-01 00:00:00)", "Text": "2016"},
+                {
+                    "Value": f"[{y}-01-01 00:00:00,{y + 1}-01-01 00:00:00)",
+                    "Text": str(y),
+                }
+                for y in range(current_year, 2015, -1)
+            ]
+            + [
                 {
                     "Value": "[2010-01-01 00:00:00,2016-01-01 00:00:00)",
                     "Text": "2015-2010",
@@ -587,15 +587,10 @@ class BilibiliDiscover(SourceModule):
             "Id": "year",
             "Text": "年份",
             "Options": [
-                {"Value": "[2024,2025)", "Text": "2024"},
-                {"Value": "[2023,2024)", "Text": "2023"},
-                {"Value": "[2022,2023)", "Text": "2022"},
-                {"Value": "[2021,2022)", "Text": "2021"},
-                {"Value": "[2020,2021)", "Text": "2020"},
-                {"Value": "[2019,2020)", "Text": "2019"},
-                {"Value": "[2018,2019)", "Text": "2018"},
-                {"Value": "[2017,2018)", "Text": "2017"},
-                {"Value": "[2016,2017)", "Text": "2016"},
+                {"Value": f"[{y},{y + 1})", "Text": str(y)}
+                for y in range(current_year, 2015, -1)
+            ]
+            + [
                 {"Value": "[2010,2016)", "Text": "2015-2010"},
                 {"Value": "[2005,2010)", "Text": "2009-2005"},
                 {"Value": "[2000,2005)", "Text": "2004-2000"},

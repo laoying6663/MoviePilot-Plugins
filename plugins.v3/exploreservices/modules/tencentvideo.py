@@ -613,12 +613,12 @@ class TencentVideoDiscover(SourceModule):
             logger.error(
                 f"Failed to fetch data for mtype {mtype}, page {page}: {str(e)}"
             )
-            return []
+            raise
         except (KeyError, IndexError) as e:
             logger.error(
                 f"Invalid response structure for mtype {mtype}, page {page}: {str(e)}"
             )
-            return []
+            raise
 
     def tencentvideo_discover(
         self,
@@ -749,7 +749,7 @@ class TencentVideoDiscover(SourceModule):
             result = self.__request(page, mtype, **params)
         except Exception as err:
             logger.error(f"Error fetching Tencent Video data: {str(err)}")
-            return Response(success=True, data=[])
+            return Response(success=False, message="获取腾讯视频探索数据失败")
         if not result:
             return Response(success=True, data=[])
         media_items = [

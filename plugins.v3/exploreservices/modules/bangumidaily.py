@@ -239,7 +239,7 @@ class BangumiDailyDiscover(SourceModule):
         try:
             processed_data = self._get_processed_bangumi_data()
             if not processed_data:
-                return Response(success=True, data=[])
+                return Response(success=False, message="获取Bangumi每日放送数据失败")
 
             results = processed_data.get(str(weekday), [])
 
@@ -250,7 +250,7 @@ class BangumiDailyDiscover(SourceModule):
 
         except Exception as e:
             logger.error("获取Bangumi每日放送数据失败: %s", e, exc_info=True)
-            return Response(success=True, data=[])
+            return Response(success=False, message="获取Bangumi每日放送数据失败")
 
     @staticmethod
     def _convert_to_media_info(series_info: dict) -> Optional[SchemaMediaInfo]:
@@ -263,7 +263,7 @@ class BangumiDailyDiscover(SourceModule):
         rating_info = series_info.get("rating") or {}
         title = series_info.get("name_cn") or series_info.get("name", "")
         images = series_info.get("images") or {}
-        poster_path = images.get("large", "")
+        poster_path = images.get("large") or ""
         if poster_path.startswith(("http://lain.bgm.tv/", "https://lain.bgm.tv/")):
             poster_path = f"https://bgm.tv/{poster_path.split('lain.bgm.tv/', 1)[1]}"
         air_date = str(series_info.get("air_date") or "").strip()
