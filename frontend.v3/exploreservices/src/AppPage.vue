@@ -348,7 +348,9 @@ async function openSourceDetail(source) {
               :title="`本地影视库已有${libraryInfo(group).server ? `（${libraryInfo(group).server}）` : ''}`"
               aria-label="本地影视库已有"
             >
-              <span class="mdi mdi-check-bold"></span>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+              </svg>
             </span>
             <span
               v-if="group.vote_average"
@@ -707,6 +709,14 @@ async function openSourceDetail(source) {
   color: #fff;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   font-size: 14px;
+}
+
+.es-library-badge svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  flex: 0 0 auto;
 }
 
 .es-modal-library {
