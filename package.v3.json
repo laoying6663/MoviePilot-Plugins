@@ -168,5 +168,19 @@
       "v1.2.1": "更新作者信息和仓库链接。",
       "v1.2.0": "导入 MTeam 卡片管家自用版。"
     }
+  },
+  "ExploreServices": {
+    "name": "探索服务聚合",
+    "description": "统一管理和配置所有探索数据源插件。",
+    "labels": "探索",
+    "version": "3.0.1",
+    "icon": "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png",
+    "author": "KoWming",
+    "level": 1,
+    "system_version": ">=3.0.0",
+    "history": {
+      "v3.0.1": "来自 KoWming/MoviePilot-Plugins 的 V3 实现基线：补齐全部 7 个探索源接口的 response_model，统一构造 schemas.MediaInfo DTO 并规范化字段，同步爱奇艺单集过滤、Cookie 预热刷新，修复咪咕少儿筛选、B 站国创版权筛选与识别缓存污染。",
+      "v3.0.0": "迁移至 V3：腾讯视频、哔哩哔哩、CCTV、芒果TV、Bangumi 每日放送与咪咕视频改用 DDSRem-Dev 的 plugins.v3 实现，并新增聚合 LLL001a 的爱奇艺探索。"
+    }
   }
 }
