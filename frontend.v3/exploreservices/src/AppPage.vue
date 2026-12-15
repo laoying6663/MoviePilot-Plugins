@@ -1,0 +1,813 @@
+<script setup>
+import { computed, inject, ref } from 'vue'
+
+const props = defineProps({
+  api: { type: Object, default: () => ({}) },
+  pluginId: { type: String, default: '' },
+  sourcePluginId: { type: String, default: '' },
+  navKey: { type: String, default: 'search' },
+  hostSdk: { type: Object, default: null },
+})
+
+const SOURCE_OPTIONS = [
+  { value: 'themoviedb', label: 'TMDB', color: '#01b4e4', text: '#ffffff' },
+  { value: 'douban', label: '豆瓣', color: '#2d963d', text: '#ffffff' },
+  { value: 'bangumi', label: 'Bangumi', color: '#f09199', text: '#3b1d1d' },
+  { value: 'anilist', label: 'AniList', color: '#02a9ff', text: '#ffffff' },
+  { value: 'imdb', label: 'IMDb', color: '#f5c518', text: '#1a1a1a' },
+  { value: 'tvdb', label: 'TVDB', color: '#4fc3f7', text: '#102027' },
+  { value: 'tencentvideo', label: '腾讯视频', color: '#ff7a00', text: '#ffffff' },
+  { value: 'mangguo', label: '芒果TV', color: '#ff5f00', text: '#ffffff' },
+  { value: 'cctv', label: 'CCTV', color: '#d9262c', text: '#ffffff' },
+  { value: 'bilibili', label: '哔哩哔哩', color: '#00aeec', text: '#ffffff' },
+  { value: 'migu', label: '咪咕视频', color: '#0090ff', text: '#ffffff' },
+  { value: 'iqiyi', label: '爱奇艺', color: '#00be06', text: '#ffffff' },
+]
+const SOURCE_META = Object.fromEntries(SOURCE_OPTIONS.map(item => [item.value, item]))
+
+const injectedSdk = inject('moviepilot:sdk', null)
+const sdk = computed(() => props.hostSdk || injectedSdk)
+const canOpenDetail = computed(() => Boolean(sdk.value?.media && typeof sdk.value.media.detail === 'function'))
+
+const keyword = ref('')
+const selectedSources = ref([])
+const loading = ref(false)
+const searched = ref(false)
+const errorMessage = ref('')
+const results = ref([])
+const total = ref(0)
+const activeGroup = ref(null)
+const feedback = ref('')
+const brokenPosters = ref(new Set())
+let requestSeq = 0
+
+function sourceMeta(source) {
+  return SOURCE_META[source] || {
+    value: source,
+    label: source || '未知来源',
+    color: '#607d8b',
+    text: '#ffffff',
+  }
+}
+
+function badgeStyle(source) {
+  const meta = sourceMeta(source)
+  return { backgroundColor: meta.color, color: meta.text }
+}
+
+function posterUrl(path) {
+  if (!path) return ''
+  let value = String(path).trim()
+  if (!value) return ''
+  if (/^https?:\/\//i.test(value) || value.startsWith('data:')) {
+    return value.replace('/t/p/original/', '/t/p/w500/')
+  }
+  if (value.startsWith('//')) return `https:${value}`
+  if (value.startsWith('/')) return `https://image.tmdb.org/t/p/w500${value}`
+  return value
+}
+
+function markPosterBroken(key) {
+  const next = new Set(brokenPosters.value)
+  next.add(key)
+  brokenPosters.value = next
+}
+
+function toggleSource(source) {
+  const current = selectedSources.value
+  if (current.includes(source)) {
+    selectedSources.value = current.filter(item => item !== source)
+  } else {
+    selectedSources.value = [...current, source]
+  }
+}
+
+function clearSources() {
+  selectedSources.value = []
+}
+
+function formatError(error) {
+  if (!error) return '搜索失败，请稍后重试'
+  const message = error.response?.data?.message || error.message || String(error)
+  return message || '搜索失败，请稍后重试'
+}
+
+async function runSearch() {
+  const text = keyword.value.trim()
+  if (!text || loading.value) return
+  const seq = ++requestSeq
+  loading.value = true
+  errorMessage.value = ''
+  feedback.value = ''
+  try {
+    const params = { keyword: text }
+    if (selectedSources.value.length > 0) {
+      params.sources = selectedSources.value.join(',')
+    }
+    const response = await props.api.get(`plugin/${props.pluginId}/search`, { params })
+    if (seq !== requestSeq) return
+    const envelope = response && typeof response === 'object' && 'success' in response
+      ? response
+      : { success: true, data: response }
+    if (envelope.success === false) {
+      errorMessage.value = envelope.message || '联合搜索失败'
+      results.value = []
+      total.value = 0
+    } else {
+      const data = envelope.data || {}
+      results.value = Array.isArray(data.items) ? data.items : []
+      total.value = typeof data.total === 'number' ? data.total : results.value.length
+    }
+    searched.value = true
+  } catch (error) {
+    if (seq !== requestSeq) return
+    errorMessage.value = formatError(error)
+    results.value = []
+    total.value = 0
+    searched.value = true
+  } finally {
+    if (seq === requestSeq) loading.value = false
+  }
+}
+
+function openGroup(group) {
+  activeGroup.value = group
+  feedback.value = ''
+}
+
+function closeGroup() {
+  activeGroup.value = null
+  feedback.value = ''
+}
+
+async function openSourceDetail(source) {
+  if (!canOpenDetail.value || !activeGroup.value) return
+  feedback.value = ''
+  try {
+    const mediaPayload = {
+      ...(source.media || {}),
+      media_source: source.media_source,
+      media_id: source.media_id,
+      title: source.title || activeGroup.value.title,
+      year: source.year || activeGroup.value.year,
+      type: source.type || activeGroup.value.type,
+    }
+    const result = await sdk.value.media.detail(mediaPayload)
+    if (result && result.success === false) {
+      feedback.value = result.message || '打开详情失败'
+      return
+    }
+    if (result && result.success) {
+      closeGroup()
+    }
+  } catch (error) {
+    feedback.value = formatError(error)
+  }
+}
+</script>
+
+<template>
+  <div class="es-page">
+    <header class="es-header">
+      <div class="es-heading">
+        <div class="es-heading-icon" aria-hidden="true">
+          <span class="mdi mdi-movie-search"></span>
+        </div>
+        <div>
+          <h1 class="es-title">联合搜索</h1>
+          <p class="es-subtitle">同一作品只显示一张卡片，并标出拥有它的来源平台</p>
+        </div>
+      </div>
+
+      <form class="es-search-form" @submit.prevent="runSearch">
+        <input
+          v-model="keyword"
+          class="es-search-input"
+          type="search"
+          placeholder="输入片名搜索，例如：名侦探柯南"
+          autocomplete="off"
+        />
+        <button class="es-search-btn" type="submit" :disabled="loading || !keyword.trim()">
+          {{ loading ? '搜索中…' : '搜索' }}
+        </button>
+      </form>
+
+      <div class="es-source-filter" aria-label="来源筛选">
+        <button
+          type="button"
+          class="es-filter-chip"
+          :class="{ active: selectedSources.length === 0 }"
+          @click="clearSources"
+        >
+          全部来源
+        </button>
+        <button
+          v-for="item in SOURCE_OPTIONS"
+          :key="item.value"
+          type="button"
+          class="es-filter-chip"
+          :class="{ active: selectedSources.includes(item.value) }"
+          @click="toggleSource(item.value)"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+    </header>
+
+    <div v-if="errorMessage" class="es-state es-state-error">
+      <span class="mdi mdi-alert-circle-outline"></span>
+      <span>{{ errorMessage }}</span>
+    </div>
+
+    <div v-else-if="loading" class="es-state">
+      <span class="es-spinner" aria-hidden="true"></span>
+      <span>正在联合搜索多个来源…</span>
+    </div>
+
+    <div v-else-if="searched && results.length === 0" class="es-state">
+      <span class="mdi mdi-movie-open-outline"></span>
+      <span>没有找到相关作品</span>
+    </div>
+
+    <div v-else-if="!searched" class="es-state es-state-tip">
+      <span class="mdi mdi-magnify"></span>
+      <span>输入关键词开始搜索，结果会按作品自动合并</span>
+    </div>
+
+    <template v-else>
+      <div class="es-result-meta">共 {{ total }} 部作品</div>
+      <div class="es-grid">
+        <article
+          v-for="group in results"
+          :key="group.key"
+          class="es-card"
+          tabindex="0"
+          @click="openGroup(group)"
+          @keydown.enter.prevent="openGroup(group)"
+        >
+          <div class="es-poster">
+            <img
+              v-if="group.poster_path && !brokenPosters.has(group.key)"
+              :src="posterUrl(group.poster_path)"
+              :alt="group.title"
+              loading="lazy"
+              @error="markPosterBroken(group.key)"
+            />
+            <div v-else class="es-poster-empty">
+              <span class="mdi mdi-movie-open-outline"></span>
+            </div>
+            <span class="es-type-badge">{{ group.type || '影视' }}</span>
+            <span v-if="group.vote_average" class="es-rating-badge">★ {{ Number(group.vote_average).toFixed(1) }}</span>
+          </div>
+          <div class="es-card-body">
+            <div class="es-badges">
+              <span
+                v-for="source in group.sources"
+                :key="`${source.media_source}:${source.media_id}`"
+                class="es-source-badge"
+                :style="badgeStyle(source.media_source)"
+              >
+                {{ source.label || sourceMeta(source.media_source).label }}
+              </span>
+            </div>
+            <h2 class="es-card-title" :title="group.title">{{ group.title || '未知标题' }}</h2>
+            <p class="es-card-sub">
+              {{ group.year || '年份未知' }}
+              <span v-if="group.sources.length > 1"> · {{ group.sources.length }} 个来源</span>
+            </p>
+          </div>
+        </article>
+      </div>
+    </template>
+
+    <div v-if="activeGroup" class="es-modal" @click.self="closeGroup">
+      <div class="es-modal-panel" role="dialog" aria-modal="true">
+        <button type="button" class="es-modal-close" aria-label="关闭" @click="closeGroup">×</button>
+        <div class="es-modal-head">
+          <div class="es-modal-poster">
+            <img
+              v-if="activeGroup.poster_path && !brokenPosters.has(`modal:${activeGroup.key}`)"
+              :src="posterUrl(activeGroup.poster_path)"
+              :alt="activeGroup.title"
+              @error="markPosterBroken(`modal:${activeGroup.key}`)"
+            />
+            <div v-else class="es-poster-empty">
+              <span class="mdi mdi-movie-open-outline"></span>
+            </div>
+          </div>
+          <div class="es-modal-info">
+            <h2>{{ activeGroup.title }}</h2>
+            <p v-if="activeGroup.original_title && activeGroup.original_title !== activeGroup.title" class="es-modal-original">
+              {{ activeGroup.original_title }}
+            </p>
+            <p class="es-modal-meta">
+              {{ activeGroup.type || '影视' }}
+              <span> · {{ activeGroup.year || '年份未知' }}</span>
+              <span v-if="activeGroup.vote_average"> · ★ {{ Number(activeGroup.vote_average).toFixed(1) }}</span>
+            </p>
+            <p v-if="activeGroup.overview" class="es-modal-overview">{{ activeGroup.overview }}</p>
+          </div>
+        </div>
+
+        <h3 class="es-modal-section-title">可用来源（{{ activeGroup.sources.length }}）</h3>
+        <ul class="es-source-list">
+          <li v-for="source in activeGroup.sources" :key="`${source.media_source}:${source.media_id}`" class="es-source-row">
+            <span class="es-source-badge" :style="badgeStyle(source.media_source)">
+              {{ source.label || sourceMeta(source.media_source).label }}
+            </span>
+            <div class="es-source-detail">
+              <strong>{{ source.title || activeGroup.title }}</strong>
+              <span>
+                {{ source.year || activeGroup.year || '年份未知' }}
+                <template v-if="source.vote_average"> · ★ {{ Number(source.vote_average).toFixed(1) }}</template>
+              </span>
+            </div>
+            <button
+              v-if="canOpenDetail"
+              type="button"
+              class="es-detail-btn"
+              @click="openSourceDetail(source)"
+            >
+              查看详情
+            </button>
+          </li>
+        </ul>
+        <p v-if="feedback" class="es-feedback">{{ feedback }}</p>
+        <p v-if="!canOpenDetail" class="es-modal-hint">当前宿主版本未提供详情跳转能力，仅展示来源信息。</p>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.es-page {
+  padding: 16px 20px 96px;
+  color: rgb(var(--v-theme-on-surface, 255, 255, 255));
+}
+
+.es-header {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.es-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.es-heading-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(22, 177, 255, 0.28), rgba(124, 77, 255, 0.32));
+  border: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.12);
+  font-size: 26px;
+  color: #4fc3f7;
+}
+
+.es-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.es-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  opacity: 0.72;
+}
+
+.es-search-form {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  max-width: 720px;
+}
+
+.es-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.16);
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.06);
+  color: inherit;
+  font-size: 15px;
+  outline: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.es-search-input:focus {
+  border-color: rgba(22, 177, 255, 0.8);
+  background: rgba(22, 177, 255, 0.08);
+}
+
+.es-search-input::placeholder {
+  color: currentColor;
+  opacity: 0.5;
+}
+
+.es-search-btn {
+  height: 44px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #16b1ff, #6c7bff);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s, transform 0.15s;
+}
+
+.es-search-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.es-search-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.es-source-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.es-filter-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.16);
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.04);
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.78;
+  transition: all 0.2s;
+}
+
+.es-filter-chip:hover {
+  opacity: 1;
+  border-color: rgba(22, 177, 255, 0.5);
+}
+
+.es-filter-chip.active {
+  background: rgba(22, 177, 255, 0.2);
+  border-color: rgba(22, 177, 255, 0.8);
+  color: #4fc3f7;
+  opacity: 1;
+}
+
+.es-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 64px 16px;
+  font-size: 15px;
+  opacity: 0.78;
+}
+
+.es-state-error {
+  color: #ff6b6b;
+  opacity: 1;
+}
+
+.es-state-tip {
+  opacity: 0.62;
+}
+
+.es-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: #16b1ff;
+  border-radius: 50%;
+  animation: es-spin 0.8s linear infinite;
+}
+
+@keyframes es-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.es-result-meta {
+  margin-bottom: 10px;
+  font-size: 13px;
+  opacity: 0.66;
+}
+
+.es-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 18px 16px;
+}
+
+@media (max-width: 600px) {
+  .es-page {
+    padding: 12px 12px 96px;
+  }
+
+  .es-grid {
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 14px 10px;
+  }
+}
+
+.es-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.05);
+  border: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.1);
+  cursor: pointer;
+  outline: none;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.es-card:hover,
+.es-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: rgba(22, 177, 255, 0.55);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.35);
+}
+
+.es-poster {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  background: linear-gradient(145deg, rgba(var(--v-theme-on-surface, 255, 255, 255), 0.08), rgba(0, 0, 0, 0.32));
+  overflow: hidden;
+}
+
+.es-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.es-poster-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34px;
+  opacity: 0.35;
+}
+
+.es-type-badge,
+.es-rating-badge {
+  position: absolute;
+  top: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+
+.es-type-badge {
+  left: 8px;
+}
+
+.es-rating-badge {
+  right: 8px;
+  color: #ffd54f;
+}
+
+.es-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 12px;
+}
+
+.es-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.es-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.es-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.es-card-sub {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.64;
+}
+
+.es-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+}
+
+.es-modal-panel {
+  position: relative;
+  width: 100%;
+  max-width: 620px;
+  max-height: 86vh;
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: 18px;
+  background: rgb(var(--v-theme-surface, 24, 26, 34));
+  border: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.14);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+
+.es-modal-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.1);
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.es-modal-head {
+  display: flex;
+  gap: 16px;
+}
+
+.es-modal-poster {
+  flex: 0 0 108px;
+  width: 108px;
+  aspect-ratio: 2 / 3;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.06);
+}
+
+.es-modal-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.es-modal-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.es-modal-info h2 {
+  margin: 0 0 4px;
+  padding-right: 28px;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.es-modal-original {
+  margin: 0 0 6px;
+  font-size: 13px;
+  opacity: 0.62;
+}
+
+.es-modal-meta {
+  margin: 0 0 10px;
+  font-size: 13px;
+  opacity: 0.78;
+}
+
+.es-modal-overview {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.78;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.es-modal-section-title {
+  margin: 20px 0 10px;
+  font-size: 15px;
+}
+
+.es-source-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.es-source-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.045);
+  border: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.08);
+}
+
+.es-source-row .es-source-badge {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.es-source-detail {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.es-source-detail strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.es-source-detail span {
+  font-size: 12px;
+  opacity: 0.64;
+}
+
+.es-detail-btn {
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(22, 177, 255, 0.55);
+  background: rgba(22, 177, 255, 0.14);
+  color: #4fc3f7;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.es-detail-btn:hover {
+  background: rgba(22, 177, 255, 0.24);
+}
+
+.es-feedback {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #ffb74d;
+}
+
+.es-modal-hint {
+  margin: 12px 0 0;
+  font-size: 12px;
+  opacity: 0.58;
+}
+
+:deep(.mdi) {
+  font-family: "Material Design Icons";
+  font-style: normal;
+  line-height: 1;
+}
+</style>

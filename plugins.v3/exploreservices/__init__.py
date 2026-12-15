@@ -4,11 +4,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.sdk.events import Event, eventmanager
 from app.sdk.logging import logger
 from app.sdk.plugin import _PluginBase
-from app.schemas import DiscoverSourceEventData
+from app.schemas import DiscoverSourceEventData, Response
 from app.schemas.types import ChainEventType, MediaSource
 
 from .modules import MODULE_LABELS, MODULE_ORDER, build_module
 from .modules.base import SourceModule as _SourceModule
+from .search import UnifiedSearchResult, group_search_results
 
 MODULE_SWITCH_KEYS = tuple(f"{key}_enabled" for key in MODULE_ORDER)
 
@@ -28,7 +29,7 @@ class ExploreServices(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png"
     # 插件版本
-    plugin_version = "3.0.3"
+    plugin_version = "3.1.0"
     # 插件作者
     plugin_author = "KoWming, laoying6663"
     # 作者主页
@@ -313,14 +314,43 @@ class ExploreServices(_PluginBase):
         default_data["iqiyi_refresh_cron"] = ""
         return form, default_data
 
+    @staticmethod
+    def get_render_mode() -> Tuple[str, str]:
+        """声明使用 Vue 联邦组件渲染插件界面，产物在 dist/assets。"""
+        return "vue", "dist/assets"
+
+    @staticmethod
+    def get_sidebar_nav() -> List[Dict[str, Any]]:
+        """声明侧栏“发现”分组下的联合搜索全页入口。"""
+        return [
+            {
+                "nav_key": "search",
+                "title": "联合搜索",
+                "icon": "mdi-movie-search",
+                "section": "discovery",
+                "permission": "discovery",
+                "order": 30,
+            }
+        ]
+
     def get_api(self) -> List[Dict[str, Any]]:
         """
-        返回启用探索源的数据源 API
+        返回联合搜索及启用探索源的数据源 API
 
         :return List: API 端点列表
         """
-        apis: List[Dict[str, Any]] = []
-        paths = set()
+        apis: List[Dict[str, Any]] = [
+            {
+                "path": "/search",
+                "endpoint": self.unified_search,
+                "methods": ["GET"],
+                "auth": "bear",
+                "summary": "联合搜索",
+                "description": "跨来源搜索媒体并按作品合并结果",
+                "response_model": Response[UnifiedSearchResult],
+            }
+        ]
+        paths = {"/search"}
         for module in self._iter_enabled():
             provider = getattr(module, "get_api", None)
             if not callable(provider):
@@ -340,6 +370,62 @@ class ExploreServices(_PluginBase):
                 paths.add(path)
                 apis.append(endpoint)
         return apis
+
+    async def unified_search(
+        self, keyword: str = "", sources: Optional[str] = None
+    ) -> Response[UnifiedSearchResult]:
+        """
+        调用宿主媒体搜索并合并同一作品的多来源结果
+
+        :param keyword (str): 搜索关键词
+        :param sources (str): 可选，逗号分隔的 media_source 列表，为空时搜索全部来源
+        :return Response: 合并后的作品卡片列表
+        """
+        keyword = (keyword or "").strip()
+        if not keyword:
+            return Response(
+                success=True,
+                data=UnifiedSearchResult(keyword="", total=0, items=[]),
+            )
+        selected: Optional[Tuple[MediaSource, ...]] = None
+        if sources:
+            parsed: List[MediaSource] = []
+            for raw in sources.split(","):
+                value = raw.strip()
+                if not value:
+                    continue
+                try:
+                    parsed.append(MediaSource(value))
+                except (TypeError, ValueError):
+                    continue
+            if parsed:
+                selected = tuple(dict.fromkeys(parsed))
+        try:
+            from app.chain.media import MediaChain
+
+            _, medias = await MediaChain().async_search(
+                title=keyword, media_source=selected
+            )
+        except Exception as err:
+            logger.error(f"联合搜索失败：{err}", exc_info=True)
+            return Response(success=False, message="联合搜索失败")
+        records: List[Dict[str, Any]] = []
+        for media in medias or []:
+            if hasattr(media, "to_dict"):
+                payload = media.to_dict()
+            elif isinstance(media, dict):
+                payload = dict(media)
+            else:
+                continue
+            if isinstance(payload, dict):
+                records.append(payload)
+        groups = group_search_results(records)
+        result = UnifiedSearchResult(
+            keyword=keyword,
+            total=len(groups),
+            items=groups,
+        )
+        return Response(success=True, data=result)
 
     def get_page(self) -> Optional[List[dict]]:
         """
