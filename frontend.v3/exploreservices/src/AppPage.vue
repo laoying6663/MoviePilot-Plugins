@@ -36,11 +36,19 @@ const searched = ref(false)
 const errorMessage = ref('')
 const results = ref([])
 const total = ref(0)
+
+// 来源分类只做本地筛选：已经拉回全部来源结果后，切换分类不再重新请求
+const filteredResults = computed(() => {
+  const selected = selectedSources.value
+  if (selected.length === 0) return results.value
+  return results.value.filter(group =>
+    (group.sources || []).some(source => selected.includes(source.media_source)),
+  )
+})
 const activeGroup = ref(null)
 const feedback = ref('')
 const brokenPosters = ref(new Set())
 let requestSeq = 0
-let rerunQueued = false
 
 function sourceMeta(source) {
   return SOURCE_META[source] || {
@@ -74,15 +82,6 @@ function markPosterBroken(key) {
   brokenPosters.value = next
 }
 
-function triggerSearchIfReady() {
-  if (!keyword.value.trim()) return
-  if (loading.value) {
-    rerunQueued = true
-    return
-  }
-  void runSearch()
-}
-
 function toggleSource(source) {
   const current = selectedSources.value
   if (current.includes(source)) {
@@ -90,12 +89,10 @@ function toggleSource(source) {
   } else {
     selectedSources.value = [...current, source]
   }
-  triggerSearchIfReady()
 }
 
 function clearSources() {
   selectedSources.value = []
-  triggerSearchIfReady()
 }
 
 function formatError(error) {
@@ -113,9 +110,6 @@ async function runSearch() {
   feedback.value = ''
   try {
     const params = { keyword: text }
-    if (selectedSources.value.length > 0) {
-      params.sources = selectedSources.value.join(',')
-    }
     const response = await props.api.get(`plugin/${props.pluginId}/search`, { params })
     if (seq !== requestSeq) return
     const envelope = response && typeof response === 'object' && 'success' in response
@@ -138,13 +132,7 @@ async function runSearch() {
     total.value = 0
     searched.value = true
   } finally {
-    if (seq === requestSeq) {
-      loading.value = false
-      if (rerunQueued) {
-        rerunQueued = false
-        void runSearch()
-      }
-    }
+    if (seq === requestSeq) loading.value = false
   }
 }
 
@@ -242,9 +230,9 @@ async function openSourceDetail(source) {
       <span>正在联合搜索多个来源…</span>
     </div>
 
-    <div v-else-if="searched && results.length === 0" class="es-state">
+    <div v-else-if="searched && filteredResults.length === 0" class="es-state">
       <span class="mdi mdi-movie-open-outline"></span>
-      <span>没有找到相关作品</span>
+      <span>{{ results.length > 0 && selectedSources.length > 0 ? '已选来源下没有相关作品' : '没有找到相关作品' }}</span>
     </div>
 
     <div v-else-if="!searched" class="es-state es-state-tip">
@@ -253,10 +241,13 @@ async function openSourceDetail(source) {
     </div>
 
     <template v-else>
-      <div class="es-result-meta">共 {{ total }} 部作品</div>
+      <div class="es-result-meta">
+        共 {{ filteredResults.length }} 部作品
+        <span v-if="selectedSources.length > 0 && filteredResults.length !== total">（全部 {{ total }} 部）</span>
+      </div>
       <div class="es-grid">
         <article
-          v-for="group in results"
+          v-for="group in filteredResults"
           :key="group.key"
           class="es-card"
           tabindex="0"
