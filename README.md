@@ -17,7 +17,7 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 |:---:|---|---|:---:|---|---|
 | 1 | <a href="./plugins.v3/dynamicwechatselfuse/README.md"><img src="./icons/Wecom_A.png" width="18" height="18" align="absmiddle" /> <b>动态企微可信IP（自用版）</b></a> | `DynamicWeChatSelfUse` | `v5.0.8` | 动态维护企业微信应用可信 IP 并保活 Cookie，支持 CookieCloud 与本地扫码登录，通知统一走 MoviePilot 内置微信渠道 | 消息通知 |
 | 2 | <img src="./icons/MtCardManager.png" width="18" height="18" align="absmiddle" /> **MTeam卡片管家（自用版）** | `MtCardManager` | `v1.2.12` | 管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录 | 卡片,PT,魔力争霸 |
-| 3 | <img src="./icons/ExploreServices.png" width="18" height="18" align="absmiddle" /> **探索服务聚合（自用版）** | `ExploreServicesSelfUse` | `v3.4.3` | 统一管理和配置探索数据源，并提供多来源联合搜索、来源筛选、站点选择搜索与订阅增强 | 探索 |
+| 3 | <a href="./plugins.v3/exploreservicesselfuse/README.md"><img src="./icons/ExploreServices.png" width="18" height="18" align="absmiddle" /> <b>探索服务聚合（自用版）</b></a> | `ExploreServicesSelfUse` | `v3.4.4` | 统一管理和配置探索数据源，并提供多来源联合搜索、来源筛选、站点选择搜索与订阅增强 | 探索 |
 
 ## 🧩 功能详情与更新日志
 
@@ -95,10 +95,12 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 <summary><b>🧭 探索与联合搜索</b>（共 1 个插件，点击展开详情与更新日志）</summary>
 
 <details>
-<summary><img src="./icons/ExploreServices.png" width="16" height="16" align="absmiddle" /> <b>探索服务聚合（自用版）</b> <code>ExploreServicesSelfUse</code> — <code>v3.4.3</code> · <i>统一管理和配置探索数据源，提供多来源联合搜索与订阅增强</i></summary>
+<summary><img src="./icons/ExploreServices.png" width="16" height="16" align="absmiddle" /> <b>探索服务聚合（自用版）</b> <code>ExploreServicesSelfUse</code> — <code>v3.4.4</code> · <i>统一管理和配置探索数据源，提供多来源联合搜索与订阅增强</i></summary>
 
 - **核心特点**：🎬 聚合腾讯视频、哔哩哔哩、CCTV、芒果TV、Bangumi每日放送、咪咕视频、爱奇艺等探索源 · 🔎 多来源联合搜索与同作品合并 · 🎛️ 来源单选、默认片单与各来源专属筛选 · 🖼️ 豆瓣封面走宿主图片代理 · 🧲 卡片悬停站点选择搜索与爱心订阅 · ⚡ 电影/音乐直接订阅并即时更新爱心状态
+- **使用教程**：[📖 查看《探索服务聚合（自用版）使用教程》](./plugins.v3/exploreservicesselfuse/README.md)（含爱奇艺 Cookie 自动获取、手动复制、定时刷新与排障说明）
 - **V3 更新记录**：
+  - v3.4.4: 新增插件使用教程（含爱奇艺 Cookie 获取与定时刷新说明），配置页和联合搜索页增加教程入口。
   - v3.4.3: 插件作者署名改为自用版维护者在前、原作者在后。
   - v3.4.2: 跨源身份补全覆盖同一来源重复条目，提升中英文影片合并稳定性。
   - v3.4.1: 联合搜索补全 IMDb/TVDB 等来源的 TMDB 跨源身份与标题别名，支持中英文标题的同一影片合并。

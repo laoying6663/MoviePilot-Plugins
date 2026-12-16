@@ -31,11 +31,13 @@ class ExploreServicesSelfUse(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png"
     # 插件版本
-    plugin_version = "3.4.3"
+    plugin_version = "3.4.4"
     # 插件作者
     plugin_author = "laoying6663, KoWming"
     # 作者主页
     author_url = "https://github.com/laoying6663"
+    # 使用教程外链
+    plugin_readme = "https://github.com/laoying6663/MoviePilot-Plugins/blob/main/plugins.v3/exploreservicesselfuse/README.md"
     # 插件配置项ID前缀
     plugin_config_prefix = "exploreservicesselfuse_"
     # 加载顺序

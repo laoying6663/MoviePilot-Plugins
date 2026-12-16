@@ -79,6 +79,14 @@ function cancel() {
 
     <section class="es-config-section">
       <h3>爱奇艺 Cookie</h3>
+      <a
+        class="es-doc-link"
+        href="https://github.com/laoying6663/MoviePilot-Plugins/blob/main/plugins.v3/exploreservicesselfuse/README.md"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        📖 查看爱奇艺 Cookie 获取教程
+      </a>
       <label class="es-field">
         <span>Cookie</span>
         <textarea
@@ -224,6 +232,27 @@ function cancel() {
   gap: 6px;
   margin-top: 12px;
   font-size: 13px;
+}
+
+.es-doc-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin: 0 0 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(22, 177, 255, 0.5);
+  background: rgba(22, 177, 255, 0.12);
+  color: #4fc3f7;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.es-doc-link:hover {
+  background: rgba(22, 177, 255, 0.22);
+  border-color: rgba(22, 177, 255, 0.8);
 }
 
 .es-field:first-of-type {
