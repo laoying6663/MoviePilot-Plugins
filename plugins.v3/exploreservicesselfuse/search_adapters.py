@@ -41,21 +41,20 @@ def _normalize_year(value: Any) -> Optional[str]:
     if value is None or value == "":
         return None
     text = str(value).strip()
+    if re.fullmatch(r"\d{9,16}", text):
+        try:
+            timestamp = float(text)
+        except (TypeError, ValueError):
+            timestamp = 0.0
+        if timestamp > 0:
+            if timestamp > 1e12:
+                timestamp /= 1000.0
+            try:
+                return str(_dt.datetime.utcfromtimestamp(timestamp).year)
+            except (OverflowError, OSError, ValueError):
+                pass
     match = re.search(r"(19|20)\d{2}", text)
-    if match:
-        return match.group(0)
-    try:
-        timestamp = float(text)
-    except (TypeError, ValueError):
-        return None
-    if timestamp <= 0:
-        return None
-    if timestamp > 1e12:
-        timestamp /= 1000.0
-    try:
-        return str(_dt.datetime.utcfromtimestamp(timestamp).year)
-    except (OverflowError, OSError, ValueError):
-        return None
+    return match.group(0) if match else None
 
 
 def _poster_url(value: Any) -> Optional[str]:
