@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, reactive, ref } from 'vue'
 
 const props = defineProps({
   api: { type: Object, default: () => ({}) },
@@ -96,6 +96,84 @@ const LANGUAGE_OPTIONS = [
   { code: 'th', label: '泰语' },
 ]
 
+const CURRENT_YEAR = new Date().getFullYear()
+const DOUBAN_GENRES = ['喜剧', '爱情', '动作', '科幻', '动画', '悬疑', '犯罪', '惊悚', '冒险', '音乐', '历史', '奇幻', '恐怖', '战争', '传记', '歌舞', '武侠', '情色', '灾难', '西部', '纪录片', '短片'].map(value => ({ value, label: value }))
+const DOUBAN_ZONES = ['华语', '欧美', '韩国', '日本', '中国大陆', '美国', '中国香港', '中国台湾', '英国', '法国', '德国', '意大利', '西班牙', '印度', '泰国', '俄罗斯', '加拿大', '澳大利亚', '爱尔兰', '瑞典', '巴西', '丹麦'].map(value => ({ value, label: value }))
+const DOUBAN_SORTS = [
+  { value: 'U', label: '综合排序' },
+  { value: 'R', label: '首播时间' },
+  { value: 'T', label: '近期热度' },
+  { value: 'S', label: '高分优先' },
+]
+const DOUBAN_YEARS = [
+  ...Array.from({ length: 6 }, (_, index) => CURRENT_YEAR - index).map(value => ({ value: String(value), label: String(value) })),
+  ...[['2020年代', '2020年代'], ['2010年代', '2010年代'], ['2000年代', '2000年代'], ['90年代', '90年代'], ['80年代', '80年代'], ['70年代', '70年代'], ['60年代', '60年代']].map(([value, label]) => ({ value, label })),
+]
+const BANGUMI_CATS = [
+  { value: '', label: '全部' },
+  { value: '0', label: '其他' },
+  { value: '1', label: 'TV' },
+  { value: '2', label: 'OVA' },
+  { value: '3', label: 'Movie' },
+  { value: '5', label: 'WEB' },
+]
+const BANGUMI_SORTS = [
+  { value: 'rank', label: '排名' },
+  { value: 'date', label: '日期' },
+]
+const BANGUMI_YEARS = [
+  { value: '', label: '全部' },
+  ...Array.from({ length: 10 }, (_, index) => CURRENT_YEAR - index).map(value => ({ value: String(value), label: String(value) })),
+]
+const ANILIST_SORTS = [
+  { value: 'POPULARITY_DESC', label: '热门优先' },
+  { value: 'TRENDING_DESC', label: '趋势优先' },
+  { value: 'SCORE_DESC', label: '评分优先' },
+  { value: 'START_DATE_DESC', label: '最新开播' },
+]
+const ANILIST_FORMATS = [
+  { value: '', label: '全部' },
+  { value: 'TV', label: 'TV' },
+  { value: 'TV_SHORT', label: '短篇 TV' },
+  { value: 'MOVIE', label: '剧场版' },
+  { value: 'OVA', label: 'OVA' },
+  { value: 'ONA', label: 'ONA' },
+  { value: 'SPECIAL', label: '特别篇' },
+  { value: 'MUSIC', label: '音乐' },
+]
+const ANILIST_GENRES = [
+  ['Action', '动作'], ['Adventure', '冒险'], ['Comedy', '喜剧'], ['Drama', '剧情'],
+  ['Fantasy', '奇幻'], ['Horror', '恐怖'], ['Mahou Shoujo', '魔法少女'], ['Mecha', '机甲'],
+  ['Music', '音乐'], ['Mystery', '悬疑'], ['Psychological', '心理'], ['Romance', '爱情'],
+  ['Sci-Fi', '科幻'], ['Slice of Life', '日常'], ['Sports', '运动'], ['Supernatural', '超自然'],
+  ['Thriller', '惊悚'],
+].map(([value, label]) => ({ value, label }))
+ANILIST_GENRES.unshift({ value: '', label: '全部' })
+const ANILIST_SEASONS = [
+  { value: '', label: '全部' },
+  { value: 'WINTER', label: '冬季' },
+  { value: 'SPRING', label: '春季' },
+  { value: 'SUMMER', label: '夏季' },
+  { value: 'FALL', label: '秋季' },
+]
+const ANILIST_STATUSES = [
+  { value: '', label: '全部' },
+  { value: 'RELEASING', label: '连载中' },
+  { value: 'FINISHED', label: '已完结' },
+  { value: 'NOT_YET_RELEASED', label: '未播出' },
+]
+const ANILIST_COUNTRIES = [
+  { value: '', label: '全部' },
+  { value: 'JP', label: '日本' },
+  { value: 'CN', label: '中国大陆' },
+  { value: 'KR', label: '韩国' },
+  { value: 'TW', label: '中国台湾' },
+]
+const ANILIST_YEARS = [
+  { value: '', label: '全部' },
+  ...Array.from({ length: 15 }, (_, index) => CURRENT_YEAR - index).map(value => ({ value, label: String(value) })),
+]
+
 const HEART_FILLED_PATH = 'M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z'
 const HEART_OUTLINE_PATH = 'M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,5.08C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z'
 const MAGNIFY_PATH = 'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z'
@@ -107,8 +185,23 @@ const canSearchResources = computed(() => Boolean(sdk.value?.resources && typeof
 const canSubscribe = computed(() => Boolean(sdk.value?.subscriptions && typeof sdk.value.subscriptions.create === 'function'))
 
 const keyword = ref('')
-// 来源筛选默认第一个为 TheMovieDb，点击取消后为空表示全部来源
-const selectedSources = ref(['themoviedb'])
+// 来源为单选，默认 TheMovieDb；空字符串表示全部来源
+const selectedSource = ref('themoviedb')
+const extraSources = ref([])
+let extraSourcesPromise = null
+const EXTRA_SOURCE_PREFIXES = new Set(['tencentvideo', 'bilibili', 'cctv', 'mangguo', 'migu', 'iqiyi'])
+const BROWSE_TAGS = {
+  themoviedb: 'TheMovieDb 热门',
+  douban: '豆瓣默认片单',
+  bangumi: 'Bangumi 默认片单',
+  anilist: 'AniList 热门',
+  tencentvideo: '腾讯视频片单',
+  bilibili: '哔哩哔哩片单',
+  cctv: 'CCTV 片单',
+  mangguo: '芒果TV 片单',
+  migu: '咪咕视频片单',
+  iqiyi: '爱奇艺片单',
+}
 const loading = ref(false)
 const searched = ref(false)
 const errorMessage = ref('')
@@ -130,12 +223,184 @@ const isSearchResult = ref(false)
 const browsePage = ref(1)
 const browseHasMore = ref(false)
 
+const doubanState = reactive({ type: 'movies', sort: 'U', category: '', zone: '', year: '' })
+const bangumiState = reactive({ cat: '', sort: 'rank', year: '' })
+const anilistState = reactive({
+  sort: 'POPULARITY_DESC',
+  format: '',
+  genre: '',
+  season: '',
+  season_year: '',
+  status: '',
+  country: '',
+})
+const extraFilterModels = reactive({})
+const extraSourceDefaults = reactive({})
+
 let requestSeq = 0
 let statusSeq = 0
 let browseSeq = 0
 
+const browseTag = computed(() => {
+  const source = selectedSource.value || 'themoviedb'
+  return BROWSE_TAGS[source] || `${sourceMeta(source).label} 默认片单`
+})
+
 const currentGenreOptions = computed(() => (filterType.value === 'tvs' ? TV_GENRES : MOVIE_GENRES))
 const currentSortOptions = computed(() => (filterType.value === 'tvs' ? TV_SORTS : MOVIE_SORTS))
+
+const showTmdbFilters = computed(() =>
+  isSearchResult.value || !selectedSource.value || selectedSource.value === 'themoviedb',
+)
+const isExtraSelected = computed(() => EXTRA_SOURCE_PREFIXES.has(selectedSource.value))
+
+const currentExtraSource = computed(() => {
+  const source = selectedSource.value
+  if (!EXTRA_SOURCE_PREFIXES.has(source)) return null
+  return extraSources.value.find(item => String(item.mediaid_prefix || '') === source) || null
+})
+
+// 将探索源返回的 filter_ui 展开为标签 + 胶囊组，供插件页面直接渲染
+function extractLabelText(node) {
+  if (!node || typeof node !== 'object') return ''
+  if (node.component === 'VLabel') return String(node.text ?? node.props?.text ?? '')
+  for (const child of Array.isArray(node.content) ? node.content : []) {
+    const text = extractLabelText(child)
+    if (text) return text
+  }
+  return ''
+}
+
+function evaluateShowExpression(expression, model) {
+  if (!expression) return true
+  const cleaned = String(expression).trim().replace(/^\{\{/, '').replace(/\}\}$/, '').trim()
+  if (!cleaned) return true
+  return cleaned.split('||').some(part => {
+    const match = part.trim().match(/^([A-Za-z_]\w*)\s*==\s*['"]([^'"]*)['"]$/)
+    if (!match) return true
+    return String(model?.[match[1]] ?? '') === match[2]
+  })
+}
+
+function normalizeFilterUi(ui, model) {
+  const rows = []
+  const visit = node => {
+    if (!node) return
+    if (Array.isArray(node)) {
+      node.forEach(visit)
+      return
+    }
+    if (typeof node !== 'object' || node.component === 'VChipGroup') return
+    const children = Array.isArray(node.content) ? node.content : []
+    const chipGroup = children.find(child => child && child.component === 'VChipGroup')
+    if (chipGroup) {
+      if (!evaluateShowExpression(node.props?.show, model)) return
+      const modelName = chipGroup.props?.model
+      const label = extractLabelText(node)
+      const chips = (chipGroup.content || [])
+        .filter(chip => chip && chip.component === 'VChip')
+        .map(chip => ({
+          value: chip.props?.value,
+          text: chip.text ?? chip.props?.text ?? '',
+        }))
+      if (modelName && chips.length) rows.push({ label, model: modelName, chips })
+      return
+    }
+    children.forEach(visit)
+  }
+  visit(ui)
+  return rows
+}
+
+const currentExtraFilterRows = computed(() => {
+  const sourceInfo = currentExtraSource.value
+  if (!sourceInfo) return []
+  return normalizeFilterUi(sourceInfo.filter_ui || [], extraFilterModels[selectedSource.value] || {})
+})
+
+const builtinSourceFilterGroups = computed(() => {
+  const source = selectedSource.value
+  if (source === 'douban') {
+    return [
+      {
+        key: 'type',
+        label: '类型',
+        mandatory: true,
+        options: [
+          { value: 'movies', label: '电影' },
+          { value: 'tvs', label: '电视剧' },
+        ],
+      },
+      { key: 'sort', label: '排序', mandatory: true, options: DOUBAN_SORTS },
+      { key: 'category', label: '风格', options: [{ value: '', label: '全部' }, ...DOUBAN_GENRES] },
+      { key: 'zone', label: '地区', options: [{ value: '', label: '全部' }, ...DOUBAN_ZONES] },
+      { key: 'year', label: '年代', options: [{ value: '', label: '全部' }, ...DOUBAN_YEARS] },
+    ]
+  }
+  if (source === 'bangumi') {
+    return [
+      { key: 'cat', label: '类别', options: BANGUMI_CATS },
+      { key: 'sort', label: '排序', mandatory: true, options: BANGUMI_SORTS },
+      { key: 'year', label: '年份', options: BANGUMI_YEARS },
+    ]
+  }
+  if (source === 'anilist') {
+    return [
+      { key: 'sort', label: '排序', mandatory: true, options: ANILIST_SORTS },
+      { key: 'format', label: '形式', options: ANILIST_FORMATS },
+      { key: 'genre', label: '风格', options: ANILIST_GENRES },
+      { key: 'season', label: '季度', options: ANILIST_SEASONS },
+      { key: 'season_year', label: '年份', options: ANILIST_YEARS },
+      { key: 'status', label: '状态', options: ANILIST_STATUSES },
+      { key: 'country', label: '地区', options: ANILIST_COUNTRIES },
+    ]
+  }
+  return []
+})
+
+function activeBuiltinState() {
+  if (selectedSource.value === 'douban') return doubanState
+  if (selectedSource.value === 'bangumi') return bangumiState
+  if (selectedSource.value === 'anilist') return anilistState
+  return null
+}
+
+function builtinFilterValue(key) {
+  const state = activeBuiltinState()
+  return state ? state[key] : ''
+}
+
+function selectBuiltinFilter(group, option) {
+  const state = activeBuiltinState()
+  if (!state) return
+  const current = String(state[group.key] ?? '')
+  const value = option.value
+  if (current === String(value ?? '') && !group.mandatory) {
+    state[group.key] = ''
+  } else {
+    state[group.key] = value
+  }
+  void loadBrowse(true)
+}
+
+function selectExtraFilter(modelName, value) {
+  const source = selectedSource.value
+  const model = extraFilterModels[source]
+  if (!model) return
+  const defaults = extraSourceDefaults[source] || {}
+  if (String(model[modelName] ?? '') === String(value ?? '')) {
+    model[modelName] = defaults[modelName] ?? null
+  } else {
+    model[modelName] = value
+  }
+  const depends = currentExtraSource.value?.depends || {}
+  for (const [dependKey, triggerKeys] of Object.entries(depends)) {
+    if (dependKey !== modelName && Array.isArray(triggerKeys) && triggerKeys.includes(modelName)) {
+      model[dependKey] = defaults[dependKey] ?? null
+    }
+  }
+  void loadBrowse(true)
+}
 
 function sourceMeta(source) {
   return SOURCE_META[source] || {
@@ -299,10 +564,10 @@ function sortGroups(list) {
 // 来源分类与筛选条件：搜索模式本地筛选，浏览模式由探索接口按条件返回
 const filteredResults = computed(() => {
   let list = results.value
-  const selected = selectedSources.value
-  if (selected.length > 0) {
+  const selected = selectedSource.value
+  if (selected) {
     list = list.filter(group =>
-      (group.sources || []).some(source => selected.includes(source.media_source)),
+      (group.sources || []).some(source => source.media_source === selected),
     )
   }
   if (!isSearchResult.value) return list
@@ -415,16 +680,17 @@ async function loadLibraryStatuses(groups) {
 }
 
 function toggleSource(source) {
-  const current = selectedSources.value
-  if (current.includes(source)) {
-    selectedSources.value = current.filter(item => item !== source)
-  } else {
-    selectedSources.value = [...current, source]
+  selectedSource.value = selectedSource.value === source ? '' : source
+  if (!isSearchResult.value) {
+    void loadBrowse(true)
   }
 }
 
 function clearSources() {
-  selectedSources.value = []
+  selectedSource.value = ''
+  if (!isSearchResult.value) {
+    void loadBrowse(true)
+  }
 }
 
 function formatError(error) {
@@ -472,6 +738,83 @@ function onRatingChange() {
   resetBrowseAndReload()
 }
 
+async function ensureExtraSources() {
+  if (extraSources.value.length > 0) return extraSources.value
+  if (!extraSourcesPromise) {
+    extraSourcesPromise = props.api.get('discover/source')
+      .then(response => {
+        const list = extractListPayload(response)
+        extraSources.value = list
+        return list
+      })
+      .catch(error => {
+        extraSourcesPromise = null
+        throw error
+      })
+  }
+  return extraSourcesPromise
+}
+
+function buildBuiltinBrowseRequest(source, page) {
+  if (source === 'themoviedb') {
+    return {
+      endpoint: filterType.value === 'tvs' ? 'discover/tmdb_tvs' : 'discover/tmdb_movies',
+      params: {
+        sort_by: sortBy.value || 'popularity.desc',
+        with_genres: filterGenre.value || '',
+        with_original_language: filterLanguage.value || '',
+        with_keywords: '',
+        with_watch_providers: '',
+        vote_average: Number(minScore.value) || 0,
+        vote_count: Number(minVotes.value) || 0,
+        release_date: '',
+        page,
+      },
+    }
+  }
+  if (source === 'douban') {
+    return {
+      endpoint: `discover/douban_${doubanState.type}`,
+      params: {
+        sort: doubanState.sort || 'U',
+        tags: [doubanState.category, doubanState.zone, doubanState.year].filter(Boolean).join(','),
+        page,
+      },
+    }
+  }
+  if (source === 'bangumi') {
+    return {
+      endpoint: 'discover/bangumi',
+      params: {
+        type: 2,
+        cat: bangumiState.cat !== '' ? bangumiState.cat : null,
+        sort: bangumiState.sort || 'rank',
+        year: bangumiState.year !== '' ? Number(bangumiState.year) : null,
+        page,
+      },
+    }
+  }
+  if (source === 'anilist') {
+    return {
+      endpoint: 'anilist/discover',
+      params: {
+        sort: anilistState.sort || 'POPULARITY_DESC',
+        genre: anilistState.genre || null,
+        format: anilistState.format || null,
+        season: anilistState.season || null,
+        season_year:
+          anilistState.season_year !== '' && anilistState.season_year !== null
+            ? Number(anilistState.season_year)
+            : null,
+        status: anilistState.status || null,
+        country: anilistState.country || null,
+        page,
+      },
+    }
+  }
+  throw new Error('该来源暂无默认榜单，请输入片名搜索')
+}
+
 async function loadBrowse(reset = true) {
   if (!reset && loading.value) return
   const seq = ++browseSeq
@@ -491,17 +834,31 @@ async function loadBrowse(reset = true) {
   errorMessage.value = ''
   feedback.value = ''
   try {
-    const endpoint = filterType.value === 'tvs' ? 'discover/tmdb_tvs' : 'discover/tmdb_movies'
-    const params = {
-      sort_by: sortBy.value || 'popularity.desc',
-      with_genres: filterGenre.value || '',
-      with_original_language: filterLanguage.value || '',
-      with_keywords: '',
-      with_watch_providers: '',
-      vote_average: Number(minScore.value) || 0,
-      vote_count: Number(minVotes.value) || 0,
-      release_date: '',
-      page,
+    const source = selectedSource.value || 'themoviedb'
+    let endpoint
+    let params
+    if (EXTRA_SOURCE_PREFIXES.has(source)) {
+      const sources = await ensureExtraSources()
+      if (seq !== browseSeq) return
+      const extra = sources.find(item => String(item.mediaid_prefix || '') === source)
+      if (!extra || !extra.api_path) {
+        results.value = []
+        total.value = 0
+        errorMessage.value = '该来源暂无默认片单，请确认对应探索源已启用后重试'
+        searched.value = true
+        return
+      }
+      if (!extraFilterModels[source]) {
+        const defaults = { ...(extra.filter_params || {}) }
+        extraSourceDefaults[source] = { ...defaults }
+        extraFilterModels[source] = { ...defaults }
+      }
+      endpoint = extra.api_path
+      params = { ...extraFilterModels[source], page }
+    } else {
+      const config = buildBuiltinBrowseRequest(source, page)
+      endpoint = config.endpoint
+      params = config.params
     }
     const response = await props.api.get(endpoint, { params })
     if (seq !== browseSeq) return
@@ -515,7 +872,7 @@ async function loadBrowse(reset = true) {
       browsePage.value = page
     }
     total.value = results.value.length
-    browseHasMore.value = rows.length >= 20
+    browseHasMore.value = rows.length >= (source === 'themoviedb' ? 20 : 10)
     searched.value = true
     void loadLibraryStatuses(results.value)
   } catch (error) {
@@ -694,26 +1051,26 @@ onMounted(() => {
       <div class="es-source-filter" aria-label="来源筛选">
         <span class="es-filter-label">来源</span>
         <button
-          v-for="item in SOURCE_OPTIONS"
-          :key="item.value"
           type="button"
           class="es-filter-chip"
-          :class="{ active: selectedSources.includes(item.value) }"
-          @click="toggleSource(item.value)"
-        >
-          {{ item.label }}
-        </button>
-        <button
-          type="button"
-          class="es-filter-chip"
-          :class="{ active: selectedSources.length === 0 }"
+          :class="{ active: selectedSource === '' }"
           @click="clearSources"
         >
           全部来源
         </button>
+        <button
+          v-for="item in SOURCE_OPTIONS"
+          :key="item.value"
+          type="button"
+          class="es-filter-chip"
+          :class="{ active: selectedSource === item.value }"
+          @click="toggleSource(item.value)"
+        >
+          {{ item.label }}
+        </button>
       </div>
 
-      <div class="es-filter-rows">
+      <div v-if="showTmdbFilters" class="es-filter-rows">
         <div class="es-filter-row">
           <span class="es-filter-label">类型</span>
           <div class="es-filter-chips">
@@ -814,6 +1171,50 @@ onMounted(() => {
           </div>
         </div>
       </div>
+
+      <div v-else-if="isExtraSelected && currentExtraFilterRows.length" class="es-filter-rows">
+        <div
+          v-for="row in currentExtraFilterRows"
+          :key="`${row.model}:${row.label}`"
+          class="es-filter-row"
+        >
+          <span class="es-filter-label">{{ row.label }}</span>
+          <div class="es-filter-chips">
+            <button
+              v-for="chip in row.chips"
+              :key="String(chip.value)"
+              type="button"
+              class="es-filter-chip"
+              :class="{ active: String((extraFilterModels[selectedSource] || {})[row.model] ?? '') === String(chip.value ?? '') }"
+              @click="selectExtraFilter(row.model, chip.value)"
+            >
+              {{ chip.text }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="builtinSourceFilterGroups.length" class="es-filter-rows">
+        <div
+          v-for="group in builtinSourceFilterGroups"
+          :key="group.key"
+          class="es-filter-row"
+        >
+          <span class="es-filter-label">{{ group.label }}</span>
+          <div class="es-filter-chips">
+            <button
+              v-for="option in group.options"
+              :key="String(option.value)"
+              type="button"
+              class="es-filter-chip"
+              :class="{ active: String(builtinFilterValue(group.key) ?? '') === String(option.value ?? '') }"
+              @click="selectBuiltinFilter(group, option)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+      </div>
     </header>
 
     <div v-if="(!loading || results.length > 0) && errorMessage" class="es-state es-state-error">
@@ -828,7 +1229,7 @@ onMounted(() => {
 
     <div v-else-if="searched && filteredResults.length === 0" class="es-state">
       <span class="mdi mdi-movie-open-outline"></span>
-      <span>{{ results.length > 0 && selectedSources.length > 0 && isSearchResult ? '已选来源下没有相关作品' : '没有找到相关作品' }}</span>
+      <span>{{ results.length > 0 && selectedSource && isSearchResult ? '已选来源下没有相关作品' : '没有找到相关作品' }}</span>
     </div>
 
     <div v-else-if="!searched && !loading" class="es-state es-state-tip">
@@ -839,8 +1240,8 @@ onMounted(() => {
     <template v-else>
       <div class="es-result-meta">
         共 {{ filteredResults.length }} 部作品
-        <span v-if="isSearchResult && selectedSources.length > 0 && filteredResults.length !== total">（全部 {{ total }} 部）</span>
-        <span v-else-if="!isSearchResult" class="es-browse-tag">TheMovieDb 热门</span>
+        <span v-if="isSearchResult && selectedSource && filteredResults.length !== total">（全部 {{ total }} 部）</span>
+        <span v-else-if="!isSearchResult" class="es-browse-tag">{{ browseTag }}</span>
         <span v-if="loading && results.length > 0" class="es-inline-loading">更新中…</span>
       </div>
       <div class="es-grid">
