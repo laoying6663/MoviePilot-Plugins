@@ -390,6 +390,84 @@ class IqiyiDiscover(SourceModule):
 
         return launch_browser_context(headless=True)
 
+    def _collect_browser_cookies(self, context: Any) -> List[Dict[str, Any]]:
+        """在已启动的浏览器上下文中访问爱奇艺并收集 Cookie，避免长时间等待页面资源完全空闲。"""
+        page = None
+        tried_home = False
+        try:
+            page = context.new_page()
+            try:
+                page.set_default_timeout(15000)
+            except Exception:
+                pass
+            try:
+                page.goto(
+                    "https://www.iqiyi.com/list/tv/",
+                    wait_until="domcontentloaded",
+                    timeout=15000,
+                )
+            except Exception as err:  # noqa: BLE001 - 片库页加载失败时回退到首页
+                logger.debug(f"爱奇艺片库页加载失败，改试首页：{err}")
+                page.goto(
+                    "https://www.iqiyi.com/",
+                    wait_until="domcontentloaded",
+                    timeout=12000,
+                )
+                tried_home = True
+            cookies: List[Dict[str, Any]] = []
+            for index, wait_seconds in enumerate((2.0, 2.5)):
+                if self._closed:
+                    break
+                time.sleep(wait_seconds)
+                cookies = context.cookies() or []
+                names = {
+                    str(item.get("name") or "")
+                    for item in cookies
+                    if isinstance(item, dict)
+                }
+                if "__dfp" in names:
+                    return cookies
+                if index == 0 and not tried_home:
+                    tried_home = True
+                    try:
+                        page.goto(
+                            "https://www.iqiyi.com/",
+                            wait_until="domcontentloaded",
+                            timeout=12000,
+                        )
+                    except Exception as err:  # noqa: BLE001 - 首页回退失败继续等待现有页面 Cookie
+                        logger.debug(f"爱奇艺首页回退加载失败：{err}")
+            return [item for item in cookies if isinstance(item, dict)]
+        finally:
+            if page:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+
+    def _fetch_browser_cookies(self) -> List[Dict[str, Any]]:
+        """优先通过宿主 V3 浏览器调度上下文获取 Cookie，失败时回退到直接启动。"""
+        try:
+            from app.sdk.browser import browser_context as host_browser_context
+        except Exception:
+            host_browser_context = None
+        if host_browser_context is not None:
+            with host_browser_context(
+                headless=True,
+                cancelled=lambda: self._closed,
+                queue_timeout=10,
+            ) as context:
+                return self._collect_browser_cookies(context)
+        context = self._launch_browser()
+        try:
+            return self._collect_browser_cookies(context)
+        finally:
+            if context:
+                try:
+                    context.close()
+                except Exception:
+                    pass
+
     def _auto_refresh_cookie(self) -> bool:
         """
         通过浏览器访问爱奇艺片库页面获取 Cookie
@@ -401,21 +479,16 @@ class IqiyiDiscover(SourceModule):
         if not self._cookie_lock.acquire(blocking=False):
             logger.info("已有爱奇艺 Cookie 获取任务在运行，跳过本次刷新")
             return bool(self._cookie)
-        context = None
-        page = None
+        started = time.monotonic()
         self._cookie_refresh_time = time.time()
         try:
             if self._closed:
                 return False
             logger.info("正在通过浏览器自动获取爱奇艺 Cookie")
-            context = self._launch_browser()
-            page = context.new_page()
-            page.goto("https://www.iqiyi.com/list/tv/", timeout=120000)
-            page.wait_for_load_state("networkidle", timeout=60000)
-            time.sleep(3)
-            cookies = context.cookies()
+            cookies = self._fetch_browser_cookies()
+            elapsed = time.monotonic() - started
             if not cookies:
-                logger.warning("未获取到爱奇艺 Cookie")
+                logger.warning(f"未获取到爱奇艺 Cookie（耗时 {elapsed:.1f} 秒）")
                 return False
             cookie_str = "; ".join(
                 f"{item.get('name')}={item.get('value')}"
@@ -423,7 +496,18 @@ class IqiyiDiscover(SourceModule):
                 if item.get("name") and item.get("value")
             )
             if not cookie_str:
-                logger.warning("爱奇艺 Cookie 为空")
+                logger.warning(f"爱奇艺 Cookie 为空（耗时 {elapsed:.1f} 秒）")
+                return False
+            cookie_names = {
+                str(item.get("name") or "")
+                for item in cookies
+                if isinstance(item, dict)
+            }
+            if "__dfp" not in cookie_names:
+                logger.warning(
+                    f"已获取 {len(cookies)} 项 Cookie 但缺少 __dfp 设备指纹（耗时 {elapsed:.1f} 秒），"
+                    "未覆盖现有 Cookie；若自动获取持续失败，请手动复制含 __dfp 的 Cookie"
+                )
                 return False
             if self._closed:
                 logger.info("爱奇艺探索模块已停止，放弃本次 Cookie 获取结果")
@@ -431,22 +515,18 @@ class IqiyiDiscover(SourceModule):
             self._cookie = cookie_str
             self._cookie_refresh_time = time.time()
             self.save_data(self.COOKIE_KEY, cookie_str)
-            logger.info(f"成功获取爱奇艺 Cookie（{len(cookies)} 项）")
+            logger.info(
+                f"成功获取爱奇艺 Cookie（{len(cookies)} 项，含 __dfp，耗时 {elapsed:.1f} 秒）"
+            )
             return True
         except Exception as err:
-            logger.error(f"自动获取爱奇艺 Cookie 失败: {err}", exc_info=True)
+            elapsed = time.monotonic() - started
+            logger.error(
+                f"自动获取爱奇艺 Cookie 失败（耗时 {elapsed:.1f} 秒）: {err}",
+                exc_info=True,
+            )
             return False
         finally:
-            if page:
-                try:
-                    page.close()
-                except Exception:
-                    pass
-            if context:
-                try:
-                    context.close()
-                except Exception:
-                    pass
             try:
                 self._cookie_lock.release()
             except RuntimeError:
@@ -483,9 +563,13 @@ class IqiyiDiscover(SourceModule):
             self._cookie = self.get_data(self.COOKIE_KEY) or ""
         thread = self._cookie_task
         if thread and thread.is_alive():
-            thread.join(timeout=15)
-            if not self._cookie:
-                self._cookie = self.get_data(self.COOKIE_KEY) or ""
+            thread.join(timeout=10)
+            if self._cookie:
+                return
+            if thread.is_alive():
+                logger.warning("爱奇艺 Cookie 后台获取仍在进行，本次请求先使用无 Cookie 状态重试")
+                return
+            self._cookie = self.get_data(self.COOKIE_KEY) or ""
         elif not self._cookie:
             self._schedule_cookie_refresh()
 
@@ -525,14 +609,11 @@ class IqiyiDiscover(SourceModule):
         if data.get("code") == 0 and not data.get("data"):
             logger.warning("爱奇艺接口返回空数据，可能被风控拦截")
             previous_cookie = self._cookie
-            if (
-                not previous_cookie
-                or time.time() - self._cookie_refresh_time >= 60
-            ):
+            if time.time() - self._cookie_refresh_time >= 60:
                 self._schedule_cookie_refresh()
             thread = self._cookie_task
             if previous_cookie and thread and thread.is_alive():
-                thread.join(timeout=15)
+                thread.join(timeout=10)
             if self._cookie and self._cookie != previous_cookie:
                 data = send()
         return data.get("data") or []
@@ -854,6 +935,11 @@ class IqiyiDiscover(SourceModule):
             return Response(success=False, message="获取爱奇艺探索数据失败")
 
         if not result:
+            if not self._cookie:
+                return Response(
+                    success=False,
+                    message="未能获取爱奇艺 Cookie（可能浏览器自动获取失败或仍在后台获取），请稍后重试或在插件配置中手动填写包含 __dfp 的 Cookie",
+                )
             return Response(success=True, data=[])
         target_channel_id = CHANNEL_PARAMS[mtype]["channel_id"]
         result = [
