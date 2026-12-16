@@ -26,10 +26,13 @@ const SOURCE_OPTIONS = [
 const SOURCE_META = Object.fromEntries(SOURCE_OPTIONS.map(item => [item.value, item]))
 const HEART_FILLED_PATH = 'M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z'
 const HEART_OUTLINE_PATH = 'M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,5.08C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z'
+const MAGNIFY_PATH = 'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z'
 
 const injectedSdk = inject('moviepilot:sdk', null)
 const sdk = computed(() => props.hostSdk || injectedSdk)
 const canOpenDetail = computed(() => Boolean(sdk.value?.media && typeof sdk.value.media.detail === 'function'))
+const canSearchResources = computed(() => Boolean(sdk.value?.resources && typeof sdk.value.resources.search === 'function'))
+const canSubscribe = computed(() => Boolean(sdk.value?.subscriptions && typeof sdk.value.subscriptions.create === 'function'))
 
 const keyword = ref('')
 const selectedSources = ref([])
@@ -228,6 +231,59 @@ function closeGroup() {
   feedback.value = ''
 }
 
+function primaryMediaPayload(group) {
+  const source = (group?.sources || [])[0] || {}
+  return {
+    ...(source.media || {}),
+    media_source: source.media_source,
+    media_id: source.media_id !== undefined && source.media_id !== null ? String(source.media_id) : '',
+    title: source.title || group?.title,
+    original_title: group?.original_title || source.original_title || undefined,
+    year: source.year || group?.year || undefined,
+    type: source.type || group?.type || undefined,
+    poster_path: group?.poster_path || source.poster_path || undefined,
+    vote_average: group?.vote_average || source.vote_average || undefined,
+    overview: group?.overview || source.overview || undefined,
+  }
+}
+
+function notifyHost(message, level = 'error') {
+  const toast = sdk.value?.ui?.toast
+  if (toast && typeof toast[level] === 'function') {
+    toast[level](message)
+  }
+}
+
+async function searchResources(group) {
+  if (!canSearchResources.value) {
+    notifyHost('当前宿主版本不支持资源搜索')
+    return
+  }
+  try {
+    const result = await sdk.value.resources.search({ media: primaryMediaPayload(group) })
+    if (result && result.success === false) {
+      notifyHost(result.message || '打开资源搜索失败')
+    }
+  } catch (error) {
+    notifyHost(formatError(error))
+  }
+}
+
+async function subscribeGroup(group) {
+  if (!canSubscribe.value) {
+    notifyHost('当前宿主版本不支持订阅')
+    return
+  }
+  try {
+    const result = await sdk.value.subscriptions.create(primaryMediaPayload(group))
+    if (result && result.success === false) {
+      notifyHost(result.message || '订阅操作失败')
+    }
+  } catch (error) {
+    notifyHost(formatError(error))
+  }
+}
+
 async function openSourceDetail(source) {
   if (!canOpenDetail.value || !activeGroup.value) return
   feedback.value = ''
@@ -373,6 +429,38 @@ async function openSourceDetail(source) {
                 <path :d="isSubscribed(group) ? HEART_FILLED_PATH : HEART_OUTLINE_PATH" />
               </svg>
             </span>
+            <div
+              v-if="canSearchResources || canSubscribe"
+              class="es-hover-actions"
+              @click.stop
+            >
+              <button
+                v-if="canSearchResources"
+                type="button"
+                class="es-action-btn"
+                title="搜索资源"
+                aria-label="搜索资源"
+                @click.stop="searchResources(group)"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                  <path :d="MAGNIFY_PATH" />
+                </svg>
+              </button>
+              <span class="es-action-spacer"></span>
+              <button
+                v-if="canSubscribe"
+                type="button"
+                class="es-action-btn"
+                :class="{ subscribed: isSubscribed(group) }"
+                :title="isSubscribed(group) ? '已订阅' : '订阅'"
+                :aria-label="isSubscribed(group) ? '已订阅' : '订阅'"
+                @click.stop="subscribeGroup(group)"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                  <path :d="isSubscribed(group) ? HEART_FILLED_PATH : HEART_OUTLINE_PATH" />
+                </svg>
+              </button>
+            </div>
           </div>
           <div class="es-card-body">
             <div class="es-badges">
@@ -748,6 +836,7 @@ async function openSourceDetail(source) {
   color: rgba(255, 255, 255, 0.92);
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.75));
   pointer-events: none;
+  transition: opacity 0.15s ease;
 }
 
 .es-subscribe-badge svg {
@@ -759,6 +848,80 @@ async function openSourceDetail(source) {
 
 .es-subscribe-badge.subscribed {
   color: #ff4d6d;
+}
+
+.es-hover-actions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 26px 8px 7px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.68), rgba(0, 0, 0, 0) 72%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.es-card:hover .es-hover-actions,
+.es-card:focus-within .es-hover-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.es-card:hover .es-subscribe-badge,
+.es-card:focus-within .es-subscribe-badge {
+  opacity: 0;
+}
+
+.es-action-spacer {
+  flex: 1;
+}
+
+.es-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.42);
+  color: #fff;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.es-action-btn:hover {
+  background: rgba(0, 0, 0, 0.68);
+  transform: scale(1.06);
+}
+
+.es-action-btn svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  pointer-events: none;
+}
+
+.es-action-btn.subscribed {
+  color: #ff4d6d;
+}
+
+@media (hover: none) {
+  .es-hover-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .es-subscribe-badge {
+    display: none;
+  }
 }
 
 .es-modal-library {
