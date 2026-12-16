@@ -102,9 +102,9 @@ class DynamicWeChatSelfUse(_PluginBase):
                    "扫码需要短信验证时详情页会自动弹出验证码输入框。"
                    "通知统一通过 MoviePilot 内置的微信渠道发送")
     # 插件图标
-    plugin_icon = "Wecom_A.png"
+    plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/Wecom_A.png"
     # 插件版本
-    plugin_version = "5.0.6"
+    plugin_version = "5.0.7"
     # 插件作者
     plugin_author = "RamenRa, laoying6663"
     # 作者主页

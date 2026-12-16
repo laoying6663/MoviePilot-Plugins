@@ -31,7 +31,7 @@ class ExploreServicesSelfUse(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png"
     # 插件版本
-    plugin_version = "3.4.1"
+    plugin_version = "3.4.2"
     # 插件作者
     plugin_author = "KoWming, laoying6663"
     # 作者主页
@@ -465,8 +465,7 @@ class ExploreServicesSelfUse(_PluginBase):
         """为缺少跨源 ID 的 IMDb/TVDB 条目补全 TMDB 身份和标题别名，便于跨语言合并。"""
         from app.chain.media import MediaChain
 
-        targets: List[Tuple[Dict[str, Any], str, str]] = []
-        seen = set()
+        targets: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
         for record in records:
             source = str(record.get("media_source") or "").strip().lower()
             if source not in {"imdb", "tvdb"} or record.get("tmdb_id"):
@@ -475,18 +474,15 @@ class ExploreServicesSelfUse(_PluginBase):
             if not media_id:
                 continue
             key = (source, media_id.casefold())
-            if key in seen:
-                continue
-            seen.add(key)
-            targets.append((record, source, media_id))
+            targets.setdefault(key, []).append(record)
         if not targets:
             return
 
         chain = MediaChain()
         semaphore = asyncio.Semaphore(4)
 
-        async def enrich(record: Dict[str, Any], source: str, media_id: str) -> None:
-            raw_type = str(record.get("type") or "").strip().lower()
+        async def enrich(target_records: List[Dict[str, Any]], source: str, media_id: str) -> None:
+            raw_type = str(target_records[0].get("type") or "").strip().lower()
             mtype = None
             if raw_type in {"movie", "film"} or "电影" in raw_type:
                 mtype = MediaType.MOVIE
@@ -509,27 +505,34 @@ class ExploreServicesSelfUse(_PluginBase):
             if not isinstance(payload, dict):
                 return
             tmdb_id = payload.get("id") or payload.get("tmdb_id")
-            if tmdb_id not in (None, "", []):
-                record["tmdb_id"] = tmdb_id
             external_ids = payload.get("external_ids")
-            if isinstance(external_ids, dict):
-                for field in ("imdb_id", "tvdb_id"):
-                    value = external_ids.get(field)
-                    if value not in (None, "", []):
-                        record[field] = value
-            aliases = record.get("title_aliases")
-            alias_list = list(aliases) if isinstance(aliases, list) else []
-            for field in ("title", "name", "original_title", "original_name"):
-                value = payload.get(field)
-                if isinstance(value, str) and value.strip() and value.strip() not in alias_list:
-                    alias_list.append(value.strip())
-            if alias_list:
-                record["title_aliases"] = alias_list
+            for record in target_records:
+                if tmdb_id not in (None, "", []):
+                    record["tmdb_id"] = tmdb_id
+                if isinstance(external_ids, dict):
+                    for field in ("imdb_id", "tvdb_id"):
+                        value = external_ids.get(field)
+                        if value not in (None, "", []):
+                            record[field] = value
+                aliases = record.get("title_aliases")
+                alias_list = list(aliases) if isinstance(aliases, list) else []
+                for field in ("title", "name", "original_title", "original_name"):
+                    value = payload.get(field)
+                    if isinstance(value, str) and value.strip() and value.strip() not in alias_list:
+                        alias_list.append(value.strip())
+                if alias_list:
+                    record["title_aliases"] = alias_list
 
-        await asyncio.gather(
-            *(enrich(record, source, media_id) for record, source, media_id in targets),
-            return_exceptions=True,
-        )
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(
+                    *(enrich(target_records, source, media_id) for (source, media_id), target_records in targets.items()),
+                    return_exceptions=True,
+                ),
+                timeout=5.0,
+            )
+        except asyncio.TimeoutError:
+            logger.debug("跨源身份补全超时，使用已完成的补全结果继续合并")
 
     def get_page(self) -> Optional[List[dict]]:
         """
