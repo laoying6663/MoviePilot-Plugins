@@ -615,10 +615,18 @@ function posterUrl(path) {
   if (!path) return ''
   let value = String(path).trim()
   if (!value) return ''
-  if (/^https?:\/\//i.test(value) || value.startsWith('data:')) {
+  if (value.startsWith('//')) value = `https:${value}`
+  if (!/^(https?:|data:)/i.test(value) && value.toLowerCase().includes('doubanio.com')) {
+    value = `https://${value}`
+  }
+  if (/^data:/i.test(value)) return value
+  if (/^https?:\/\//i.test(value)) {
+    // 豆瓣图片有防盗链，和宿主探索页一样走后端图片代理
+    if (value.toLowerCase().includes('doubanio.com')) {
+      return `/api/v1/system/img/0?imgurl=${encodeURIComponent(value)}`
+    }
     return value.replace('/t/p/original/', '/t/p/w500/')
   }
-  if (value.startsWith('//')) return `https:${value}`
   if (value.startsWith('/')) return `https://image.tmdb.org/t/p/w500${value}`
   return value
 }
@@ -1556,6 +1564,7 @@ onMounted(() => {
               :src="posterUrl(group.poster_path)"
               :alt="group.title"
               loading="lazy"
+              referrerpolicy="no-referrer"
               @error="markPosterBroken(group.key)"
             />
             <div v-else class="es-poster-empty">
@@ -1655,6 +1664,7 @@ onMounted(() => {
               v-if="activeGroup.poster_path && !brokenPosters.has(`modal:${activeGroup.key}`)"
               :src="posterUrl(activeGroup.poster_path)"
               :alt="activeGroup.title"
+              referrerpolicy="no-referrer"
               @error="markPosterBroken(`modal:${activeGroup.key}`)"
             />
             <div v-else class="es-poster-empty">
