@@ -1236,7 +1236,40 @@ async function runSearch() {
   }
 }
 
-function openGroup(group) {
+function sourceMediaDetailPayload(source, group = activeGroup.value) {
+  return {
+    ...(source?.media || {}),
+    media_source: source?.media_source,
+    media_id: source?.media_id !== undefined && source?.media_id !== null ? String(source.media_id) : '',
+    title: source?.title || group?.title,
+    original_title: group?.original_title || source?.original_title || undefined,
+    year: source?.year || group?.year || undefined,
+    type: source?.type || group?.type || undefined,
+    poster_path: group?.poster_path || source?.poster_path || undefined,
+    ...(group?.is_music ? { music_type: group?.music_type || source?.music?.music_type || 'recording' } : {}),
+  }
+}
+
+async function openGroup(group) {
+  const sources = group?.sources || []
+  if (sources.length === 1 && canOpenDetail.value) {
+    const source = sources[0]
+    if (String(source?.media_source || '').trim() && String(source?.media_id || '').trim()) {
+      activeGroup.value = null
+      feedback.value = ''
+      try {
+        const result = await sdk.value.media.detail(sourceMediaDetailPayload(source, group))
+        if (result && result.success === false) {
+          activeGroup.value = group
+          feedback.value = result.message || '打开详情失败'
+        }
+      } catch (error) {
+        activeGroup.value = group
+        feedback.value = formatError(error)
+      }
+      return
+    }
+  }
   activeGroup.value = group
   feedback.value = ''
 }
@@ -1549,15 +1582,7 @@ async function openSourceDetail(source) {
   if (!canOpenDetail.value || !activeGroup.value) return
   feedback.value = ''
   try {
-    const mediaPayload = {
-      ...(source.media || {}),
-      media_source: source.media_source,
-      media_id: source.media_id,
-      title: source.title || activeGroup.value.title,
-      year: source.year || activeGroup.value.year,
-      type: source.type || activeGroup.value.type,
-    }
-    const result = await sdk.value.media.detail(mediaPayload)
+    const result = await sdk.value.media.detail(sourceMediaDetailPayload(source))
     if (result && result.success === false) {
       feedback.value = result.message || '打开详情失败'
       return
