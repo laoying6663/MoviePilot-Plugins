@@ -223,11 +223,18 @@ def _title_info(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def _title_infos(record: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """收集条目标题与原始标题的匹配信息。"""
+    """收集条目标题、原始标题、别名标题的匹配信息。"""
     infos: List[Dict[str, Any]] = []
     seen = set()
-    for field in ("title", "original_title"):
-        info = _title_info(record.get(field))
+    raw_titles: List[Any] = [
+        record.get(field)
+        for field in ("title", "original_title", "en_title", "hk_title", "tw_title", "sg_title")
+    ]
+    aliases = record.get("title_aliases")
+    if isinstance(aliases, (list, tuple)):
+        raw_titles.extend(aliases)
+    for raw in raw_titles:
+        info = _title_info(raw)
         if not info or info["norm"] in seen:
             continue
         seen.add(info["norm"])

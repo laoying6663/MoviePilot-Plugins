@@ -6,7 +6,7 @@ from app.sdk.events import Event, eventmanager
 from app.sdk.logging import logger
 from app.sdk.plugin import _PluginBase
 from app.schemas import DiscoverSourceEventData, Response
-from app.schemas.types import ChainEventType, MediaSource
+from app.schemas.types import ChainEventType, MediaSource, MediaType
 
 from .modules import MODULE_LABELS, MODULE_ORDER, build_module
 from .modules.base import SourceModule as _SourceModule
@@ -31,7 +31,7 @@ class ExploreServicesSelfUse(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png"
     # 插件版本
-    plugin_version = "3.4.0"
+    plugin_version = "3.4.1"
     # 插件作者
     plugin_author = "KoWming, laoying6663"
     # 作者主页
@@ -452,6 +452,7 @@ class ExploreServicesSelfUse(_PluginBase):
                     records.append(item)
         if results and all(isinstance(result, Exception) for result in results):
             return Response(success=False, message="联合搜索失败")
+        await self._enrich_cross_source_records(records)
         groups = group_search_results(records)
         result = UnifiedSearchResult(
             keyword=keyword,
@@ -459,6 +460,76 @@ class ExploreServicesSelfUse(_PluginBase):
             items=groups,
         )
         return Response(success=True, data=result)
+
+    async def _enrich_cross_source_records(self, records: List[Dict[str, Any]]) -> None:
+        """为缺少跨源 ID 的 IMDb/TVDB 条目补全 TMDB 身份和标题别名，便于跨语言合并。"""
+        from app.chain.media import MediaChain
+
+        targets: List[Tuple[Dict[str, Any], str, str]] = []
+        seen = set()
+        for record in records:
+            source = str(record.get("media_source") or "").strip().lower()
+            if source not in {"imdb", "tvdb"} or record.get("tmdb_id"):
+                continue
+            media_id = str(record.get("media_id") or "").strip()
+            if not media_id:
+                continue
+            key = (source, media_id.casefold())
+            if key in seen:
+                continue
+            seen.add(key)
+            targets.append((record, source, media_id))
+        if not targets:
+            return
+
+        chain = MediaChain()
+        semaphore = asyncio.Semaphore(4)
+
+        async def enrich(record: Dict[str, Any], source: str, media_id: str) -> None:
+            raw_type = str(record.get("type") or "").strip().lower()
+            mtype = None
+            if raw_type in {"movie", "film"} or "电影" in raw_type:
+                mtype = MediaType.MOVIE
+            elif raw_type in {"tv", "series"} or "剧" in raw_type or "动漫" in raw_type:
+                mtype = MediaType.TV
+            async with semaphore:
+                try:
+                    payload = await asyncio.wait_for(
+                        chain.async_convert_media_identity(
+                            MediaSource.TMDB,
+                            MediaSource(source),
+                            media_id,
+                            mtype=mtype,
+                        ),
+                        timeout=4.0,
+                    )
+                except Exception as err:  # noqa: BLE001 - 单个来源补全失败不影响联合搜索结果
+                    logger.debug(f"补全 {source}:{media_id} 跨源身份失败：{err}")
+                    return
+            if not isinstance(payload, dict):
+                return
+            tmdb_id = payload.get("id") or payload.get("tmdb_id")
+            if tmdb_id not in (None, "", []):
+                record["tmdb_id"] = tmdb_id
+            external_ids = payload.get("external_ids")
+            if isinstance(external_ids, dict):
+                for field in ("imdb_id", "tvdb_id"):
+                    value = external_ids.get(field)
+                    if value not in (None, "", []):
+                        record[field] = value
+            aliases = record.get("title_aliases")
+            alias_list = list(aliases) if isinstance(aliases, list) else []
+            for field in ("title", "name", "original_title", "original_name"):
+                value = payload.get(field)
+                if isinstance(value, str) and value.strip() and value.strip() not in alias_list:
+                    alias_list.append(value.strip())
+            if alias_list:
+                record["title_aliases"] = alias_list
+
+        await asyncio.gather(
+            *(enrich(record, source, media_id) for record, source, media_id in targets),
+            return_exceptions=True,
+        )
 
     def get_page(self) -> Optional[List[dict]]:
         """
