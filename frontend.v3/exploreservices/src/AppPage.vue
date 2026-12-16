@@ -261,6 +261,10 @@ const activeGroup = ref(null)
 const feedback = ref('')
 const brokenPosters = ref(new Set())
 const libraryStatus = ref({})
+const siteDialogOpen = ref(false)
+const siteDialogGroup = ref(null)
+const siteDialogSites = ref([])
+const siteDialogSelectedIds = ref([])
 
 // 探索同款筛选条件
 const filterType = ref('movies')
@@ -300,6 +304,7 @@ const extraSourceDefaults = reactive({})
 let requestSeq = 0
 let statusSeq = 0
 let browseSeq = 0
+let siteLookupSeq = 0
 
 const browseTag = computed(() => {
   const source = selectedSource.value || 'themoviedb'
@@ -334,6 +339,11 @@ const currentSortOptions = computed(() => (filterType.value === 'tvs' ? TV_SORTS
 const showTmdbFilters = computed(() =>
   !selectedSource.value || selectedSource.value === 'themoviedb'
   || (isSearchResult.value && selectedSource.value !== 'musicbrainz'),
+)
+
+const siteDialogAllSelected = computed(() =>
+  siteDialogSites.value.length > 0
+  && siteDialogSelectedIds.value.length >= siteDialogSites.value.length,
 )
 
 function findExtraSource(source, list = extraSources.value) {
@@ -1215,19 +1225,115 @@ function notifyHost(message, level = 'error') {
   }
 }
 
-async function searchResources(group) {
-  if (!canSearchResources.value) {
-    notifyHost('当前宿主版本不支持资源搜索')
-    return
+function unwrapApiData(response) {
+  if (response && typeof response === 'object' && 'success' in response && 'data' in response) {
+    return response.data
   }
+  return response
+}
+
+function mediaTypeForSiteSearch(group) {
+  const type = String(group?.type || '').trim()
+  if (group?.is_music || group?.music_type || type === '音乐' || type === '专辑' || type === '单曲') {
+    return 'music'
+  }
+  if (type === '电视剧' || type === '剧集' || type === '番剧') return 'tv'
+  return 'movie'
+}
+
+async function fetchSitesForGroup(group) {
+  const mediaType = mediaTypeForSiteSearch(group)
   try {
-    const result = await sdk.value.resources.search({ media: primaryMediaPayload(group) })
+    const response = await props.api.get(`site/media/${mediaType}`)
+    const data = unwrapApiData(response)
+    if (!Array.isArray(data)) return []
+    return data
+      .filter(site => site && site.is_active !== false && site.id !== undefined && site.id !== null)
+      .map(site => ({
+        id: Number(site.id),
+        name: String(site.name || site.domain || `站点 ${site.id}`),
+      }))
+      .filter(site => Number.isFinite(site.id))
+  } catch (error) {
+    console.warn('查询可选站点失败', error)
+    return []
+  }
+}
+
+async function fetchSelectedSiteIds() {
+  try {
+    const response = await props.api.get('system/setting/public/IndexerSites')
+    const data = unwrapApiData(response)
+    const list = Array.isArray(data?.value) ? data.value : Array.isArray(data) ? data : []
+    return list.map(value => Number(value)).filter(value => Number.isFinite(value))
+  } catch (error) {
+    console.warn('查询默认搜索站点失败', error)
+    return []
+  }
+}
+
+function closeSiteDialog() {
+  siteDialogOpen.value = false
+  siteDialogGroup.value = null
+}
+
+function toggleSiteDialogAll() {
+  if (siteDialogAllSelected.value) {
+    siteDialogSelectedIds.value = []
+  } else {
+    siteDialogSelectedIds.value = siteDialogSites.value.map(site => site.id)
+  }
+}
+
+function toggleSiteDialogSite(siteId) {
+  if (siteDialogSelectedIds.value.includes(siteId)) {
+    siteDialogSelectedIds.value = siteDialogSelectedIds.value.filter(id => id !== siteId)
+  } else {
+    siteDialogSelectedIds.value = [...siteDialogSelectedIds.value, siteId]
+  }
+}
+
+async function runResourceSearch(group, sites = null) {
+  try {
+    const options = { media: primaryMediaPayload(group) }
+    if (Array.isArray(sites)) options.sites = sites
+    const result = await sdk.value.resources.search(options)
     if (result && result.success === false) {
       notifyHost(result.message || '打开资源搜索失败')
     }
   } catch (error) {
     notifyHost(formatError(error))
   }
+}
+
+function confirmSiteDialogSearch() {
+  const group = siteDialogGroup.value
+  const selected = [...siteDialogSelectedIds.value]
+  if (!group || selected.length === 0) return
+  closeSiteDialog()
+  void runResourceSearch(group, selected)
+}
+
+async function searchResources(group) {
+  if (!canSearchResources.value) {
+    notifyHost('当前宿主版本不支持资源搜索')
+    return
+  }
+  const seq = ++siteLookupSeq
+  const [sites, selectedIds] = await Promise.all([
+    fetchSitesForGroup(group),
+    fetchSelectedSiteIds(),
+  ])
+  if (seq !== siteLookupSeq) return
+  if (sites.length > 0) {
+    const available = new Set(sites.map(site => site.id))
+    siteDialogGroup.value = group
+    siteDialogSites.value = sites
+    siteDialogSelectedIds.value = selectedIds.filter(id => available.has(id))
+    siteDialogOpen.value = true
+    return
+  }
+  await runResourceSearch(group)
 }
 
 async function subscribeGroup(group) {
@@ -1714,6 +1820,75 @@ onMounted(() => {
         </ul>
         <p v-if="feedback" class="es-feedback">{{ feedback }}</p>
         <p v-if="!canOpenDetail" class="es-modal-hint">当前宿主版本未提供详情跳转能力，仅展示来源信息。</p>
+      </div>
+    </div>
+
+    <div v-if="siteDialogOpen" class="es-site-dialog" @click.self="closeSiteDialog">
+      <div class="es-site-panel" role="dialog" aria-modal="true" aria-label="选择站点">
+        <div class="es-site-head">
+          <div class="es-site-title">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M17.9,17.39C17.64,16.59 16.89,16 16,16H15V13A1,1 0 0,0 14,12H8V10H10A1,1 0 0,0 11,9V7H13A2,2 0 0,0 15,5V4.59C17.93,5.77 20,8.64 20,12C20,14.08 19.2,15.97 17.9,17.39M11,19.93C7.05,19.44 4,16.08 4,12C4,11.38 4.08,10.78 4.21,10.21L9,15V16A2,2 0 0,0 11,18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z" />
+            </svg>
+            <h2>选择站点</h2>
+          </div>
+          <button type="button" class="es-site-close" aria-label="关闭" @click="closeSiteDialog">×</button>
+        </div>
+        <div class="es-site-body">
+          <div class="es-site-toolbar">
+            <button
+              type="button"
+              class="es-site-all-btn"
+              :class="{ clear: siteDialogAllSelected }"
+              @click="toggleSiteDialogAll"
+            >
+              <svg v-if="!siteDialogAllSelected" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M18.6 5.4 21 7.8 9.8 19 5.4 14.6l2.4-2.4 2 2L18.6 5.4zM2.8 9.4 5.2 7l1.6 1.6-2.4 2.4-1.6-1.6z" />
+              </svg>
+              <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 6.4L8.4 17 5 13.6l1.4-1.4 2 2 7.2-7.2L17 8.4z" />
+              </svg>
+              <span>{{ siteDialogAllSelected ? '取消全选' : '选择全部' }}</span>
+            </button>
+            <span class="es-site-count" :class="{ active: siteDialogSelectedIds.length > 0 }">
+              已选择 {{ siteDialogSelectedIds.length }}/{{ siteDialogSites.length }} 个站点
+            </span>
+          </div>
+          <div class="es-site-grid">
+            <button
+              v-for="site in siteDialogSites"
+              :key="site.id"
+              type="button"
+              class="es-site-item"
+              :class="{ selected: siteDialogSelectedIds.includes(site.id) }"
+              @click="toggleSiteDialogSite(site.id)"
+            >
+              <span class="es-site-check" aria-hidden="true">
+                <svg v-if="siteDialogSelectedIds.includes(site.id)" viewBox="0 0 24 24" width="18" height="18">
+                  <circle cx="12" cy="12" r="9" fill="currentColor" />
+                  <path d="M8 12.2l2.6 2.6 5.4-5.4" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <svg v-else viewBox="0 0 24 24" width="18" height="18">
+                  <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2" />
+                </svg>
+              </span>
+              <span class="es-site-name">{{ site.name }}</span>
+            </button>
+          </div>
+        </div>
+        <div class="es-site-foot">
+          <button
+            type="button"
+            class="es-site-search-btn"
+            :disabled="siteDialogSelectedIds.length === 0"
+            @click="confirmSiteDialogSearch"
+          >
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+              <path :d="MAGNIFY_PATH" />
+            </svg>
+            <span>搜索</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -2441,6 +2616,212 @@ onMounted(() => {
   margin: 12px 0 0;
   font-size: 12px;
   opacity: 0.58;
+}
+
+.es-site-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+}
+
+.es-site-panel {
+  width: 100%;
+  max-width: 720px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 18px;
+  background: rgb(var(--v-theme-surface, 24, 26, 34));
+  border: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.14);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+
+.es-site-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.1);
+}
+
+.es-site-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.es-site-title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.es-site-close {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 22px;
+  line-height: 1;
+  opacity: 0.8;
+  cursor: pointer;
+}
+
+.es-site-close:hover {
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.1);
+  opacity: 1;
+}
+
+.es-site-body {
+  min-height: 0;
+  padding: 14px 20px 16px;
+  overflow-y: auto;
+}
+
+.es-site-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.es-site-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(22, 177, 255, 0.18);
+  color: #4fc3f7;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.es-site-all-btn:hover {
+  background: rgba(22, 177, 255, 0.28);
+}
+
+.es-site-all-btn.clear {
+  background: rgba(244, 67, 54, 0.18);
+  color: #ef5350;
+}
+
+.es-site-all-btn.clear:hover {
+  background: rgba(244, 67, 54, 0.28);
+}
+
+.es-site-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0.65;
+}
+
+.es-site-count.active {
+  color: #4fc3f7;
+  opacity: 1;
+}
+
+.es-site-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.es-site-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.1);
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.02);
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s, background 0.18s, transform 0.18s;
+}
+
+.es-site-item:hover {
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.07);
+  border-color: rgba(22, 177, 255, 0.4);
+  transform: translateY(-1px);
+}
+
+.es-site-item.selected {
+  border-color: rgba(22, 177, 255, 0.6);
+  background: rgba(22, 177, 255, 0.14);
+  color: #4fc3f7;
+}
+
+.es-site-check {
+  flex: 0 0 auto;
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  opacity: 0.65;
+}
+
+.es-site-item.selected .es-site-check {
+  opacity: 1;
+}
+
+.es-site-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.es-site-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px 16px;
+  border-top: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.1);
+}
+
+.es-site-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 20px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #16b1ff, #6c7bff);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s, transform 0.15s;
+}
+
+.es-site-search-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.es-site-search-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .es-site-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 :deep(.mdi) {
