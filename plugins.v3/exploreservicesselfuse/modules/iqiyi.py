@@ -239,6 +239,10 @@ class IqiyiDiscover(SourceModule):
             return
         if not self._cookie:
             self._cookie = self.get_data(self.COOKIE_KEY) or ""
+        if self._cookie:
+            logger.info(
+                f"已加载爱奇艺 Cookie（{'含' if '__dfp=' in self._cookie else '未含'} __dfp，{len(self._cookie)} 字符）"
+            )
         if not self._cookie:
             self._schedule_cookie_refresh("iqiyi-cookie-prewarm")
         ensure_base_ui(timeout=2.0)
@@ -322,7 +326,8 @@ class IqiyiDiscover(SourceModule):
         """
         解析用户提供的 Cookie，转换为标准请求头格式
 
-        支持标准格式、浏览器开发者工具表格格式与 JSON 数组格式
+        支持标准格式、浏览器开发者工具表格格式、JSON 数组格式，
+        以及直接粘贴单个 __dfp 的值（会自动补全为 __dfp=值）
 
         :param raw (str): 用户提供的原始 Cookie 字符串
 
@@ -356,7 +361,10 @@ class IqiyiDiscover(SourceModule):
                     pairs.append(f"{cols[0].strip()}={cols[1].strip()}")
             if pairs:
                 return "; ".join(pairs)
-        return " ".join(text.split())
+        normalized = " ".join(text.split())
+        if normalized and "=" not in normalized and ";" not in normalized:
+            return f"__dfp={normalized}"
+        return normalized
 
     @staticmethod
     def _extract_device_id(cookie: str) -> Optional[str]:

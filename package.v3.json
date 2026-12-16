@@ -91,7 +91,7 @@
     "name": "探索服务聚合（自用版）",
     "description": "统一管理和配置所有探索数据源插件。",
     "labels": "探索",
-    "version": "3.4.6",
+    "version": "3.4.7",
     "icon": "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png",
     "author": "laoying6663, KoWming",
     "plugin_readme": "https://github.com/laoying6663/MoviePilot-Plugins/blob/main/plugins.v3/exploreservicesselfuse/README.md",
@@ -99,6 +99,7 @@
     "release": true,
     "system_version": ">=3.0.0",
     "history": {
+      "v3.4.7": "修复爱奇艺 Cookie 只粘贴 __dfp 值无法生效的问题，自动补全为 __dfp=值并更新配置提示与教程。",
       "v3.4.6": "修复爱奇艺 Cookie 自动获取卡住：改用宿主浏览器调度和快速页面加载，校验 __dfp，失败时快速回退并补充日志。",
       "v3.4.5": "海报加载失败自动退避重试并重置失败状态，修复豆瓣等来源首次打开偶发不显示封面的问题。",
       "v3.4.4": "新增插件使用教程（含爱奇艺 Cookie 获取与定时刷新说明），配置页和联合搜索页增加教程入口。",

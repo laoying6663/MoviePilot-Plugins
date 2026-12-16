@@ -94,7 +94,7 @@ function cancel() {
           rows="3"
           placeholder="从爱奇艺浏览器复制 Cookie（含 __dfp），留空自动获取"
         ></textarea>
-        <small>用于绕过爱奇艺风控，支持标准字符串、浏览器表格与 JSON 格式</small>
+        <small>用于绕过爱奇艺风控，支持标准字符串、浏览器表格与 JSON 格式；也可以只粘贴 __dfp 的值，插件会自动补全为 __dfp=值</small>
       </label>
       <label class="es-field">
         <span>定时刷新周期（cron）</span>
