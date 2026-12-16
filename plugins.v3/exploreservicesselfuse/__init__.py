@@ -16,7 +16,7 @@ from .search_adapters import EXPLORE_SEARCH_ADAPTERS
 MODULE_SWITCH_KEYS = tuple(f"{key}_enabled" for key in MODULE_ORDER)
 
 
-class ExploreServices(_PluginBase):
+class ExploreServicesSelfUse(_PluginBase):
     """
     探索服务聚合插件
 
@@ -31,13 +31,13 @@ class ExploreServices(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png"
     # 插件版本
-    plugin_version = "3.3.4"
+    plugin_version = "3.4.0"
     # 插件作者
     plugin_author = "KoWming, laoying6663"
     # 作者主页
     author_url = "https://github.com/laoying6663"
     # 插件配置项ID前缀
-    plugin_config_prefix = "exploreservices_"
+    plugin_config_prefix = "exploreservicesselfuse_"
     # 加载顺序
     plugin_order = 12
     # 可使用的用户级别

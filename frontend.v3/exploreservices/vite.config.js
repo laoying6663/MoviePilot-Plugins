@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [
     vue(),
     federation({
-      name: 'ExploreServices',
+      name: 'ExploreServicesSelfUse',
       filename: 'remoteEntry.js',
       exposes: {
         './AppPage': './src/AppPage.vue',
@@ -21,7 +21,7 @@ export default defineConfig({
   build: {
     target: 'esnext',
     assetsDir: 'assets',
-    outDir: '../../plugins.v3/exploreservices/dist',
+    outDir: '../../plugins.v3/exploreservicesselfuse/dist',
     emptyOutDir: true,
     minify: 'esbuild',
     cssCodeSplit: false,

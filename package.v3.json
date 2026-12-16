@@ -169,17 +169,18 @@
       "v1.2.0": "导入 MTeam 卡片管家自用版。"
     }
   },
-  "ExploreServices": {
+  "ExploreServicesSelfUse": {
     "name": "探索服务聚合（自用版）",
     "description": "统一管理和配置所有探索数据源插件。",
     "labels": "探索",
-    "version": "3.3.4",
+    "version": "3.4.0",
     "icon": "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png",
     "author": "KoWming, laoying6663",
     "level": 1,
     "release": true,
     "system_version": ">=3.0.0",
     "history": {
+      "v3.4.0": "插件 ID 改为 ExploreServicesSelfUse，下载量从零独立统计；联合搜索增强近似标题合并，兼容译名差异较大的同部影片。",
       "v3.3.4": "修复订阅状态竞态与单来源直达详情竞态，补充媒体身份校验，并在窗口重新聚焦时刷新站点缓存。",
       "v3.3.3": "联合搜索点击单来源影片时直接打开详情页，多来源仍弹出来源选择。",
       "v3.3.2": "优化爱心订阅：电影与音乐直接订阅并立即更新爱心状态，失败自动回滚；取消订阅直接确认处理。",

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
@@ -190,6 +191,110 @@ def _normalize_title(value: Any) -> str:
     return "".join(ch for ch in text if ch.isalnum())
 
 
+_SUBTITLE_SPLIT_RE = re.compile(r"[：:\-—–|｜/／]")
+_DIGIT_RE = re.compile(r"\d+")
+_PART_MARKER_RE = re.compile(
+    r"(前篇|后篇|前传|续篇|续集|上集|下集|上部|下部|上篇|下篇|^[上下]$|"
+    r"第[一二三四五六七八九十\d]+[部章篇集]|part\s*\d+|vol\.?\s*\d+)",
+    re.IGNORECASE,
+)
+
+
+def _number_tokens(normalized_title: str) -> Tuple[str, ...]:
+    """提取标题中的数字序号，用于避免把正传与续集误合并。"""
+    return tuple(sorted(set(_DIGIT_RE.findall(normalized_title))))
+
+
+def _title_info(value: Any) -> Optional[Dict[str, Any]]:
+    """拆分标题的规范化文本、副标题和主标题前缀。"""
+    raw = _clean_text(value)
+    normalized = _normalize_title(raw)
+    if not normalized:
+        return None
+    parts = _SUBTITLE_SPLIT_RE.split(raw, maxsplit=1)
+    subtitle = parts[1].strip() if len(parts) > 1 else ""
+    base = _normalize_title(parts[0]) if len(parts) > 1 else ""
+    return {
+        "norm": normalized,
+        "base": base,
+        "subtitle": subtitle,
+        "numbers": _number_tokens(normalized),
+    }
+
+
+def _title_infos(record: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """收集条目标题与原始标题的匹配信息。"""
+    infos: List[Dict[str, Any]] = []
+    seen = set()
+    for field in ("title", "original_title"):
+        info = _title_info(record.get(field))
+        if not info or info["norm"] in seen:
+            continue
+        seen.add(info["norm"])
+        infos.append(info)
+    return infos
+
+
+def _has_part_marker(info: Dict[str, Any]) -> bool:
+    """判断副标题是否带有上/下篇、Part 等分部标记。"""
+    return bool(info.get("subtitle") and _PART_MARKER_RE.search(str(info["subtitle"])))
+
+
+def _record_year(record: Dict[str, Any]) -> Optional[str]:
+    """优先取年份字段，缺失时回退到上映/首播日期。"""
+    for field in ("year", "release_date", "first_air_date"):
+        year = _normalize_year(record.get(field))
+        if year:
+            return year
+    return None
+
+
+def _years_compatible(left: Optional[str], right: Optional[str], exact_match: bool) -> bool:
+    """年份相同或相差一年视为同一年代；缺年份时仅允许标题完全一致。"""
+    if left and right:
+        return abs(int(left) - int(right)) <= 1
+    return exact_match
+
+
+def _fuzzy_title_match(left_infos: List[Dict[str, Any]], right_infos: List[Dict[str, Any]]) -> bool:
+    """按前缀、带序号主标题和高相似度译名做保守的模糊标题匹配。"""
+    for left in left_infos:
+        for right in right_infos:
+            left_norm, right_norm = left["norm"], right["norm"]
+            if left_norm == right_norm:
+                return True
+            left_numbers, right_numbers = left["numbers"], right["numbers"]
+            shorter, longer = (
+                (left_norm, right_norm) if len(left_norm) <= len(right_norm) else (right_norm, left_norm)
+            )
+            # 1) 标题互为前缀：要求数字序号完全一致且长度比例不过低，例如 复仇者联盟5 / 复仇者联盟5：毁灭日
+            if (
+                len(shorter) >= 3
+                and len(shorter) / len(longer) >= 0.55
+                and longer.startswith(shorter)
+                and left_numbers == right_numbers
+            ):
+                return True
+            # 2) 共同主标题带序号且副标题不是分部标记，兼容 复仇者联盟5：毁灭日 / 复仇者联盟5：末日之战
+            left_base, right_base = left["base"], right["base"]
+            if (
+                left_base
+                and left_base == right_base
+                and len(left_base) >= 3
+                and any(ch.isdigit() for ch in left_base)
+                and left_numbers == right_numbers
+                and not _has_part_marker(left)
+                and not _has_part_marker(right)
+            ):
+                return True
+            # 3) 高相似度译名：长标题允许个别字差异，如 阿凡达3：火与烬 / 阿凡达：火与烬
+            if min(len(left_norm), len(right_norm)) >= 4:
+                ratio = SequenceMatcher(None, left_norm, right_norm).ratio()
+                if ratio >= 0.92 or (ratio >= 0.88 and left_numbers == right_numbers):
+                    return True
+    return False
+
+
 def _to_int(value: Any) -> Optional[int]:
     """安全转换整数。"""
     if value is None or value == "":
@@ -261,16 +366,11 @@ def _strong_id_fields(record: Dict[str, Any]) -> Dict[str, str]:
     return values
 
 
-def _title_match_keys(record: Dict[str, Any]) -> List[str]:
-    """提取用于兜底匹配的标题+类型+年份键。"""
-    type_norm = _normalize_type(record.get("type"))
-    year = _normalize_year(record.get("year")) or ""
-    keys: List[str] = []
-    for field in ("title", "original_title"):
-        normalized = _normalize_title(record.get(field))
-        if normalized:
-            keys.append(f"{type_norm}|{year}|{normalized}")
-    return keys
+def _title_types_compatible(left: str, right: str) -> bool:
+    """标题兜底合并要求类型不冲突。"""
+    if left and right:
+        return left == right
+    return True
 
 
 def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -278,7 +378,7 @@ def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     将多来源原始搜索结果按同一作品合并
 
     优先按 tmdb/imdb/tvdb/douban/bangumi/anilist/anidb 等强 ID 连通，
-    没有强 ID 或强 ID 不冲突时按规范化标题+类型+年份兜底合并。
+    没有强 ID 或强 ID 不冲突时按规范标题、近似译名、类型与年份兜底合并。
 
     :param records: 宿主搜索接口返回的媒体字典列表
     :return List[Dict]: 合并后的作品卡片列表
@@ -324,14 +424,38 @@ def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             else:
                 key_owner[key] = index
 
-    # 2) 标题+类型+年份兜底合并（存在同字段不同强 ID 时不合并）
-    title_owner: Dict[str, int] = {}
-    for index, item in enumerate(items):
-        for key in _title_match_keys(item):
-            if key in title_owner:
-                union(title_owner[key], index)
-            else:
-                title_owner[key] = index
+    # 2) 标题兜底合并：先完全一致，再做保守的近似标题匹配（同字段不同强 ID 时不合并）
+    title_infos = [_title_infos(item) for item in items]
+    type_norms = [_normalize_type(item.get("type")) for item in items]
+    record_years = [_record_year(item) for item in items]
+    for left_index in range(len(items)):
+        left_infos = title_infos[left_index]
+        if not left_infos:
+            continue
+        left_type = type_norms[left_index]
+        left_year = record_years[left_index]
+        for right_index in range(left_index + 1, len(items)):
+            if find(left_index) == find(right_index):
+                continue
+            right_infos = title_infos[right_index]
+            if not right_infos or not _title_types_compatible(left_type, type_norms[right_index]):
+                continue
+            right_year = record_years[right_index]
+            exact_match = any(
+                left_info["norm"] == right_info["norm"]
+                for left_info in left_infos
+                for right_info in right_infos
+            )
+            if not _years_compatible(left_year, right_year, exact_match):
+                continue
+            if exact_match:
+                union(left_index, right_index)
+                continue
+            # 近似标题只用于电影/电视剧，避免误合并音乐等条目
+            if left_type not in ("movie", "tv") or type_norms[right_index] not in ("movie", "tv"):
+                continue
+            if _fuzzy_title_match(left_infos, right_infos):
+                union(left_index, right_index)
 
     grouped: Dict[int, List[Tuple[int, Dict[str, Any]]]] = {}
     for index, item in enumerate(items):

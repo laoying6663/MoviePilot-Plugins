@@ -7,6 +7,6 @@ const demoApi = {
 
 createApp(AppPage, {
   api: demoApi,
-  pluginId: 'ExploreServices',
+  pluginId: 'ExploreServicesSelfUse',
   navKey: 'search',
 }).mount('#app')
