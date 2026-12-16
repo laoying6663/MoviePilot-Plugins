@@ -104,11 +104,13 @@ class DynamicWeChatSelfUse(_PluginBase):
     # 插件图标
     plugin_icon = "Wecom_A.png"
     # 插件版本
-    plugin_version = "5.0.5"
+    plugin_version = "5.0.6"
     # 插件作者
     plugin_author = "RamenRa, laoying6663"
     # 作者主页
     author_url = "https://github.com/laoying6663/MoviePilot-Plugins"
+    # 使用教程外链（插件详情弹窗与插件页面均可跳转）
+    plugin_readme = "https://github.com/laoying6663/MoviePilot-Plugins/blob/main/plugins.v3/dynamicwechatselfuse/README.md"
     # 插件配置项ID前缀
     plugin_config_prefix = "dynamicwechatselfuse_"
     # 加载顺序
@@ -1957,6 +1959,33 @@ class DynamicWeChatSelfUse(_PluginBase):
         ]
         # 二维码下方追加「短信验证码」输入卡片（详情页专用，不进配置表单）
         base_content.extend(self._verify_code_card())
+        base_content.append(
+            {
+                "component": "div",
+                "props": {"style": {"textAlign": "center", "marginTop": "16px"}},
+                "content": [
+                    {
+                        "component": "a",
+                        "text": "📖 查看使用教程",
+                        "props": {
+                            "href": self.plugin_readme,
+                            "target": "_blank",
+                            "rel": "noopener noreferrer",
+                            "style": {
+                                "display": "inline-block",
+                                "padding": "8px 18px",
+                                "borderRadius": "8px",
+                                "backgroundColor": "#16b1ff",
+                                "color": "#ffffff",
+                                "textDecoration": "none",
+                                "fontSize": "14px",
+                                "fontWeight": "600"
+                            }
+                        }
+                    }
+                ]
+            }
+        )
         return base_content
 
     def _verify_code_card(self) -> List[dict]:
