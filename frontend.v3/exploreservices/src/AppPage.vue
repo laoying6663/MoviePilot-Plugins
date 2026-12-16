@@ -9,21 +9,62 @@ const props = defineProps({
   hostSdk: { type: Object, default: null },
 })
 
-const SOURCE_OPTIONS = [
-  { value: 'themoviedb', label: 'TheMovieDb', color: '#01b4e4', text: '#ffffff' },
-  { value: 'douban', label: '豆瓣', color: '#2d963d', text: '#ffffff' },
-  { value: 'bangumi', label: 'Bangumi', color: '#f09199', text: '#3b1d1d' },
-  { value: 'anilist', label: 'AniList', color: '#02a9ff', text: '#ffffff' },
-  { value: 'imdb', label: 'IMDb', color: '#f5c518', text: '#1a1a1a' },
-  { value: 'tvdb', label: 'TVDB', color: '#4fc3f7', text: '#102027' },
-  { value: 'tencentvideo', label: '腾讯视频', color: '#ff7a00', text: '#ffffff' },
-  { value: 'bilibili', label: '哔哩哔哩', color: '#00aeec', text: '#ffffff' },
-  { value: 'cctv', label: 'CCTV', color: '#d9262c', text: '#ffffff' },
-  { value: 'mangguo', label: '芒果TV', color: '#ff5f00', text: '#ffffff' },
-  { value: 'migu', label: '咪咕视频', color: '#0090ff', text: '#ffffff' },
-  { value: 'iqiyi', label: '爱奇艺', color: '#00be06', text: '#ffffff' },
+// 与宿主探索页一致：内置来源仅展示这五类，其余来源全部来自 discover/source
+const BUILTIN_DISCOVER_ORDER = ['themoviedb', 'douban', 'bangumi', 'anilist', 'musicbrainz']
+const SOURCE_META_FALLBACK = {
+  themoviedb: { label: 'TheMovieDb', color: '#01b4e4', text: '#ffffff' },
+  douban: { label: '豆瓣', color: '#2d963d', text: '#ffffff' },
+  bangumi: { label: 'Bangumi', color: '#f09199', text: '#3b1d1d' },
+  anilist: { label: 'AniList', color: '#02a9ff', text: '#ffffff' },
+  musicbrainz: { label: 'MusicBrainz', color: '#ba478f', text: '#ffffff' },
+  imdb: { label: 'IMDb', color: '#f5c518', text: '#1a1a1a' },
+  tvdb: { label: 'TVDB', color: '#4fc3f7', text: '#102027' },
+  tencentvideo: { label: '腾讯视频', color: '#ff7a00', text: '#ffffff' },
+  bilibili: { label: '哔哩哔哩', color: '#00aeec', text: '#ffffff' },
+  cctv: { label: 'CCTV', color: '#d9262c', text: '#ffffff' },
+  mangguo: { label: '芒果TV', color: '#ff5f00', text: '#ffffff' },
+  bangumidaily: { label: 'Bangumi每日放送', color: '#f09199', text: '#3b1d1d' },
+  migu: { label: '咪咕视频', color: '#0090ff', text: '#ffffff' },
+  iqiyi: { label: '爱奇艺', color: '#00be06', text: '#ffffff' },
+}
+const MUSIC_MODE_OPTIONS = [
+  { value: 'chart', label: '热门榜单' },
+  { value: 'fresh', label: '新发行' },
 ]
-const SOURCE_META = Object.fromEntries(SOURCE_OPTIONS.map(item => [item.value, item]))
+const MUSIC_ENTITY_OPTIONS = [
+  { value: 'recording', label: '热门单曲' },
+  { value: 'album', label: '热门专辑' },
+]
+const MUSIC_RANGE_OPTIONS = [
+  { value: 'this_week', label: '本周' },
+  { value: 'this_month', label: '本月' },
+  { value: 'this_year', label: '今年' },
+  { value: 'week', label: '过去一周' },
+  { value: 'month', label: '过去一月' },
+  { value: 'quarter', label: '过去一季' },
+  { value: 'half_yearly', label: '过去半年' },
+  { value: 'year', label: '过去一年' },
+  { value: 'all_time', label: '全部时间' },
+]
+const MUSIC_CHART_SORTS = [
+  { value: 'listen_count.desc', label: '收听最多' },
+  { value: 'listen_count.asc', label: '收听最少' },
+]
+const MUSIC_FRESH_SORTS = [
+  { value: 'release_date', label: '发布日期' },
+  { value: 'artist_credit_name', label: '艺人' },
+  { value: 'release_name', label: '发行名称' },
+]
+const MUSIC_SCOPE_OPTIONS = [
+  { value: 'all', label: '全部' },
+  { value: 'past', label: '已发行' },
+  { value: 'future', label: '即将发行' },
+]
+const MUSIC_DAYS_OPTIONS = [7, 14, 30, 60, 90].map(days => ({ value: days, label: `${days} 天` }))
+const MUSIC_COVER_OPTIONS = [
+  { value: 'all', label: '全部' },
+  { value: 'with_cover', label: '仅有封面' },
+]
 
 const MOVIE_GENRES = [
   { id: 12, label: '冒险' },
@@ -187,18 +228,27 @@ const canSubscribe = computed(() => Boolean(sdk.value?.subscriptions && typeof s
 const keyword = ref('')
 // 来源为单选，默认 TheMovieDb；空字符串表示全部来源
 const selectedSource = ref('themoviedb')
+const sourceOptions = ref(
+  BUILTIN_DISCOVER_ORDER.map(value => ({
+    value,
+    ...SOURCE_META_FALLBACK[value],
+  })),
+)
 const extraSources = ref([])
 let extraSourcesPromise = null
-const EXTRA_SOURCE_PREFIXES = new Set(['tencentvideo', 'bilibili', 'cctv', 'mangguo', 'migu', 'iqiyi'])
+const EXTRA_SOURCE_PREFIXES = new Set(['tencentvideo', 'bilibili', 'cctv', 'mangguo', 'bangumidaily', 'migu', 'iqiyi'])
+const BUILTIN_BROWSE_SOURCES = new Set(['themoviedb', 'douban', 'bangumi', 'anilist', 'musicbrainz'])
 const BROWSE_TAGS = {
   themoviedb: 'TheMovieDb 热门',
   douban: '豆瓣默认片单',
   bangumi: 'Bangumi 默认片单',
   anilist: 'AniList 热门',
+  musicbrainz: 'MusicBrainz 热门榜单',
   tencentvideo: '腾讯视频片单',
   bilibili: '哔哩哔哩片单',
   cctv: 'CCTV 片单',
   mangguo: '芒果TV 片单',
+  bangumidaily: 'Bangumi每日放送',
   migu: '咪咕视频片单',
   iqiyi: '爱奇艺片单',
 }
@@ -234,6 +284,16 @@ const anilistState = reactive({
   status: '',
   country: '',
 })
+const musicState = reactive({
+  mode: 'chart',
+  entity: 'album',
+  range_name: 'this_month',
+  sort_by: 'listen_count.desc',
+  fresh_sort: 'release_date',
+  fresh_scope: 'all',
+  days: 14,
+  cover: 'all',
+})
 const extraFilterModels = reactive({})
 const extraSourceDefaults = reactive({})
 
@@ -243,21 +303,59 @@ let browseSeq = 0
 
 const browseTag = computed(() => {
   const source = selectedSource.value || 'themoviedb'
+  if (source === 'musicbrainz') {
+    return musicState.mode === 'fresh' ? 'MusicBrainz 新发行' : 'MusicBrainz 热门榜单'
+  }
   return BROWSE_TAGS[source] || `${sourceMeta(source).label} 默认片单`
+})
+
+const musicFilterGroups = computed(() => {
+  const groups = [{ key: 'mode', label: '模式', options: MUSIC_MODE_OPTIONS }]
+  if (musicState.mode === 'fresh') {
+    groups.push(
+      { key: 'fresh_sort', label: '排序', options: MUSIC_FRESH_SORTS },
+      { key: 'fresh_scope', label: '范围', options: MUSIC_SCOPE_OPTIONS },
+      { key: 'days', label: '天数', options: MUSIC_DAYS_OPTIONS },
+    )
+  } else {
+    groups.push(
+      { key: 'entity', label: '榜单', options: MUSIC_ENTITY_OPTIONS },
+      { key: 'range_name', label: '周期', options: MUSIC_RANGE_OPTIONS },
+      { key: 'sort_by', label: '排序', options: MUSIC_CHART_SORTS },
+    )
+  }
+  groups.push({ key: 'cover', label: '封面', options: MUSIC_COVER_OPTIONS })
+  return groups
 })
 
 const currentGenreOptions = computed(() => (filterType.value === 'tvs' ? TV_GENRES : MOVIE_GENRES))
 const currentSortOptions = computed(() => (filterType.value === 'tvs' ? TV_SORTS : MOVIE_SORTS))
 
 const showTmdbFilters = computed(() =>
-  isSearchResult.value || !selectedSource.value || selectedSource.value === 'themoviedb',
+  !selectedSource.value || selectedSource.value === 'themoviedb'
+  || (isSearchResult.value && selectedSource.value !== 'musicbrainz'),
 )
-const isExtraSelected = computed(() => EXTRA_SOURCE_PREFIXES.has(selectedSource.value))
+
+function findExtraSource(source, list = extraSources.value) {
+  const target = String(source || '').toLowerCase()
+  if (!target) return null
+  return (list || []).find(item => {
+    const candidates = [item?.mediaid_prefix, item?.media_source, item?.name]
+      .map(value => String(value || '').trim().toLowerCase())
+    return candidates.includes(target)
+  }) || null
+}
+
+const isExtraSelected = computed(() => {
+  const source = selectedSource.value
+  if (!source || BUILTIN_BROWSE_SOURCES.has(source)) return false
+  return EXTRA_SOURCE_PREFIXES.has(source) || Boolean(findExtraSource(source))
+})
 
 const currentExtraSource = computed(() => {
   const source = selectedSource.value
-  if (!EXTRA_SOURCE_PREFIXES.has(source)) return null
-  return extraSources.value.find(item => String(item.mediaid_prefix || '') === source) || null
+  if (!source || BUILTIN_BROWSE_SOURCES.has(source)) return null
+  return findExtraSource(source) || null
 })
 
 // 将探索源返回的 filter_ui 展开为标签 + 胶囊组，供插件页面直接渲染
@@ -293,17 +391,44 @@ function normalizeFilterUi(ui, model) {
     if (typeof node !== 'object' || node.component === 'VChipGroup') return
     const children = Array.isArray(node.content) ? node.content : []
     const chipGroup = children.find(child => child && child.component === 'VChipGroup')
-    if (chipGroup) {
+    const switchNode = children.find(child => child && child.component === 'VSwitch')
+    const sliderNode = children.find(child => child && child.component === 'VSlider')
+    if (chipGroup || switchNode || sliderNode) {
       if (!evaluateShowExpression(node.props?.show, model)) return
-      const modelName = chipGroup.props?.model
       const label = extractLabelText(node)
-      const chips = (chipGroup.content || [])
-        .filter(chip => chip && chip.component === 'VChip')
-        .map(chip => ({
-          value: chip.props?.value,
-          text: chip.text ?? chip.props?.text ?? '',
-        }))
-      if (modelName && chips.length) rows.push({ label, model: modelName, chips })
+      if (chipGroup) {
+        const modelName = chipGroup.props?.model
+        const chips = (chipGroup.content || [])
+          .filter(chip => chip && chip.component === 'VChip')
+          .map(chip => ({
+            value: chip.props?.value,
+            text: chip.text ?? chip.props?.text ?? '',
+          }))
+        if (modelName && chips.length) rows.push({ type: 'chips', label, model: modelName, chips })
+        return
+      }
+      const switchModel = switchNode?.props?.model
+      const sliderProps = sliderNode?.props
+      if (switchModel || sliderProps?.model) {
+        rows.push({
+          type: 'control',
+          label,
+          switch: switchModel
+            ? {
+                model: switchModel,
+                label: switchNode?.props?.label ?? switchNode?.props?.text ?? '启用',
+              }
+            : null,
+          slider: sliderProps?.model
+            ? {
+                model: sliderProps.model,
+                min: Number(sliderProps.min ?? 0),
+                max: Number(sliderProps.max ?? 10),
+                step: Number(sliderProps.step ?? 1),
+              }
+            : null,
+        })
+      }
       return
     }
     children.forEach(visit)
@@ -383,6 +508,34 @@ function selectBuiltinFilter(group, option) {
   void loadBrowse(true)
 }
 
+function selectMusicFilter(key, value) {
+  musicState[key] = value
+  if (!isSearchResult.value) {
+    void loadBrowse(true)
+  }
+}
+
+function updateExtraSlider(modelName, rawValue) {
+  const source = selectedSource.value
+  const model = extraFilterModels[source]
+  if (!model) return
+  const value = Number(rawValue)
+  if (Number.isFinite(value)) model[modelName] = value
+}
+
+function toggleExtraSwitch(modelName, checked) {
+  const source = selectedSource.value
+  const model = extraFilterModels[source]
+  if (!model) return
+  model[modelName] = Boolean(checked)
+  void loadBrowse(true)
+}
+
+function extraModelValue(modelName) {
+  const source = selectedSource.value
+  return extraFilterModels[source]?.[modelName]
+}
+
 function selectExtraFilter(modelName, value) {
   const source = selectedSource.value
   const model = extraFilterModels[source]
@@ -403,12 +556,54 @@ function selectExtraFilter(modelName, value) {
 }
 
 function sourceMeta(source) {
-  return SOURCE_META[source] || {
-    value: source,
-    label: source || '未知来源',
-    color: '#607d8b',
-    text: '#ffffff',
+  const key = String(source || '').toLowerCase()
+  const known = SOURCE_META_FALLBACK[key] || {}
+  const option = sourceOptions.value.find(item => String(item.value || '').toLowerCase() === key)
+  return {
+    value: key,
+    label: option?.label || known.label || key || '未知来源',
+    color: option?.color || known.color || '#607d8b',
+    text: option?.text || known.text || '#ffffff',
   }
+}
+
+function buildSourceOptions(catalog, extras) {
+  const catalogList = Array.isArray(catalog) ? catalog : []
+  const builtins = []
+  for (const value of BUILTIN_DISCOVER_ORDER) {
+    const found = catalogList.find(item => String(item?.media_source || '').toLowerCase() === value)
+    if (catalogList.length > 0 && !found) continue
+    const known = SOURCE_META_FALLBACK[value] || {}
+    builtins.push({
+      value,
+      label: found?.name || known.label || value,
+      color: known.color || '#607d8b',
+      text: known.text || '#ffffff',
+    })
+  }
+  const builtinTabs = builtins.length > 0
+    ? builtins
+    : BUILTIN_DISCOVER_ORDER.map(value => ({
+        value,
+        ...SOURCE_META_FALLBACK[value],
+      }))
+  const seen = new Set(builtinTabs.map(item => item.value.toLowerCase()))
+  const nextExtras = []
+  for (const item of Array.isArray(extras) ? extras : []) {
+    const value = String(item?.mediaid_prefix || item?.media_source || '').trim()
+    if (!value) continue
+    const key = value.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const known = SOURCE_META_FALLBACK[key] || {}
+    nextExtras.push({
+      value,
+      label: String(item?.name || known.label || value),
+      color: known.color || '#607d8b',
+      text: known.text || '#ffffff',
+    })
+  }
+  return [...builtinTabs, ...nextExtras]
 }
 
 function badgeStyle(source) {
@@ -482,7 +677,13 @@ function groupFromMedia(media) {
   const { ids, names } = normalizeMediaGenres(media)
   const dateText = String(media?.release_date || media?.first_air_date || '').trim()
   const yearText = media?.year ? String(media.year) : dateText.slice(0, 4)
-  const typeLabel = normalizeTypeLabel(media?.type)
+  const isMusic = source === 'musicbrainz' || Boolean(media?.music_type)
+  const musicType = isMusic ? String(media?.music_type || '').toLowerCase() : ''
+  const musicTypeLabels = { album: '专辑', recording: '单曲', artist: '艺人', release_group: '专辑' }
+  const typeLabel = isMusic
+    ? musicTypeLabels[musicType] || (String(media?.type || '') === '音乐' ? '音乐' : normalizeTypeLabel(media?.type) || '音乐')
+    : normalizeTypeLabel(media?.type)
+  const payloadType = isMusic ? String(media?.type || '音乐') : (typeLabel || media?.type || null)
   const sourceInfo = {
     media_source: source,
     media_id: String(mediaId ?? ''),
@@ -490,15 +691,15 @@ function groupFromMedia(media) {
     title: media?.title || media?.name || '',
     original_title: media?.original_title || media?.original_name || '',
     year: yearText || null,
-    type: typeLabel || media?.type || null,
-    poster_path: media?.poster_path || null,
+    type: payloadType,
+    poster_path: media?.cover_url || media?.poster_path || null,
     vote_average: media?.vote_average ?? null,
     overview: media?.overview || null,
     media: {
       ...media,
       media_source: source,
       media_id: String(mediaId ?? ''),
-      type: typeLabel || media?.type,
+      type: payloadType,
       title: media?.title || media?.name || '',
       year: yearText || undefined,
     },
@@ -509,7 +710,9 @@ function groupFromMedia(media) {
     original_title: sourceInfo.original_title || null,
     year: yearText || null,
     type: typeLabel || null,
-    poster_path: media?.poster_path || null,
+    music_type: musicType || null,
+    is_music: isMusic,
+    poster_path: media?.cover_url || media?.poster_path || null,
     vote_average: media?.vote_average ?? null,
     overview: media?.overview || null,
     genres: names,
@@ -566,11 +769,15 @@ const filteredResults = computed(() => {
   let list = results.value
   const selected = selectedSource.value
   if (selected) {
+    const aliases = new Set([String(selected).toLowerCase()])
+    const extra = findExtraSource(selected)
+    if (extra?.media_source) aliases.add(String(extra.media_source).toLowerCase())
+    if (extra?.mediaid_prefix) aliases.add(String(extra.mediaid_prefix).toLowerCase())
     list = list.filter(group =>
-      (group.sources || []).some(source => source.media_source === selected),
+      (group.sources || []).some(source => aliases.has(String(source.media_source || '').toLowerCase())),
     )
   }
-  if (!isSearchResult.value) return list
+  if (!isSearchResult.value || selected === 'musicbrainz') return list
 
   const expectedType = filterType.value === 'tvs' ? '电视剧' : '电影'
   list = list.filter(group => {
@@ -624,6 +831,10 @@ function statusQueryForGroup(group) {
     title: group.title || undefined,
     year: group.year ? String(group.year) : undefined,
     mtype: group.type || undefined,
+  }
+  if (group.is_music) {
+    query.mtype = '音乐'
+    query.music_type = group.music_type || primary.media?.music_type || 'recording'
   }
   const source = primary.media_source
   const mediaId = primary.media_id
@@ -755,6 +966,20 @@ async function ensureExtraSources() {
   return extraSourcesPromise
 }
 
+async function loadSourceOptions() {
+  const [catalogResult, extraResult] = await Promise.allSettled([
+    props.api.get('media/source'),
+    ensureExtraSources(),
+  ])
+  const catalog = catalogResult.status === 'fulfilled'
+    ? extractListPayload(catalogResult.value)
+    : []
+  const extras = extraResult.status === 'fulfilled' && Array.isArray(extraResult.value)
+    ? extraResult.value
+    : []
+  sourceOptions.value = buildSourceOptions(catalog, extras)
+}
+
 function buildBuiltinBrowseRequest(source, page) {
   if (source === 'themoviedb') {
     return {
@@ -812,6 +1037,26 @@ function buildBuiltinBrowseRequest(source, page) {
       },
     }
   }
+  if (source === 'musicbrainz') {
+    const params = {
+      count: 30,
+      media_source: 'musicbrainz',
+      with_cover: musicState.cover === 'with_cover',
+      mode: musicState.mode,
+      page,
+    }
+    if (musicState.mode === 'fresh') {
+      params.sort = musicState.fresh_sort
+      params.days = musicState.days
+      params.past = musicState.fresh_scope !== 'future'
+      params.future = musicState.fresh_scope !== 'past'
+    } else {
+      params.entity = musicState.entity
+      params.range_name = musicState.range_name
+      params.sort_by = musicState.sort_by
+    }
+    return { endpoint: 'music/explore', params }
+  }
   throw new Error('该来源暂无默认榜单，请输入片名搜索')
 }
 
@@ -837,10 +1082,10 @@ async function loadBrowse(reset = true) {
     const source = selectedSource.value || 'themoviedb'
     let endpoint
     let params
-    if (EXTRA_SOURCE_PREFIXES.has(source)) {
+    if (!BUILTIN_BROWSE_SOURCES.has(source)) {
       const sources = await ensureExtraSources()
       if (seq !== browseSeq) return
-      const extra = sources.find(item => String(item.mediaid_prefix || '') === source)
+      const extra = findExtraSource(source, sources)
       if (!extra || !extra.api_path) {
         results.value = []
         total.value = 0
@@ -1018,6 +1263,7 @@ async function openSourceDetail(source) {
 }
 
 onMounted(() => {
+  void loadSourceOptions()
   void loadBrowse(true)
 })
 </script>
@@ -1059,7 +1305,7 @@ onMounted(() => {
           全部来源
         </button>
         <button
-          v-for="item in SOURCE_OPTIONS"
+          v-for="item in sourceOptions"
           :key="item.value"
           type="button"
           class="es-filter-chip"
@@ -1172,26 +1418,77 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-else-if="isExtraSelected && currentExtraFilterRows.length" class="es-filter-rows">
+      <div v-else-if="selectedSource === 'musicbrainz' && !isSearchResult" class="es-filter-rows">
         <div
-          v-for="row in currentExtraFilterRows"
-          :key="`${row.model}:${row.label}`"
+          v-for="group in musicFilterGroups"
+          :key="group.key"
           class="es-filter-row"
         >
-          <span class="es-filter-label">{{ row.label }}</span>
+          <span class="es-filter-label">{{ group.label }}</span>
           <div class="es-filter-chips">
             <button
-              v-for="chip in row.chips"
-              :key="String(chip.value)"
+              v-for="option in group.options"
+              :key="String(option.value)"
               type="button"
               class="es-filter-chip"
-              :class="{ active: String((extraFilterModels[selectedSource] || {})[row.model] ?? '') === String(chip.value ?? '') }"
-              @click="selectExtraFilter(row.model, chip.value)"
+              :class="{ active: String(musicState[group.key] ?? '') === String(option.value ?? '') }"
+              @click="selectMusicFilter(group.key, option.value)"
             >
-              {{ chip.text }}
+              {{ option.label }}
             </button>
           </div>
         </div>
+      </div>
+
+      <div v-else-if="isExtraSelected && currentExtraFilterRows.length" class="es-filter-rows">
+        <template
+          v-for="row in currentExtraFilterRows"
+          :key="`${row.type}:${row.model || ''}:${row.label}:${row.switch?.model || ''}:${row.slider?.model || ''}`"
+        >
+          <div v-if="row.type === 'control'" class="es-filter-row">
+            <span class="es-filter-label">{{ row.label }}</span>
+            <div class="es-rating-filter">
+              <label
+                v-if="row.switch"
+                class="es-filter-chip es-inline-check"
+                :class="{ active: Boolean(extraModelValue(row.switch.model)) }"
+              >
+                <input
+                  type="checkbox"
+                  :checked="Boolean(extraModelValue(row.switch.model))"
+                  @change="toggleExtraSwitch(row.switch.model, $event.target.checked)"
+                />
+                {{ row.switch.label }}
+              </label>
+              <input
+                v-if="row.slider"
+                class="es-rating-slider"
+                type="range"
+                :min="row.slider.min"
+                :max="row.slider.max"
+                :step="row.slider.step"
+                :value="Number(extraModelValue(row.slider.model) ?? row.slider.min)"
+                @input="updateExtraSlider(row.slider.model, $event.target.value)"
+                @change="loadBrowse(true)"
+              />
+            </div>
+          </div>
+          <div v-else class="es-filter-row">
+            <span class="es-filter-label">{{ row.label }}</span>
+            <div class="es-filter-chips">
+              <button
+                v-for="chip in row.chips"
+                :key="String(chip.value)"
+                type="button"
+                class="es-filter-chip"
+                :class="{ active: String(extraModelValue(row.model) ?? '') === String(chip.value ?? '') }"
+                @click="selectExtraFilter(row.model, chip.value)"
+              >
+                {{ chip.text }}
+              </button>
+            </div>
+          </div>
+        </template>
       </div>
 
       <div v-else-if="builtinSourceFilterGroups.length" class="es-filter-rows">
@@ -1612,6 +1909,18 @@ onMounted(() => {
   color: inherit;
   font-size: 12px;
   outline: none;
+}
+
+.es-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.es-inline-check input {
+  margin: 0;
+  accent-color: #7c4dff;
 }
 
 .es-browse-tag {
