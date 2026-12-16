@@ -263,6 +263,9 @@ const total = ref(0)
 const activeGroup = ref(null)
 const feedback = ref('')
 const brokenPosters = ref(new Set())
+const posterRetries = ref({})
+const posterRetryTimers = new Map()
+const MAX_POSTER_RETRIES = 3
 const libraryStatus = ref({})
 const subscribingKeys = ref(new Set())
 const siteDialogOpen = ref(false)
@@ -649,6 +652,41 @@ function posterUrl(path) {
   }
   if (value.startsWith('/')) return `https://image.tmdb.org/t/p/w500${value}`
   return value
+}
+
+function posterSrc(key, path) {
+  const url = posterUrl(path)
+  if (!url) return ''
+  const attempt = Number(posterRetries.value[key] || 0)
+  if (attempt <= 0) return url
+  const separator = url.includes('?') ? '&' : '?'
+  return `${url}${separator}poster_retry=${attempt}`
+}
+
+function resetPosterState() {
+  for (const timer of posterRetryTimers.values()) clearTimeout(timer)
+  posterRetryTimers.clear()
+  brokenPosters.value = new Set()
+  posterRetries.value = {}
+}
+
+function handlePosterError(key) {
+  if (!key || posterRetryTimers.has(key)) return
+  const attempt = Number(posterRetries.value[key] || 0)
+  if (attempt >= MAX_POSTER_RETRIES) {
+    const next = new Set(brokenPosters.value)
+    next.add(key)
+    brokenPosters.value = next
+    return
+  }
+  const timer = setTimeout(() => {
+    posterRetryTimers.delete(key)
+    posterRetries.value = {
+      ...posterRetries.value,
+      [key]: attempt + 1,
+    }
+  }, 400 * 2 ** attempt)
+  posterRetryTimers.set(key, timer)
 }
 
 function markPosterBroken(key) {
@@ -1134,6 +1172,7 @@ async function loadBrowse(reset = true) {
     statusSeq += 1
     libraryStatus.value = {}
     statusOverrides.clear()
+    resetPosterState()
     results.value = []
     total.value = 0
     browsePage.value = 1
@@ -1219,6 +1258,7 @@ async function runSearch() {
   statusSeq += 1
   libraryStatus.value = {}
   statusOverrides.clear()
+  resetPosterState()
   loading.value = true
   errorMessage.value = ''
   feedback.value = ''
@@ -1644,6 +1684,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalKeydown)
   window.removeEventListener('focus', handleWindowFocus)
+  resetPosterState()
 })
 </script>
 
@@ -1948,11 +1989,11 @@ onBeforeUnmount(() => {
           <div class="es-poster">
             <img
               v-if="group.poster_path && !brokenPosters.has(group.key)"
-              :src="posterUrl(group.poster_path)"
+              :src="posterSrc(group.key, group.poster_path)"
               :alt="group.title"
               loading="lazy"
               referrerpolicy="no-referrer"
-              @error="markPosterBroken(group.key)"
+              @error="handlePosterError(group.key)"
             />
             <div v-else class="es-poster-empty">
               <svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor" aria-hidden="true">
@@ -2052,10 +2093,10 @@ onBeforeUnmount(() => {
           <div class="es-modal-poster">
             <img
               v-if="activeGroup.poster_path && !brokenPosters.has(`modal:${activeGroup.key}`)"
-              :src="posterUrl(activeGroup.poster_path)"
+              :src="posterSrc(`modal:${activeGroup.key}`, activeGroup.poster_path)"
               :alt="activeGroup.title"
               referrerpolicy="no-referrer"
-              @error="markPosterBroken(`modal:${activeGroup.key}`)"
+              @error="handlePosterError(`modal:${activeGroup.key}`)"
             />
             <div v-else class="es-poster-empty">
               <svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor" aria-hidden="true">
