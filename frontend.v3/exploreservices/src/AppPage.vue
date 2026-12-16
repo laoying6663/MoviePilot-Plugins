@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 const props = defineProps({
   api: { type: Object, default: () => ({}) },
@@ -231,6 +231,8 @@ const canSubscribe = computed(() => Boolean(sdk.value?.subscriptions && typeof s
 const keyword = ref('')
 // 来源为单选，默认 TheMovieDb；空字符串表示全部来源
 const selectedSource = ref('themoviedb')
+const pageRef = ref(null)
+const loadMoreSentinel = ref(null)
 const sourceOptions = ref(
   BUILTIN_DISCOVER_ORDER.map(value => ({
     value,
@@ -313,6 +315,16 @@ let statusSeq = 0
 let browseSeq = 0
 let siteLookupSeq = 0
 let detailOpenSeq = 0
+let browseResetInFlight = false
+let searchInFlight = false
+let browseLoadFailed = false
+let loadMoreObserver = null
+const scrollSnapshot = { windowY: 0, containerTop: null }
+let scrollContainerEl
+let persistTimer = null
+let applyScrollTimer = null
+const AUTO_LOAD_MARGIN = 600
+const STATE_STORAGE_PREFIX = 'mp-explore-services-selfuse:v1'
 const statusOverrides = new Map()
 const siteCache = new Map()
 const siteRequests = new Map()
@@ -1165,9 +1177,13 @@ function buildBuiltinBrowseRequest(source, page) {
 
 async function loadBrowse(reset = true) {
   if (!reset && loading.value) return
+  if (!reset && (browseLoadFailed || !browseHasMore.value)) return
   const seq = ++browseSeq
   const page = reset ? 1 : browsePage.value + 1
   if (reset) {
+    browseResetInFlight = true
+    searchInFlight = false
+    browseLoadFailed = false
     requestSeq += 1
     statusSeq += 1
     libraryStatus.value = {}
@@ -1235,14 +1251,22 @@ async function loadBrowse(reset = true) {
     total.value = results.value.length
     browseHasMore.value = rows.length >= (source === 'themoviedb' || source === 'musicbrainz' ? 20 : 10)
       && (reset || appendedCount > 0)
+    browseLoadFailed = false
     searched.value = true
     void loadLibraryStatuses(results.value)
   } catch (error) {
     if (seq !== browseSeq) return
+    if (!reset) browseLoadFailed = true
     errorMessage.value = formatError(error)
     searched.value = true
   } finally {
-    if (seq === browseSeq) loading.value = false
+    if (seq === browseSeq) {
+      loading.value = false
+      if (reset) browseResetInFlight = false
+      if (!isSearchResult.value && browseHasMore.value && !browseLoadFailed) {
+        void autoLoadBrowseIfNeeded()
+      }
+    }
   }
 }
 
@@ -1255,11 +1279,14 @@ async function runSearch() {
   if (loading.value) return
   const seq = ++requestSeq
   browseSeq += 1
+  browseResetInFlight = false
+  browseLoadFailed = false
   statusSeq += 1
   libraryStatus.value = {}
   statusOverrides.clear()
   resetPosterState()
   loading.value = true
+  searchInFlight = true
   errorMessage.value = ''
   feedback.value = ''
   isSearchResult.value = true
@@ -1289,7 +1316,10 @@ async function runSearch() {
     total.value = 0
     searched.value = true
   } finally {
-    if (seq === requestSeq) loading.value = false
+    if (seq === requestSeq) {
+      loading.value = false
+      searchInFlight = false
+    }
   }
 }
 
@@ -1308,6 +1338,7 @@ function sourceMediaDetailPayload(source, group = activeGroup.value) {
 }
 
 async function openGroup(group) {
+  rememberScrollPosition()
   const seq = ++detailOpenSeq
   const sources = group?.sources || []
   if (sources.length === 1 && canOpenDetail.value) {
@@ -1453,6 +1484,7 @@ function toggleSiteDialogSite(siteId) {
 }
 
 async function runResourceSearch(group, sites = null) {
+  rememberScrollPosition()
   try {
     const options = { media: primaryMediaPayload(group) }
     if (Array.isArray(sites)) options.sites = sites
@@ -1474,6 +1506,7 @@ function confirmSiteDialogSearch() {
 }
 
 async function searchResources(group) {
+  rememberScrollPosition()
   if (!canSearchResources.value) {
     notifyHost('当前宿主版本不支持资源搜索')
     return
@@ -1567,6 +1600,7 @@ function refreshGroupStatus(group) {
 }
 
 async function subscribeGroup(group) {
+  rememberScrollPosition()
   if (!canSubscribe.value) {
     notifyHost('当前宿主版本不支持订阅')
     return
@@ -1644,6 +1678,7 @@ async function subscribeGroup(group) {
 }
 
 async function openSourceDetail(source) {
+  rememberScrollPosition()
   if (!canOpenDetail.value || !activeGroup.value) return
   feedback.value = ''
   try {
@@ -1674,22 +1709,301 @@ function handleWindowFocus() {
   selectedSiteIdsCache = null
 }
 
+function stateStorageKey() {
+  return `${STATE_STORAGE_PREFIX}:${props.pluginId || 'default'}:${props.navKey || 'search'}`
+}
+
+function applyReactiveSnapshot(target, source) {
+  if (!source || typeof source !== 'object') return
+  for (const key of Object.keys(target)) {
+    if (source[key] !== undefined) target[key] = source[key]
+  }
+}
+
+function replaceFilterModels(target, source) {
+  for (const key of Object.keys(target)) delete target[key]
+  if (!source || typeof source !== 'object') return
+  for (const [key, value] of Object.entries(source)) {
+    if (value && typeof value === 'object') {
+      try {
+        target[key] = JSON.parse(JSON.stringify(value))
+      } catch (error) {
+        target[key] = value
+      }
+    } else {
+      target[key] = value
+    }
+  }
+}
+
+function resolveScrollContainer() {
+  if (scrollContainerEl !== undefined) return scrollContainerEl
+  scrollContainerEl = null
+  if (typeof window === 'undefined') return null
+  let el = pageRef.value?.parentElement
+  while (el && el !== document.body && el !== document.documentElement) {
+    const overflowY = window.getComputedStyle(el).overflowY
+    if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
+      scrollContainerEl = el
+      break
+    }
+    el = el.parentElement
+  }
+  return scrollContainerEl
+}
+
+function rememberScrollPosition() {
+  if (typeof window === 'undefined') return
+  const container = resolveScrollContainer()
+  scrollSnapshot.windowY = Math.max(
+    0,
+    Number(window.scrollY || document.documentElement?.scrollTop || document.body?.scrollTop || 0),
+  )
+  scrollSnapshot.containerTop = container ? container.scrollTop : null
+}
+
+function handlePageScroll() {
+  rememberScrollPosition()
+}
+
+function restoreScrollPosition(scroll) {
+  if (!scroll || typeof window === 'undefined') return
+  const targetY = Math.max(0, Number(scroll.windowY) || 0)
+  const targetContainerTop = scroll.containerTop === null || scroll.containerTop === undefined
+    ? null
+    : Math.max(0, Number(scroll.containerTop) || 0)
+  if (targetY <= 0 && (!targetContainerTop || targetContainerTop <= 0)) return
+  let frames = 0
+  const apply = () => {
+    const container = resolveScrollContainer()
+    if (container && targetContainerTop !== null) container.scrollTop = targetContainerTop
+    if (targetY > 0) window.scrollTo(0, targetY)
+    rememberScrollPosition()
+  }
+  const reapplyIfLost = () => {
+    const liveY = Math.max(0, Number(window.scrollY || 0))
+    const liveContainerTop = resolveScrollContainer()?.scrollTop ?? 0
+    const windowLost = targetY > 0 && liveY < targetY - 2
+    const containerLost = Boolean(targetContainerTop && liveContainerTop < targetContainerTop - 2)
+    if (windowLost || containerLost) apply()
+  }
+  apply()
+  const step = () => {
+    if (frames >= 2) return
+    frames += 1
+    requestAnimationFrame(() => {
+      reapplyIfLost()
+      step()
+    })
+  }
+  step()
+  if (applyScrollTimer) clearTimeout(applyScrollTimer)
+  applyScrollTimer = setTimeout(() => {
+    applyScrollTimer = null
+    reapplyIfLost()
+  }, 120)
+}
+
+function buildStatePayload() {
+  const unstable = loading.value && (browseResetInFlight || searchInFlight)
+  const pendingSearch = unstable && Boolean(String(keyword.value || '').trim())
+  return {
+    v: 1,
+    savedAt: Date.now(),
+    keyword: keyword.value,
+    selectedSource: selectedSource.value,
+    sourceOptions: sourceOptions.value,
+    filterType: filterType.value,
+    sortBy: sortBy.value,
+    filterGenre: filterGenre.value,
+    filterLanguage: filterLanguage.value,
+    minScore: minScore.value,
+    minVotes: minVotes.value,
+    doubanState: { ...doubanState },
+    bangumiState: { ...bangumiState },
+    anilistState: { ...anilistState },
+    musicState: { ...musicState },
+    extraFilterModels: JSON.parse(JSON.stringify(extraFilterModels)),
+    extraSourceDefaults: JSON.parse(JSON.stringify(extraSourceDefaults)),
+    results: unstable ? [] : results.value,
+    total: unstable ? 0 : total.value,
+    browsePage: unstable ? 1 : browsePage.value,
+    browseHasMore: unstable ? false : browseHasMore.value,
+    isSearchResult: unstable ? pendingSearch : isSearchResult.value,
+    searched: unstable ? false : searched.value,
+    scroll: { ...scrollSnapshot },
+  }
+}
+
+function persistState() {
+  if (typeof sessionStorage === 'undefined') return
+  try {
+    sessionStorage.setItem(stateStorageKey(), JSON.stringify(buildStatePayload()))
+  } catch (error) {
+    // 存储不可用或超过配额时忽略，不影响页面使用
+  }
+}
+
+function schedulePersistState() {
+  if (typeof window === 'undefined') return
+  if (persistTimer) clearTimeout(persistTimer)
+  persistTimer = window.setTimeout(() => {
+    persistTimer = null
+    persistState()
+  }, 300)
+}
+
+function restoreState() {
+  if (typeof sessionStorage === 'undefined') return null
+  let data
+  try {
+    const raw = sessionStorage.getItem(stateStorageKey())
+    if (!raw) return null
+    data = JSON.parse(raw)
+  } catch (error) {
+    return null
+  }
+  if (!data || typeof data !== 'object' || data.v !== 1) return null
+  keyword.value = typeof data.keyword === 'string' ? data.keyword : ''
+  selectedSource.value = typeof data.selectedSource === 'string' ? data.selectedSource : 'themoviedb'
+  if (Array.isArray(data.sourceOptions) && data.sourceOptions.length > 0) {
+    sourceOptions.value = data.sourceOptions
+  }
+  filterType.value = data.filterType === 'tvs' ? 'tvs' : 'movies'
+  sortBy.value = typeof data.sortBy === 'string' && data.sortBy ? data.sortBy : 'popularity.desc'
+  filterGenre.value = data.filterGenre === undefined || data.filterGenre === null
+    ? ''
+    : String(data.filterGenre)
+  filterLanguage.value = typeof data.filterLanguage === 'string' ? data.filterLanguage : ''
+  minScore.value = Number.isFinite(Number(data.minScore)) ? Number(data.minScore) : 0
+  minVotes.value = Number.isFinite(Number(data.minVotes)) ? Number(data.minVotes) : 10
+  applyReactiveSnapshot(doubanState, data.doubanState)
+  applyReactiveSnapshot(bangumiState, data.bangumiState)
+  applyReactiveSnapshot(anilistState, data.anilistState)
+  applyReactiveSnapshot(musicState, data.musicState)
+  replaceFilterModels(extraFilterModels, data.extraFilterModels)
+  replaceFilterModels(extraSourceDefaults, data.extraSourceDefaults)
+  results.value = Array.isArray(data.results) ? data.results : []
+  total.value = Number.isFinite(Number(data.total)) ? Number(data.total) : results.value.length
+  browsePage.value = Number.isFinite(Number(data.browsePage)) && Number(data.browsePage) >= 1
+    ? Math.floor(Number(data.browsePage))
+    : 1
+  browseHasMore.value = Boolean(data.browseHasMore)
+  isSearchResult.value = Boolean(data.isSearchResult)
+  searched.value = Boolean(data.searched)
+  const scroll = data.scroll && typeof data.scroll === 'object' ? data.scroll : null
+  scrollSnapshot.windowY = Math.max(0, Number(scroll?.windowY) || 0)
+  scrollSnapshot.containerTop = scroll?.containerTop === null || scroll?.containerTop === undefined
+    ? null
+    : Math.max(0, Number(scroll.containerTop) || 0)
+  return { hasResults: searched.value, scroll }
+}
+
+function retryBrowseLoad() {
+  browseLoadFailed = false
+  void loadBrowse(false)
+}
+
+function retryBrowseError() {
+  if (results.value.length > 0) retryBrowseLoad()
+  else resetBrowseAndReload()
+}
+
+async function autoLoadBrowseIfNeeded() {
+  if (typeof window === 'undefined') return
+  if (isSearchResult.value || !browseHasMore.value || loading.value || browseLoadFailed || !searched.value) return
+  await nextTick()
+  if (isSearchResult.value || !browseHasMore.value || loading.value || browseLoadFailed || !searched.value) return
+  const sentinel = loadMoreSentinel.value
+  if (!sentinel) return
+  const rect = sentinel.getBoundingClientRect()
+  const viewportHeight = window.innerHeight || document.documentElement?.clientHeight || 0
+  if (rect.top <= viewportHeight + AUTO_LOAD_MARGIN) {
+    await loadBrowse(false)
+  }
+}
+
+function setupLoadMoreObserver() {
+  if (typeof IntersectionObserver === 'undefined') return
+  if (loadMoreObserver) loadMoreObserver.disconnect()
+  loadMoreObserver = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) {
+      void autoLoadBrowseIfNeeded()
+    }
+  }, { root: null, rootMargin: `${AUTO_LOAD_MARGIN}px 0px`, threshold: 0 })
+  if (loadMoreSentinel.value) loadMoreObserver.observe(loadMoreSentinel.value)
+}
+
+watch(keyword, schedulePersistState)
+watch(
+  [selectedSource, filterType, sortBy, filterGenre, filterLanguage, minScore, minVotes],
+  schedulePersistState,
+)
+watch([doubanState, bangumiState, anilistState, musicState], schedulePersistState, { deep: true })
+watch([extraFilterModels, extraSourceDefaults], schedulePersistState, { deep: true })
+watch(
+  [results, total, browsePage, browseHasMore, isSearchResult, searched, sourceOptions],
+  schedulePersistState,
+)
+watch(loadMoreSentinel, (el, prev) => {
+  if (!loadMoreObserver) return
+  if (prev) loadMoreObserver.unobserve(prev)
+  if (el) {
+    loadMoreObserver.observe(el)
+    void autoLoadBrowseIfNeeded()
+  }
+})
+
 onMounted(() => {
   window.addEventListener('keydown', handleGlobalKeydown)
   window.addEventListener('focus', handleWindowFocus)
+  window.addEventListener('scroll', handlePageScroll, { passive: true, capture: true })
+  window.addEventListener('pagehide', persistState)
+  resolveScrollContainer()
+  setupLoadMoreObserver()
+  const restored = restoreState()
   void loadSourceOptions()
-  void loadBrowse(true)
+  if (restored) {
+    if (restored.hasResults) {
+      void loadLibraryStatuses(results.value)
+      void nextTick(() => {
+        restoreScrollPosition(restored.scroll)
+        if (!isSearchResult.value) void autoLoadBrowseIfNeeded()
+      })
+    } else if (String(keyword.value || '').trim()) {
+      void runSearch()
+    } else {
+      void loadBrowse(true)
+    }
+  } else {
+    void loadBrowse(true)
+  }
 })
 
 onBeforeUnmount(() => {
+  persistState()
   window.removeEventListener('keydown', handleGlobalKeydown)
   window.removeEventListener('focus', handleWindowFocus)
+  window.removeEventListener('scroll', handlePageScroll, true)
+  window.removeEventListener('pagehide', persistState)
+  if (persistTimer) {
+    clearTimeout(persistTimer)
+    persistTimer = null
+  }
+  if (applyScrollTimer) {
+    clearTimeout(applyScrollTimer)
+    applyScrollTimer = null
+  }
+  if (loadMoreObserver) {
+    loadMoreObserver.disconnect()
+    loadMoreObserver = null
+  }
   resetPosterState()
 })
 </script>
 
 <template>
-  <div class="es-page">
+  <div ref="pageRef" class="es-page">
     <header class="es-header">
       <div class="es-heading">
         <div class="es-heading-icon" aria-hidden="true">
@@ -1949,6 +2263,14 @@ onBeforeUnmount(() => {
         <path :d="ALERT_CIRCLE_PATH" />
       </svg>
       <span>{{ errorMessage }}</span>
+      <button
+        v-if="!isSearchResult"
+        type="button"
+        class="es-error-retry"
+        @click="retryBrowseError"
+      >
+        重试
+      </button>
     </div>
 
     <div v-else-if="loading && results.length === 0" class="es-state">
@@ -2079,11 +2401,12 @@ onBeforeUnmount(() => {
           </div>
         </article>
       </div>
-      <div v-if="!isSearchResult && browseHasMore" class="es-more-wrap">
-        <button type="button" class="es-more-btn" :disabled="loading" @click="loadBrowse(false)">
-          {{ loading ? '加载中…' : '加载更多' }}
-        </button>
-      </div>
+      <div
+        v-if="!isSearchResult"
+        ref="loadMoreSentinel"
+        class="es-load-more-sentinel"
+        aria-hidden="true"
+      ></div>
     </template>
 
     <div v-if="activeGroup" class="es-modal" @click.self="closeGroup">
@@ -2467,26 +2790,20 @@ onBeforeUnmount(() => {
   color: #4fc3f7;
 }
 
-.es-more-wrap {
-  display: flex;
-  justify-content: center;
-  margin-top: 18px;
+.es-load-more-sentinel {
+  width: 100%;
+  height: 1px;
 }
 
-.es-more-btn {
-  padding: 8px 22px;
-  border-radius: 10px;
-  border: 1px solid rgba(22, 177, 255, 0.5);
-  background: rgba(22, 177, 255, 0.12);
-  color: #4fc3f7;
-  cursor: pointer;
-  font-size: 13px;
+.es-error-retry {
+  padding: 4px 12px;
+  border-radius: 8px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
   font-weight: 600;
-}
-
-.es-more-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+  cursor: pointer;
 }
 
 .es-state {
