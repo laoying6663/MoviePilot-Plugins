@@ -325,6 +325,17 @@ let persistTimer = null
 let applyScrollTimer = null
 const AUTO_LOAD_MARGIN = 600
 const STATE_STORAGE_PREFIX = 'mp-explore-services-selfuse:v1'
+const DOCUMENT_MARKER_KEY = '__mp_explore_services_selfuse_doc__'
+const isFirstMountInDocument = (() => {
+  if (typeof window === 'undefined') return true
+  try {
+    if (window[DOCUMENT_MARKER_KEY]) return false
+    window[DOCUMENT_MARKER_KEY] = Date.now()
+    return true
+  } catch (error) {
+    return true
+  }
+})()
 const statusOverrides = new Map()
 const siteCache = new Map()
 const siteRequests = new Map()
@@ -646,6 +657,23 @@ function badgeStyle(source) {
   return { backgroundColor: meta.color, color: meta.text }
 }
 
+function normalizeDoubanImageUrl(value) {
+  try {
+    const parsed = new URL(value)
+    const host = parsed.hostname.toLowerCase()
+    if (
+      host.endsWith('doubanio.com')
+      && (host.startsWith('qnmob') || host.includes('-sign') || parsed.search)
+      && parsed.pathname.includes('/view/photo/')
+    ) {
+      return `https://img3.doubanio.com${parsed.pathname}`
+    }
+  } catch (error) {
+    // 非法 URL 时保持原值，交给后续逻辑处理
+  }
+  return value
+}
+
 function posterUrl(path) {
   if (!path) return ''
   let value = String(path).trim()
@@ -658,6 +686,7 @@ function posterUrl(path) {
   if (/^https?:\/\//i.test(value)) {
     // 豆瓣图片有防盗链，和宿主探索页一样走后端图片代理
     if (value.toLowerCase().includes('doubanio.com')) {
+      value = normalizeDoubanImageUrl(value)
       return `/api/v1/system/img/0?imgurl=${encodeURIComponent(value)}`
     }
     return value.replace('/t/p/original/', '/t/p/w500/')
@@ -1713,6 +1742,20 @@ function stateStorageKey() {
   return `${STATE_STORAGE_PREFIX}:${props.pluginId || 'default'}:${props.navKey || 'search'}`
 }
 
+function clearPersistedStateOnDocumentLoad() {
+  if (typeof sessionStorage === 'undefined') return
+  try {
+    const keys = []
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const key = sessionStorage.key(index)
+      if (key && key.startsWith(STATE_STORAGE_PREFIX)) keys.push(key)
+    }
+    keys.forEach(key => sessionStorage.removeItem(key))
+  } catch (error) {
+    // 存储不可用时忽略
+  }
+}
+
 function applyReactiveSnapshot(target, source) {
   if (!source || typeof source !== 'object') return
   for (const key of Object.keys(target)) {
@@ -1961,6 +2004,9 @@ onMounted(() => {
   window.addEventListener('pagehide', persistState)
   resolveScrollContainer()
   setupLoadMoreObserver()
+  if (isFirstMountInDocument) {
+    clearPersistedStateOnDocumentLoad()
+  }
   const restored = restoreState()
   void loadSourceOptions()
   if (restored) {
