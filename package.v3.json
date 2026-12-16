@@ -91,7 +91,7 @@
     "name": "探索服务聚合（自用版）",
     "description": "统一管理和配置所有探索数据源插件。",
     "labels": "探索",
-    "version": "3.4.8",
+    "version": "3.4.9",
     "icon": "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png",
     "author": "laoying6663, KoWming",
     "plugin_readme": "https://github.com/laoying6663/MoviePilot-Plugins/blob/main/plugins.v3/exploreservicesselfuse/README.md",
@@ -99,6 +99,7 @@
     "release": true,
     "system_version": ">=3.0.0",
     "history": {
+      "v3.4.9": "修复爱奇艺探索源空数据：更新客户端版本与有效默认设备 ID，依次尝试 Cookie 中的设备 ID，风控时自动回退旧版片单接口，Cookie 自动获取支持识别 QC005。",
       "v3.4.8": "联合搜索移除加载更多按钮，改为下滑自动加载下一页；自动记住上次搜索关键词、筛选条件、已加载结果和滚动位置，进入详情或下载返回后恢复原样。",
       "v3.4.7": "修复爱奇艺 Cookie 只粘贴 __dfp 值无法生效的问题，自动补全为 __dfp=值并更新配置提示与教程。",
       "v3.4.6": "修复爱奇艺 Cookie 自动获取卡住：改用宿主浏览器调度和快速页面加载，校验 __dfp，失败时快速回退并补充日志。",

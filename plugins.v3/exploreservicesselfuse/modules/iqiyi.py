@@ -58,14 +58,18 @@ HEADERS = {
 
 VIDEOLIB_DATA_URL = "https://mesh.if.iqiyi.com/portal/lw/videolib/data"
 VIDEOLIB_TAG_URL = "https://mesh.if.iqiyi.com/portal/lw/videolib/tag"
+VIDEOLIB_LEGACY_URL = "https://pcw-api.iqiyi.com/search/recommend/list"
+
+IQIYI_CLIENT_VERSION = "17.123.27305"
+DEFAULT_DEVICE_ID = "32dd42d0843496d6b018e99186f6eeb3"
 
 BASE_PARAMS = {
     "uid": "",
     "passport_id": "",
     "ret_num": "60",
-    "pcv": "17.084.26143",
-    "version": "17.084.26143",
-    "device_id": "4b0c3e7cb568d5e6ccc4bf823293e709",
+    "pcv": IQIYI_CLIENT_VERSION,
+    "version": IQIYI_CLIENT_VERSION,
+    "device_id": DEFAULT_DEVICE_ID,
     "session": "",
     "token": "",
     "os": "10.0",
@@ -95,8 +99,8 @@ def init_base_ui() -> List[dict]:
             "channel_id": value["channel_id"],
             "tagAdd": "",
             "selected_tag_name": "免费",
-            "version": "17.084.26143",
-            "device": "4b0c3e7cb568d5e6ccc4bf823293e709",
+            "version": IQIYI_CLIENT_VERSION,
+            "device": DEFAULT_DEVICE_ID,
             "uid": "",
         }
         try:
@@ -511,9 +515,9 @@ class IqiyiDiscover(SourceModule):
                 for item in cookies
                 if isinstance(item, dict)
             }
-            if "__dfp" not in cookie_names:
+            if "__dfp" not in cookie_names and "QC005" not in cookie_names:
                 logger.warning(
-                    f"已获取 {len(cookies)} 项 Cookie 但缺少 __dfp 设备指纹（耗时 {elapsed:.1f} 秒），"
+                    f"已获取 {len(cookies)} 项 Cookie 但缺少 __dfp/QC005 设备标识（耗时 {elapsed:.1f} 秒），"
                     "未覆盖现有 Cookie；若自动获取持续失败，请手动复制含 __dfp 的 Cookie"
                 )
                 return False
@@ -523,8 +527,9 @@ class IqiyiDiscover(SourceModule):
             self._cookie = cookie_str
             self._cookie_refresh_time = time.time()
             self.save_data(self.COOKIE_KEY, cookie_str)
+            marker = "__dfp" if "__dfp" in cookie_names else "QC005"
             logger.info(
-                f"成功获取爱奇艺 Cookie（{len(cookies)} 项，含 __dfp，耗时 {elapsed:.1f} 秒）"
+                f"成功获取爱奇艺 Cookie（{len(cookies)} 项，含 {marker}，耗时 {elapsed:.1f} 秒）"
             )
             return True
         except Exception as err:
@@ -581,6 +586,127 @@ class IqiyiDiscover(SourceModule):
         elif not self._cookie:
             self._schedule_cookie_refresh()
 
+    def _device_id_candidates(self) -> List[str]:
+        """
+        返回可用于新版片库接口的 device_id 候选列表
+
+        默认设备 ID 优先；Cookie 中带有 QC005 时作为备选，避免旧 Cookie 里的设备 ID 覆盖可用默认值
+        """
+        candidates = [DEFAULT_DEVICE_ID]
+        cookie_device = self._extract_device_id(self._cookie)
+        if cookie_device and cookie_device not in candidates:
+            candidates.append(cookie_device)
+        return candidates
+
+    def _send_videolib(
+        self, channel_id: str, page: int, filter_params: str
+    ) -> Dict[str, Any]:
+        """
+        请求新版爱奇艺片库接口，按候选 device_id 依次尝试
+        """
+        headers = dict(HEADERS)
+        if self._cookie:
+            headers["Cookie"] = self._cookie
+        last_data: Dict[str, Any] = {}
+        for device_id in self._device_id_candidates():
+            params = dict(BASE_PARAMS)
+            params["channel_id"] = channel_id
+            params["page_id"] = str(page)
+            params["filter"] = filter_params or '{"mode":"11"}'
+            params["device_id"] = device_id
+            res = RequestUtils(headers=headers).get_res(
+                VIDEOLIB_DATA_URL, params=params
+            )
+            if res is None:
+                raise ConnectionError("无法连接爱奇艺，请检查网络连接！")
+            if not res.ok:
+                raise ValueError(f"请求爱奇艺 API失败：{res.text}")
+            data = res.json() or {}
+            last_data = data
+            if data.get("code") == 0 and data.get("data"):
+                return data
+        return last_data
+
+    @staticmethod
+    def _is_risk_limited(data: Any) -> bool:
+        """判断新版片库接口响应是否被风控拦截"""
+        if not isinstance(data, dict):
+            return False
+        ext = data.get("extData")
+        if not isinstance(ext, dict):
+            return False
+        risk = ext.get("dataExtRisk")
+        if not isinstance(risk, dict):
+            return False
+        try:
+            return int(risk.get("risk_level") or 0) >= 2
+        except (TypeError, ValueError):
+            return False
+
+    @staticmethod
+    def _normalize_legacy_item(item: Dict[str, Any]) -> Dict[str, Any]:
+        """把旧版片单接口条目转换为新版片库字段结构"""
+        album_id = item.get("albumId") or item.get("albumIdStr") or ""
+        title = item.get("name") or item.get("title") or ""
+        period = str(item.get("period") or "").strip()
+        year = period[:4] if len(period) >= 4 and period[:4].isdigit() else None
+        image = item.get("imageUrl") or ""
+        if image.startswith("http://"):
+            image = "https://" + image[7:]
+        return {
+            "album_id": str(album_id),
+            "entity_id": str(album_id),
+            "channel_id": item.get("channelId"),
+            "display_name": title,
+            "title": title,
+            "image_url_2x": image,
+            "image_cover": image,
+            "showDate": period if year else "",
+            "date": {"year": int(year)} if year else {},
+            "desc": item.get("focus") or "",
+            "description": item.get("description") or "",
+        }
+
+    def _request_legacy(
+        self, channel_id: str, page: int, filter_params: str
+    ) -> List[dict]:
+        """旧版片单接口兜底，不依赖 device_id 和 Cookie"""
+        try:
+            filters = json.loads(filter_params or "{}")
+        except (TypeError, ValueError):
+            filters = {}
+        mode = str((filters or {}).get("mode") or "11")
+        if not mode.isdigit():
+            mode = "11"
+        params = {
+            "channel_id": channel_id,
+            "data_type": "1",
+            "mode": mode,
+            "page_id": str(page),
+            "ret_num": "60",
+        }
+        try:
+            res = RequestUtils(headers=HEADERS).get_res(
+                VIDEOLIB_LEGACY_URL, params=params
+            )
+        except Exception as err:
+            logger.debug(f"请求爱奇艺旧版片单接口异常：{err}")
+            return []
+        if res is None or not res.ok:
+            return []
+        try:
+            body = res.json() or {}
+        except Exception:
+            return []
+        if str(body.get("code")) not in ("A00000", "0"):
+            return []
+        rows = (body.get("data") or {}).get("list") or []
+        return [
+            self._normalize_legacy_item(item)
+            for item in rows
+            if isinstance(item, dict)
+        ]
+
     def _request(self, channel_id: str, page: int, filter_params: str) -> List[dict]:
         """
         请求爱奇艺筛选数据接口
@@ -591,40 +717,28 @@ class IqiyiDiscover(SourceModule):
 
         :return List: 媒体数据列表
         """
-        params = dict(BASE_PARAMS)
-        params["channel_id"] = channel_id
-        params["page_id"] = str(page)
-        params["filter"] = filter_params or '{"mode":"11"}'
-        self._ensure_cookie()
-
-        def send() -> Dict[str, Any]:
-            headers = dict(HEADERS)
-            device_id = self._extract_device_id(self._cookie)
-            if device_id:
-                params["device_id"] = device_id
-            if self._cookie:
-                headers["Cookie"] = self._cookie
-            res = RequestUtils(headers=headers).get_res(
-                VIDEOLIB_DATA_URL, params=params
-            )
-            if res is None:
-                raise ConnectionError("无法连接爱奇艺，请检查网络连接！")
-            if not res.ok:
-                raise ValueError(f"请求爱奇艺 API失败：{res.text}")
-            return res.json() or {}
-
-        data = send()
-        if data.get("code") == 0 and not data.get("data"):
+        try:
+            data = self._send_videolib(channel_id, page, filter_params)
+        except Exception as err:
+            logger.warning(f"爱奇艺新版片库接口请求失败，尝试旧版片单接口：{err}")
+            legacy = self._request_legacy(channel_id, page, filter_params)
+            if legacy:
+                return legacy
+            raise
+        result = data.get("data") or []
+        if result:
+            return result
+        risk_limited = self._is_risk_limited(data)
+        if risk_limited or data.get("code") not in (0, None):
             logger.warning("爱奇艺接口返回空数据，可能被风控拦截")
-            previous_cookie = self._cookie
             if time.time() - self._cookie_refresh_time >= 60:
                 self._schedule_cookie_refresh()
-            thread = self._cookie_task
-            if previous_cookie and thread and thread.is_alive():
-                thread.join(timeout=10)
-            if self._cookie and self._cookie != previous_cookie:
-                data = send()
-        return data.get("data") or []
+        if risk_limited or data.get("code") not in (0, None) or not data:
+            legacy = self._request_legacy(channel_id, page, filter_params)
+            if legacy:
+                logger.info("爱奇艺片库接口无数据，已回退旧版片单接口")
+                return legacy
+        return result
 
     def _save_media_identities(self, items: List[dict]) -> None:
         """
@@ -943,12 +1057,10 @@ class IqiyiDiscover(SourceModule):
             return Response(success=False, message="获取爱奇艺探索数据失败")
 
         if not result:
-            if not self._cookie:
-                return Response(
-                    success=False,
-                    message="未能获取爱奇艺 Cookie（可能浏览器自动获取失败或仍在后台获取），请稍后重试或在插件配置中手动填写包含 __dfp 的 Cookie",
-                )
-            return Response(success=True, data=[])
+            return Response(
+                success=False,
+                message="爱奇艺接口暂无数据（可能被风控拦截），请稍后重试并检查插件中的爱奇艺 Cookie 配置",
+            )
         target_channel_id = CHANNEL_PARAMS[mtype]["channel_id"]
         result = [
             item
