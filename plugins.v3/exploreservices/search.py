@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 # 来源显示名，前端徽标与详情列表统一使用
 SOURCE_LABELS: Dict[str, str] = {
-    "themoviedb": "TMDB",
+    "themoviedb": "TheMovieDb",
     "douban": "豆瓣",
     "bangumi": "Bangumi",
     "anilist": "AniList",
@@ -85,6 +85,12 @@ _MEDIA_FIELDS: Tuple[str, ...] = (
     "anidb_id",
     "release_date",
     "first_air_date",
+    "genres",
+    "genre_ids",
+    "original_language",
+    "languages",
+    "popularity",
+    "vote_count",
 )
 
 _TYPE_ALIASES: Dict[str, str] = {
@@ -135,6 +141,14 @@ class UnifiedSearchGroup(BaseModel):
     poster_path: Optional[str] = None
     vote_average: Optional[float] = None
     overview: Optional[str] = None
+    genres: List[str] = Field(default_factory=list)
+    genre_ids: List[int] = Field(default_factory=list)
+    original_language: Optional[str] = None
+    languages: List[str] = Field(default_factory=list)
+    popularity: Optional[float] = None
+    vote_count: Optional[int] = None
+    release_date: Optional[str] = None
+    first_air_date: Optional[str] = None
     sources: List[UnifiedSearchSource] = Field(default_factory=list)
 
 
@@ -174,6 +188,45 @@ def _normalize_title(value: Any) -> str:
     """生成用于近似匹配的标题键，忽略大小写、空白与标点。"""
     text = unicodedata.normalize("NFKC", _clean_text(value)).casefold()
     return "".join(ch for ch in text if ch.isalnum())
+
+
+def _to_int(value: Any) -> Optional[int]:
+    """安全转换整数。"""
+    if value is None or value == "":
+        return None
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _collect_genres(
+    members: List[Tuple[int, Dict[str, Any]]],
+) -> Tuple[List[int], List[str]]:
+    """汇总作品下所有来源的模式 ID 与名称。"""
+    genre_ids: List[int] = []
+    genre_names: List[str] = []
+    for _, item in members:
+        raw_ids = item.get("genre_ids")
+        if isinstance(raw_ids, (list, tuple)):
+            for raw in raw_ids:
+                genre_id = _to_int(raw)
+                if genre_id is not None and genre_id not in genre_ids:
+                    genre_ids.append(genre_id)
+        genres = item.get("genres")
+        if isinstance(genres, (list, tuple)):
+            for genre in genres:
+                if isinstance(genre, dict):
+                    genre_id = _to_int(genre.get("id"))
+                    name = _clean_text(genre.get("name"))
+                else:
+                    genre_id = None
+                    name = _clean_text(genre)
+                if genre_id is not None and genre_id not in genre_ids:
+                    genre_ids.append(genre_id)
+                if name and name not in genre_names:
+                    genre_names.append(name)
+    return genre_ids, genre_names
 
 
 def _to_float(value: Any) -> Optional[float]:
@@ -346,6 +399,11 @@ def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         primary_source = _clean_text(primary.get("media_source")).casefold()
         primary_id = _clean_text(primary.get("media_id"))
         group_key = f"{primary_source}:{primary_id}" if primary_id else f"idx:{primary_index}"
+        genre_ids, genre_names = _collect_genres(members)
+        languages: List[str] = []
+        raw_languages = first_value("languages")
+        if isinstance(raw_languages, (list, tuple)):
+            languages = [str(item).strip() for item in raw_languages if str(item).strip()]
         groups.append(
             (
                 members[0][0] if not members else min(index for index, _ in members),
@@ -358,6 +416,14 @@ def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     poster_path=_clean_text(first_value("poster_path")) or None,
                     vote_average=_to_float(first_value("vote_average")),
                     overview=_clean_text(first_value("overview")) or None,
+                    genres=genre_names,
+                    genre_ids=genre_ids,
+                    original_language=_clean_text(first_value("original_language")) or None,
+                    languages=languages,
+                    popularity=_to_float(first_value("popularity")),
+                    vote_count=_to_int(first_value("vote_count")),
+                    release_date=_clean_text(first_value("release_date")) or None,
+                    first_air_date=_clean_text(first_value("first_air_date")) or None,
                     sources=sources,
                 ),
             )

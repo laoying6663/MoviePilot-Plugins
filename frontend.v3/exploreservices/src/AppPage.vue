@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, ref } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
 
 const props = defineProps({
   api: { type: Object, default: () => ({}) },
@@ -10,20 +10,92 @@ const props = defineProps({
 })
 
 const SOURCE_OPTIONS = [
-  { value: 'themoviedb', label: 'TMDB', color: '#01b4e4', text: '#ffffff' },
+  { value: 'themoviedb', label: 'TheMovieDb', color: '#01b4e4', text: '#ffffff' },
   { value: 'douban', label: '豆瓣', color: '#2d963d', text: '#ffffff' },
   { value: 'bangumi', label: 'Bangumi', color: '#f09199', text: '#3b1d1d' },
   { value: 'anilist', label: 'AniList', color: '#02a9ff', text: '#ffffff' },
   { value: 'imdb', label: 'IMDb', color: '#f5c518', text: '#1a1a1a' },
   { value: 'tvdb', label: 'TVDB', color: '#4fc3f7', text: '#102027' },
   { value: 'tencentvideo', label: '腾讯视频', color: '#ff7a00', text: '#ffffff' },
-  { value: 'mangguo', label: '芒果TV', color: '#ff5f00', text: '#ffffff' },
-  { value: 'cctv', label: 'CCTV', color: '#d9262c', text: '#ffffff' },
   { value: 'bilibili', label: '哔哩哔哩', color: '#00aeec', text: '#ffffff' },
+  { value: 'cctv', label: 'CCTV', color: '#d9262c', text: '#ffffff' },
+  { value: 'mangguo', label: '芒果TV', color: '#ff5f00', text: '#ffffff' },
   { value: 'migu', label: '咪咕视频', color: '#0090ff', text: '#ffffff' },
   { value: 'iqiyi', label: '爱奇艺', color: '#00be06', text: '#ffffff' },
 ]
 const SOURCE_META = Object.fromEntries(SOURCE_OPTIONS.map(item => [item.value, item]))
+
+const MOVIE_GENRES = [
+  { id: 12, label: '冒险' },
+  { id: 14, label: '奇幻' },
+  { id: 16, label: '动画' },
+  { id: 18, label: '剧情' },
+  { id: 27, label: '恐怖' },
+  { id: 28, label: '动作' },
+  { id: 35, label: '喜剧' },
+  { id: 36, label: '历史' },
+  { id: 37, label: '西部' },
+  { id: 53, label: '惊悚' },
+  { id: 80, label: '犯罪' },
+  { id: 99, label: '纪录片' },
+  { id: 878, label: '科幻' },
+  { id: 9648, label: '悬疑' },
+  { id: 10402, label: '音乐' },
+  { id: 10749, label: '爱情' },
+  { id: 10751, label: '家庭' },
+  { id: 10752, label: '战争' },
+  { id: 10770, label: '电视电影' },
+]
+const TV_GENRES = [
+  { id: 10759, label: '动作冒险' },
+  { id: 16, label: '动画' },
+  { id: 35, label: '喜剧' },
+  { id: 80, label: '犯罪' },
+  { id: 99, label: '纪录片' },
+  { id: 18, label: '剧情' },
+  { id: 10751, label: '家庭' },
+  { id: 10762, label: '儿童' },
+  { id: 9648, label: '悬疑' },
+  { id: 10763, label: '新闻' },
+  { id: 10764, label: '真人秀' },
+  { id: 10765, label: '科幻奇幻' },
+  { id: 10766, label: '肥皂剧' },
+  { id: 10767, label: '脱口秀' },
+  { id: 10768, label: '战争政治' },
+  { id: 37, label: '西部' },
+]
+const MOVIE_SORTS = [
+  { value: 'popularity.desc', label: '热度降序' },
+  { value: 'popularity.asc', label: '热度升序' },
+  { value: 'release_date.desc', label: '上映日期降序' },
+  { value: 'release_date.asc', label: '上映日期升序' },
+  { value: 'vote_average.desc', label: '评分降序' },
+  { value: 'vote_average.asc', label: '评分升序' },
+]
+const TV_SORTS = [
+  { value: 'popularity.desc', label: '热度降序' },
+  { value: 'popularity.asc', label: '热度升序' },
+  { value: 'first_air_date.desc', label: '首播日期降序' },
+  { value: 'first_air_date.asc', label: '首播日期升序' },
+  { value: 'vote_average.desc', label: '评分降序' },
+  { value: 'vote_average.asc', label: '评分升序' },
+]
+const LANGUAGE_OPTIONS = [
+  { code: 'zh', label: '中文' },
+  { code: 'en', label: '英语' },
+  { code: 'ja', label: '日语' },
+  { code: 'ko', label: '韩语' },
+  { code: 'fr', label: '法语' },
+  { code: 'de', label: '德语' },
+  { code: 'es', label: '西班牙语' },
+  { code: 'it', label: '意大利语' },
+  { code: 'ru', label: '俄语' },
+  { code: 'pt', label: '葡萄牙语' },
+  { code: 'ar', label: '阿拉伯语' },
+  { code: 'hi', label: '印地语' },
+  { code: 'th', label: '泰语' },
+]
+
 const HEART_FILLED_PATH = 'M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z'
 const HEART_OUTLINE_PATH = 'M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,5.08C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z'
 const MAGNIFY_PATH = 'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z'
@@ -35,27 +107,35 @@ const canSearchResources = computed(() => Boolean(sdk.value?.resources && typeof
 const canSubscribe = computed(() => Boolean(sdk.value?.subscriptions && typeof sdk.value.subscriptions.create === 'function'))
 
 const keyword = ref('')
-const selectedSources = ref([])
+// 来源筛选默认第一个为 TheMovieDb，点击取消后为空表示全部来源
+const selectedSources = ref(['themoviedb'])
 const loading = ref(false)
 const searched = ref(false)
 const errorMessage = ref('')
 const results = ref([])
 const total = ref(0)
-
-// 来源分类只做本地筛选：已经拉回全部来源结果后，切换分类不再重新请求
-const filteredResults = computed(() => {
-  const selected = selectedSources.value
-  if (selected.length === 0) return results.value
-  return results.value.filter(group =>
-    (group.sources || []).some(source => selected.includes(source.media_source)),
-  )
-})
 const activeGroup = ref(null)
 const feedback = ref('')
 const brokenPosters = ref(new Set())
 const libraryStatus = ref({})
+
+// 探索同款筛选条件
+const filterType = ref('movies')
+const sortBy = ref('popularity.desc')
+const filterGenre = ref('')
+const filterLanguage = ref('')
+const minScore = ref(0)
+const minVotes = ref(10)
+const isSearchResult = ref(false)
+const browsePage = ref(1)
+const browseHasMore = ref(false)
+
 let requestSeq = 0
 let statusSeq = 0
+let browseSeq = 0
+
+const currentGenreOptions = computed(() => (filterType.value === 'tvs' ? TV_GENRES : MOVIE_GENRES))
+const currentSortOptions = computed(() => (filterType.value === 'tvs' ? TV_SORTS : MOVIE_SORTS))
 
 function sourceMeta(source) {
   return SOURCE_META[source] || {
@@ -88,6 +168,178 @@ function markPosterBroken(key) {
   next.add(key)
   brokenPosters.value = next
 }
+
+function normalizeTypeLabel(value) {
+  const text = String(value || '').trim()
+  const lower = text.toLowerCase()
+  if (lower === 'movie' || lower === 'movies' || text.includes('电影')) return '电影'
+  if (['tv', 'tvs', 'series', '电视剧', '剧集', '番剧', '动画', '动漫', '纪录片', '综艺'].includes(lower) || text.includes('剧')) {
+    return '电视剧'
+  }
+  return text
+}
+
+function genreNamesForId(genreId) {
+  const target = String(genreId)
+  return [...MOVIE_GENRES, ...TV_GENRES]
+    .filter(item => String(item.id) === target)
+    .map(item => item.label)
+}
+
+function normalizeMediaGenres(media) {
+  const ids = []
+  const names = []
+  if (Array.isArray(media?.genre_ids)) {
+    for (const value of media.genre_ids) {
+      const id = Number(value)
+      if (Number.isFinite(id) && !ids.includes(id)) ids.push(id)
+    }
+  }
+  if (Array.isArray(media?.genres)) {
+    for (const genre of media.genres) {
+      if (genre && typeof genre === 'object') {
+        const id = Number(genre.id)
+        if (Number.isFinite(id) && !ids.includes(id)) ids.push(id)
+        const name = String(genre.name || '').trim()
+        if (name && !names.includes(name)) names.push(name)
+      } else {
+        const name = String(genre || '').trim()
+        if (name && !names.includes(name)) names.push(name)
+      }
+    }
+  }
+  return { ids, names }
+}
+
+function groupFromMedia(media) {
+  const source = String(media?.media_source || 'themoviedb').toLowerCase()
+  const mediaId = media?.media_id ?? media?.tmdb_id ?? media?.douban_id ?? media?.imdb_id ?? ''
+  const { ids, names } = normalizeMediaGenres(media)
+  const dateText = String(media?.release_date || media?.first_air_date || '').trim()
+  const yearText = media?.year ? String(media.year) : dateText.slice(0, 4)
+  const typeLabel = normalizeTypeLabel(media?.type)
+  const sourceInfo = {
+    media_source: source,
+    media_id: String(mediaId ?? ''),
+    label: sourceMeta(source).label,
+    title: media?.title || media?.name || '',
+    original_title: media?.original_title || media?.original_name || '',
+    year: yearText || null,
+    type: typeLabel || media?.type || null,
+    poster_path: media?.poster_path || null,
+    vote_average: media?.vote_average ?? null,
+    overview: media?.overview || null,
+    media: {
+      ...media,
+      media_source: source,
+      media_id: String(mediaId ?? ''),
+      type: typeLabel || media?.type,
+      title: media?.title || media?.name || '',
+      year: yearText || undefined,
+    },
+  }
+  return {
+    key: `${source}:${String(mediaId ?? '') || `${sourceInfo.title}:${yearText}`}`,
+    title: sourceInfo.title,
+    original_title: sourceInfo.original_title || null,
+    year: yearText || null,
+    type: typeLabel || null,
+    poster_path: media?.poster_path || null,
+    vote_average: media?.vote_average ?? null,
+    overview: media?.overview || null,
+    genres: names,
+    genre_ids: ids,
+    original_language: media?.original_language || null,
+    languages: Array.isArray(media?.languages) ? media.languages : [],
+    popularity: Number.isFinite(Number(media?.popularity)) ? Number(media.popularity) : null,
+    vote_count: media?.vote_count !== undefined && media?.vote_count !== null ? Number(media.vote_count) : null,
+    release_date: media?.release_date || null,
+    first_air_date: media?.first_air_date || null,
+    sources: [sourceInfo],
+  }
+}
+
+function extractListPayload(response) {
+  if (Array.isArray(response)) return response
+  if (response && typeof response === 'object' && Array.isArray(response.data)) return response.data
+  return []
+}
+
+function sortGroups(list) {
+  const sorted = [...list]
+  const key = sortBy.value || 'popularity.desc'
+  const [field, direction] = key.split('.')
+  const sign = direction === 'asc' ? 1 : -1
+  const valueOf = group => {
+    if (field === 'popularity') return Number(group.popularity || 0)
+    if (field === 'vote_average') return Number(group.vote_average || 0)
+    if (field === 'release_date') {
+      return String(group.release_date || group.first_air_date || (group.year ? `${group.year}-01-01` : ''))
+    }
+    if (field === 'first_air_date') {
+      return String(group.first_air_date || group.release_date || (group.year ? `${group.year}-01-01` : ''))
+    }
+    return 0
+  }
+  sorted.sort((left, right) => {
+    const a = valueOf(left)
+    const b = valueOf(right)
+    if (typeof a === 'number' && typeof b === 'number') {
+      if (a !== b) return (a - b) * sign
+    } else {
+      const sa = String(a)
+      const sb = String(b)
+      if (sa !== sb) return sa < sb ? -sign : sign
+    }
+    return String(left.title || '').localeCompare(String(right.title || ''), 'zh-Hans-CN')
+  })
+  return sorted
+}
+
+// 来源分类与筛选条件：搜索模式本地筛选，浏览模式由探索接口按条件返回
+const filteredResults = computed(() => {
+  let list = results.value
+  const selected = selectedSources.value
+  if (selected.length > 0) {
+    list = list.filter(group =>
+      (group.sources || []).some(source => selected.includes(source.media_source)),
+    )
+  }
+  if (!isSearchResult.value) return list
+
+  const expectedType = filterType.value === 'tvs' ? '电视剧' : '电影'
+  list = list.filter(group => {
+    const type = normalizeTypeLabel(group.type)
+    return !type || type === expectedType
+  })
+  if (filterGenre.value) {
+    const genreId = Number(filterGenre.value)
+    const names = genreNamesForId(genreId)
+    list = list.filter(group => {
+      const ids = (group.genre_ids || []).map(Number)
+      if (ids.includes(genreId)) return true
+      return (group.genres || []).some(name => names.includes(name))
+    })
+  }
+  if (filterLanguage.value) {
+    list = list.filter(group =>
+      String(group.original_language || '').toLowerCase() === filterLanguage.value
+      || (group.languages || []).map(item => String(item).toLowerCase()).includes(filterLanguage.value),
+    )
+  }
+  const score = Number(minScore.value) || 0
+  if (score > 0) {
+    list = list.filter(group => Number(group.vote_average || 0) >= score)
+  }
+  const votes = Number(minVotes.value) || 0
+  if (votes > 0) {
+    list = list.filter(group => {
+      if (group.vote_count === undefined || group.vote_count === null || group.vote_count === '') return true
+      return Number(group.vote_count) >= votes
+    })
+  }
+  return sortGroups(list)
+})
 
 function libraryInfo(group) {
   return libraryStatus.value[group?.key] || { inLibrary: false, server: '', subscribed: false }
@@ -181,15 +433,116 @@ function formatError(error) {
   return message || '搜索失败，请稍后重试'
 }
 
+function resetBrowseAndReload() {
+  if (!isSearchResult.value) {
+    void loadBrowse(true)
+  }
+}
+
+function setFilterType(value) {
+  if (filterType.value === value) return
+  filterType.value = value
+  if (!currentSortOptions.value.some(item => item.value === sortBy.value)) {
+    sortBy.value = 'popularity.desc'
+  }
+  if (!currentGenreOptions.value.some(item => String(item.id) === String(filterGenre.value))) {
+    filterGenre.value = ''
+  }
+  resetBrowseAndReload()
+}
+
+function setSortBy(value) {
+  if (sortBy.value === value) return
+  sortBy.value = value
+  resetBrowseAndReload()
+}
+
+function selectGenre(genreId) {
+  const value = String(genreId)
+  filterGenre.value = filterGenre.value === value ? '' : value
+  resetBrowseAndReload()
+}
+
+function selectLanguage(code) {
+  filterLanguage.value = filterLanguage.value === code ? '' : code
+  resetBrowseAndReload()
+}
+
+function onRatingChange() {
+  resetBrowseAndReload()
+}
+
+async function loadBrowse(reset = true) {
+  if (!reset && loading.value) return
+  const seq = ++browseSeq
+  const page = reset ? 1 : browsePage.value + 1
+  if (reset) {
+    requestSeq += 1
+    statusSeq += 1
+    libraryStatus.value = {}
+    results.value = []
+    total.value = 0
+    browsePage.value = 1
+    browseHasMore.value = false
+    isSearchResult.value = false
+    searched.value = false
+  }
+  loading.value = true
+  errorMessage.value = ''
+  feedback.value = ''
+  try {
+    const endpoint = filterType.value === 'tvs' ? 'discover/tmdb_tvs' : 'discover/tmdb_movies'
+    const params = {
+      sort_by: sortBy.value || 'popularity.desc',
+      with_genres: filterGenre.value || '',
+      with_original_language: filterLanguage.value || '',
+      with_keywords: '',
+      with_watch_providers: '',
+      vote_average: Number(minScore.value) || 0,
+      vote_count: Number(minVotes.value) || 0,
+      release_date: '',
+      page,
+    }
+    const response = await props.api.get(endpoint, { params })
+    if (seq !== browseSeq) return
+    const rows = extractListPayload(response)
+    const groups = rows.map(groupFromMedia).filter(group => group.title)
+    if (reset) {
+      results.value = groups
+      browsePage.value = 1
+    } else {
+      results.value = results.value.concat(groups)
+      browsePage.value = page
+    }
+    total.value = results.value.length
+    browseHasMore.value = rows.length >= 20
+    searched.value = true
+    void loadLibraryStatuses(results.value)
+  } catch (error) {
+    if (seq !== browseSeq) return
+    errorMessage.value = formatError(error)
+    searched.value = true
+  } finally {
+    if (seq === browseSeq) loading.value = false
+  }
+}
+
 async function runSearch() {
   const text = keyword.value.trim()
-  if (!text || loading.value) return
+  if (!text) {
+    await loadBrowse(true)
+    return
+  }
+  if (loading.value) return
   const seq = ++requestSeq
+  browseSeq += 1
   statusSeq += 1
   libraryStatus.value = {}
   loading.value = true
   errorMessage.value = ''
   feedback.value = ''
+  isSearchResult.value = true
+  browseHasMore.value = false
   try {
     const params = { keyword: text }
     const response = await props.api.get(`plugin/${props.pluginId}/search`, { params })
@@ -213,8 +566,6 @@ async function runSearch() {
     errorMessage.value = formatError(error)
     results.value = []
     total.value = 0
-    statusSeq += 1
-    libraryStatus.value = {}
     searched.value = true
   } finally {
     if (seq === requestSeq) loading.value = false
@@ -308,6 +659,10 @@ async function openSourceDetail(source) {
     feedback.value = formatError(error)
   }
 }
+
+onMounted(() => {
+  void loadBrowse(true)
+})
 </script>
 
 <template>
@@ -328,23 +683,16 @@ async function openSourceDetail(source) {
           v-model="keyword"
           class="es-search-input"
           type="search"
-          placeholder="输入片名搜索，例如：名侦探柯南"
+          placeholder="输入片名搜索，留空显示热门影视"
           autocomplete="off"
         />
-        <button class="es-search-btn" type="submit" :disabled="loading || !keyword.trim()">
-          {{ loading ? '搜索中…' : '搜索' }}
+        <button class="es-search-btn" type="submit" :disabled="loading">
+          {{ loading ? (isSearchResult ? '搜索中…' : '加载中…') : '搜索' }}
         </button>
       </form>
 
       <div class="es-source-filter" aria-label="来源筛选">
-        <button
-          type="button"
-          class="es-filter-chip"
-          :class="{ active: selectedSources.length === 0 }"
-          @click="clearSources"
-        >
-          全部来源
-        </button>
+        <span class="es-filter-label">来源</span>
         <button
           v-for="item in SOURCE_OPTIONS"
           :key="item.value"
@@ -355,25 +703,135 @@ async function openSourceDetail(source) {
         >
           {{ item.label }}
         </button>
+        <button
+          type="button"
+          class="es-filter-chip"
+          :class="{ active: selectedSources.length === 0 }"
+          @click="clearSources"
+        >
+          全部来源
+        </button>
+      </div>
+
+      <div class="es-filter-rows">
+        <div class="es-filter-row">
+          <span class="es-filter-label">类型</span>
+          <div class="es-filter-chips">
+            <button
+              type="button"
+              class="es-filter-chip"
+              :class="{ active: filterType === 'movies' }"
+              @click="setFilterType('movies')"
+            >
+              电影
+            </button>
+            <button
+              type="button"
+              class="es-filter-chip"
+              :class="{ active: filterType === 'tvs' }"
+              @click="setFilterType('tvs')"
+            >
+              电视剧
+            </button>
+          </div>
+        </div>
+
+        <div class="es-filter-row">
+          <span class="es-filter-label">排序</span>
+          <div class="es-filter-chips">
+            <button
+              v-for="item in currentSortOptions"
+              :key="item.value"
+              type="button"
+              class="es-filter-chip"
+              :class="{ active: sortBy === item.value }"
+              @click="setSortBy(item.value)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="es-filter-row">
+          <span class="es-filter-label">风格</span>
+          <div class="es-filter-chips">
+            <button
+              v-for="item in currentGenreOptions"
+              :key="item.id"
+              type="button"
+              class="es-filter-chip"
+              :class="{ active: String(filterGenre) === String(item.id) }"
+              @click="selectGenre(item.id)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="es-filter-row">
+          <span class="es-filter-label">语言</span>
+          <div class="es-filter-chips">
+            <button
+              v-for="item in LANGUAGE_OPTIONS"
+              :key="item.code"
+              type="button"
+              class="es-filter-chip"
+              :class="{ active: filterLanguage === item.code }"
+              @click="selectLanguage(item.code)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="es-filter-row">
+          <span class="es-filter-label">评分</span>
+          <div class="es-rating-filter">
+            <span class="es-filter-chip es-rating-readout" :class="{ active: Number(minScore) > 0 }">
+              ★ {{ Number(minScore) > 0 ? `≥ ${minScore}` : '全部' }}
+            </span>
+            <input
+              v-model.number="minScore"
+              class="es-rating-slider"
+              type="range"
+              min="0"
+              max="10"
+              step="1"
+              aria-label="最低评分"
+              @change="onRatingChange"
+            />
+            <label class="es-vote-count">
+              <span>人数 ≥</span>
+              <input
+                v-model.number="minVotes"
+                type="number"
+                min="0"
+                step="1"
+                aria-label="最少评分人数"
+                @change="onRatingChange"
+              />
+            </label>
+          </div>
+        </div>
       </div>
     </header>
 
-    <div v-if="errorMessage" class="es-state es-state-error">
+    <div v-if="(!loading || results.length > 0) && errorMessage" class="es-state es-state-error">
       <span class="mdi mdi-alert-circle-outline"></span>
       <span>{{ errorMessage }}</span>
     </div>
 
-    <div v-else-if="loading" class="es-state">
+    <div v-else-if="loading && results.length === 0" class="es-state">
       <span class="es-spinner" aria-hidden="true"></span>
-      <span>正在联合搜索多个来源…</span>
+      <span>{{ isSearchResult ? '正在联合搜索多个来源…' : '正在加载热门影视…' }}</span>
     </div>
 
     <div v-else-if="searched && filteredResults.length === 0" class="es-state">
       <span class="mdi mdi-movie-open-outline"></span>
-      <span>{{ results.length > 0 && selectedSources.length > 0 ? '已选来源下没有相关作品' : '没有找到相关作品' }}</span>
+      <span>{{ results.length > 0 && selectedSources.length > 0 && isSearchResult ? '已选来源下没有相关作品' : '没有找到相关作品' }}</span>
     </div>
 
-    <div v-else-if="!searched" class="es-state es-state-tip">
+    <div v-else-if="!searched && !loading" class="es-state es-state-tip">
       <span class="mdi mdi-magnify"></span>
       <span>输入关键词开始搜索，结果会按作品自动合并</span>
     </div>
@@ -381,7 +839,9 @@ async function openSourceDetail(source) {
     <template v-else>
       <div class="es-result-meta">
         共 {{ filteredResults.length }} 部作品
-        <span v-if="selectedSources.length > 0 && filteredResults.length !== total">（全部 {{ total }} 部）</span>
+        <span v-if="isSearchResult && selectedSources.length > 0 && filteredResults.length !== total">（全部 {{ total }} 部）</span>
+        <span v-else-if="!isSearchResult" class="es-browse-tag">TheMovieDb 热门</span>
+        <span v-if="loading && results.length > 0" class="es-inline-loading">更新中…</span>
       </div>
       <div class="es-grid">
         <article
@@ -480,6 +940,11 @@ async function openSourceDetail(source) {
             </p>
           </div>
         </article>
+      </div>
+      <div v-if="!isSearchResult && browseHasMore" class="es-more-wrap">
+        <button type="button" class="es-more-btn" :disabled="loading" @click="loadBrowse(false)">
+          {{ loading ? '加载中…' : '加载更多' }}
+        </button>
       </div>
     </template>
 
@@ -672,6 +1137,112 @@ async function openSourceDetail(source) {
   border-color: rgba(22, 177, 255, 0.8);
   color: #4fc3f7;
   opacity: 1;
+}
+
+.es-filter-label {
+  flex: 0 0 auto;
+  min-width: 38px;
+  padding-top: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+
+.es-source-filter {
+  align-items: center;
+}
+
+.es-source-filter .es-filter-label {
+  padding-top: 0;
+}
+
+.es-filter-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.es-filter-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.es-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.es-rating-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.es-rating-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: default;
+}
+
+.es-rating-slider {
+  width: 170px;
+  accent-color: #7c4dff;
+  cursor: pointer;
+}
+
+.es-vote-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  opacity: 0.86;
+}
+
+.es-vote-count input {
+  width: 56px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--v-theme-on-surface, 255, 255, 255), 0.18);
+  background: rgba(var(--v-theme-on-surface, 255, 255, 255), 0.06);
+  color: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.es-browse-tag {
+  margin-left: 8px;
+  opacity: 0.8;
+}
+
+.es-inline-loading {
+  margin-left: 8px;
+  color: #4fc3f7;
+}
+
+.es-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+}
+
+.es-more-btn {
+  padding: 8px 22px;
+  border-radius: 10px;
+  border: 1px solid rgba(22, 177, 255, 0.5);
+  background: rgba(22, 177, 255, 0.12);
+  color: #4fc3f7;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.es-more-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .es-state {
