@@ -104,9 +104,9 @@ class DynamicWeChatSelfUse(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/Wecom_A.png"
     # 插件版本
-    plugin_version = "5.0.7"
+    plugin_version = "5.0.8"
     # 插件作者
-    plugin_author = "RamenRa, laoying6663"
+    plugin_author = "laoying6663, RamenRa"
     # 作者主页
     author_url = "https://github.com/laoying6663/MoviePilot-Plugins"
     # 使用教程外链（插件详情弹窗与插件页面均可跳转）

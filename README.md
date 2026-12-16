@@ -15,9 +15,9 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 
 | # | 插件名称 | 插件 ID | 最新版本 | 功能简介 | 标签 |
 |:---:|---|---|:---:|---|---|
-| 1 | <a href="./plugins.v3/dynamicwechatselfuse/README.md"><img src="./icons/Wecom_A.png" width="18" height="18" align="absmiddle" /> <b>动态企微可信IP（自用版）</b></a> | `DynamicWeChatSelfUse` | `v5.0.7` | 动态维护企业微信应用可信 IP 并保活 Cookie，支持 CookieCloud 与本地扫码登录，通知统一走 MoviePilot 内置微信渠道 | 消息通知 |
-| 2 | <img src="./icons/MtCardManager.png" width="18" height="18" align="absmiddle" /> **MTeam卡片管家（自用版）** | `MtCardManager` | `v1.2.11` | 管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录 | 卡片,PT,魔力争霸 |
-| 3 | <img src="./icons/ExploreServices.png" width="18" height="18" align="absmiddle" /> **探索服务聚合（自用版）** | `ExploreServicesSelfUse` | `v3.4.2` | 统一管理和配置探索数据源，并提供多来源联合搜索、来源筛选、站点选择搜索与订阅增强 | 探索 |
+| 1 | <a href="./plugins.v3/dynamicwechatselfuse/README.md"><img src="./icons/Wecom_A.png" width="18" height="18" align="absmiddle" /> <b>动态企微可信IP（自用版）</b></a> | `DynamicWeChatSelfUse` | `v5.0.8` | 动态维护企业微信应用可信 IP 并保活 Cookie，支持 CookieCloud 与本地扫码登录，通知统一走 MoviePilot 内置微信渠道 | 消息通知 |
+| 2 | <img src="./icons/MtCardManager.png" width="18" height="18" align="absmiddle" /> **MTeam卡片管家（自用版）** | `MtCardManager` | `v1.2.12` | 管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录 | 卡片,PT,魔力争霸 |
+| 3 | <img src="./icons/ExploreServices.png" width="18" height="18" align="absmiddle" /> **探索服务聚合（自用版）** | `ExploreServicesSelfUse` | `v3.4.3` | 统一管理和配置探索数据源，并提供多来源联合搜索、来源筛选、站点选择搜索与订阅增强 | 探索 |
 
 ## 🧩 功能详情与更新日志
 
@@ -27,11 +27,12 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 <summary><b>🔔 消息通知与网络</b>（共 1 个插件，点击展开详情与更新日志）</summary>
 
 <details>
-<summary><img src="./icons/Wecom_A.png" width="16" height="16" align="absmiddle" /> <b>动态企微可信IP（自用版）</b> <code>DynamicWeChatSelfUse</code> — <code>v5.0.7</code> · <i>动态维护企业微信应用可信 IP 并保活 Cookie</i></summary>
+<summary><img src="./icons/Wecom_A.png" width="16" height="16" align="absmiddle" /> <b>动态企微可信IP（自用版）</b> <code>DynamicWeChatSelfUse</code> — <code>v5.0.8</code> · <i>动态维护企业微信应用可信 IP 并保活 Cookie</i></summary>
 
 - **核心特点**：🌐 定时检测公网 IP 并自动写回企微应用可信 IP 列表 · 🍪 Cookie 持久化与 CookieCloud / 本地扫码登录 · 🧭 支持多网络出口 `||wan` 语法与指定 URL 获取 IP · 📱 详情页按需弹出短信验证码输入框 · 🔔 通知统一交由 MoviePilot 内置微信渠道发送
 - **使用教程**：[📖 查看《动态企微可信IP（自用版）使用教程》](./plugins.v3/dynamicwechatselfuse/README.md)（也可从 MoviePilot 插件详情页的「使用文档」或详情页底部「查看使用教程」按钮进入）
 - **V3 更新记录**：
+  - v5.0.8: 插件作者署名改为自用版维护者在前、原作者在后。
   - v5.0.7: 插件图标改用仓库完整地址，修复默认图标路径依赖宿主静态目录的问题。
   - v5.0.6: 新增插件内使用教程与插件详情页教程入口，补充 plugin_readme 文档链接。
   - v5.0.5: 通知和扫码二维码统一走 MoviePilot 内置微信渠道，沿用宿主接收人设置。移除插件内的渠道选择、接收人、第三方 Token 和依赖第三方渠道的延迟通知。插件卡片的作者链接指向自用版仓库。
@@ -68,10 +69,11 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 <summary><b>🃏 收藏卡与 PT 工具</b>（共 1 个插件，点击展开详情与更新日志）</summary>
 
 <details>
-<summary><img src="./icons/MtCardManager.png" width="16" height="16" align="absmiddle" /> <b>MTeam卡片管家（自用版）</b> <code>MtCardManager</code> — <code>v1.2.11</code> · <i>管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录</i></summary>
+<summary><img src="./icons/MtCardManager.png" width="16" height="16" align="absmiddle" /> <b>MTeam卡片管家（自用版）</b> <code>MtCardManager</code> — <code>v1.2.12</code> · <i>管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录</i></summary>
 
 - **核心特点**：🃏 收藏卡总览与卡册统计 · 💹 行情查看与重复卡挂单 · 🛡️ 交易确认与接口限流保护 · 📜 交易记录与市场详情弹窗 · 🎨 适配 MoviePilot 玻璃拟态风格、明暗主题与手机端
 - **更新记录**：
+  - v1.2.12: 插件作者署名改为自用版维护者在前、原作者在后。
   - v1.2.11: 修复挂单、买入和撤单参数传递。
   - v1.2.10: 优化文字显示、缓存刷新和交易提示。
   - v1.2.9: 优化市场详情弹窗，提高文字清晰度。
@@ -93,10 +95,11 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 <summary><b>🧭 探索与联合搜索</b>（共 1 个插件，点击展开详情与更新日志）</summary>
 
 <details>
-<summary><img src="./icons/ExploreServices.png" width="16" height="16" align="absmiddle" /> <b>探索服务聚合（自用版）</b> <code>ExploreServicesSelfUse</code> — <code>v3.4.2</code> · <i>统一管理和配置探索数据源，提供多来源联合搜索与订阅增强</i></summary>
+<summary><img src="./icons/ExploreServices.png" width="16" height="16" align="absmiddle" /> <b>探索服务聚合（自用版）</b> <code>ExploreServicesSelfUse</code> — <code>v3.4.3</code> · <i>统一管理和配置探索数据源，提供多来源联合搜索与订阅增强</i></summary>
 
 - **核心特点**：🎬 聚合腾讯视频、哔哩哔哩、CCTV、芒果TV、Bangumi每日放送、咪咕视频、爱奇艺等探索源 · 🔎 多来源联合搜索与同作品合并 · 🎛️ 来源单选、默认片单与各来源专属筛选 · 🖼️ 豆瓣封面走宿主图片代理 · 🧲 卡片悬停站点选择搜索与爱心订阅 · ⚡ 电影/音乐直接订阅并即时更新爱心状态
 - **V3 更新记录**：
+  - v3.4.3: 插件作者署名改为自用版维护者在前、原作者在后。
   - v3.4.2: 跨源身份补全覆盖同一来源重复条目，提升中英文影片合并稳定性。
   - v3.4.1: 联合搜索补全 IMDb/TVDB 等来源的 TMDB 跨源身份与标题别名，支持中英文标题的同一影片合并。
   - v3.4.0: 插件 ID 改为 ExploreServicesSelfUse，下载量从零独立统计；联合搜索增强近似标题合并，兼容译名差异较大的同部影片。

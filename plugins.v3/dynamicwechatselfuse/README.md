@@ -1,6 +1,6 @@
 # 动态企微可信IP（自用版）使用教程
 
-本教程基于原仓库 [RamenRa/MoviePilot-Plugins](https://github.com/RamenRa/MoviePilot-Plugins) 的使用说明，按当前 MoviePilot V3 自用版（v5.0.7）的实际功能重新整理。
+本教程基于原仓库 [RamenRa/MoviePilot-Plugins](https://github.com/RamenRa/MoviePilot-Plugins) 的使用说明，按当前 MoviePilot V3 自用版（v5.0.8）的实际功能重新整理。
 
 插件只做两件事：**定时检查公网 IP，变化时自动写入企业微信应用的「可信 IP」列表**；**持久化并保活企微登录 Cookie**。通知与扫码二维码统一走 MoviePilot 内置的「微信」通知渠道，插件不再单独配置第三方通知。
 

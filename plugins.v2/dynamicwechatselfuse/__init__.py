@@ -34,9 +34,9 @@ class DynamicWeChatSelfUse(_PluginBase):
     # 插件版本
     plugin_version = "2.1.10"
     # 插件作者
-    plugin_author = "RamenRa, laoying6663"
+    plugin_author = "laoying6663, RamenRa"
     # 作者主页
-    author_url = "https://github.com/RamenRa/MoviePilot-Plugins"
+    author_url = "https://github.com/laoying6663/MoviePilot-Plugins"
     # 插件配置项ID前缀
     plugin_config_prefix = "dynamicwechatselfuse_"
     # 加载顺序
