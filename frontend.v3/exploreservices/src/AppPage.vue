@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, onMounted, reactive, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 
 const props = defineProps({
   api: { type: Object, default: () => ({}) },
@@ -218,6 +218,8 @@ const ANILIST_YEARS = [
 const HEART_FILLED_PATH = 'M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z'
 const HEART_OUTLINE_PATH = 'M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,5.08C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z'
 const MAGNIFY_PATH = 'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z'
+const ALERT_CIRCLE_PATH = 'M13,13H11V7H13M13,17H11V15H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z'
+const MOVIE_PATH = 'M20,4H4A2,2 0 0,0 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V6A2,2 0 0,0 20,4M20,18H4V6H20V18M8,8V16L13,12L8,8Z'
 
 const injectedSdk = inject('moviepilot:sdk', null)
 const sdk = computed(() => props.hostSdk || injectedSdk)
@@ -305,6 +307,10 @@ let requestSeq = 0
 let statusSeq = 0
 let browseSeq = 0
 let siteLookupSeq = 0
+const siteCache = new Map()
+const siteRequests = new Map()
+let selectedSiteIdsCache = null
+let selectedSiteIdsPromise = null
 
 const browseTag = computed(() => {
   const source = selectedSource.value || 'themoviedb'
@@ -723,7 +729,7 @@ function groupFromMedia(media) {
     },
   }
   return {
-    key: `${source}:${String(mediaId ?? '') || `${sourceInfo.title}:${yearText}`}`,
+    key: `${source}:${String(mediaId ?? '') || `${sourceInfo.title}:${yearText}`}${media?.season !== undefined && media?.season !== null && media?.season !== '' ? `:s${media.season}` : ''}`,
     title: sourceInfo.title,
     original_title: sourceInfo.original_title || null,
     year: yearText || null,
@@ -786,6 +792,8 @@ function sortGroups(list) {
 const filteredResults = computed(() => {
   let list = results.value
   const selected = selectedSource.value
+  // 浏览模式下列表已由所选来源的探索接口返回，不再按媒体来源二次过滤，避免扩展来源身份不一致时丢卡片
+  if (!isSearchResult.value) return list
   if (selected) {
     const aliases = new Set([String(selected).toLowerCase()])
     const extra = findExtraSource(selected)
@@ -795,7 +803,7 @@ const filteredResults = computed(() => {
       (group.sources || []).some(source => aliases.has(String(source.media_source || '').toLowerCase())),
     )
   }
-  if (!isSearchResult.value || selected === 'musicbrainz') return list
+  if (selected === 'musicbrainz') return list
 
   const expectedType = filterType.value === 'tvs' ? '电视剧' : '电影'
   list = list.filter(group => {
@@ -870,13 +878,13 @@ function statusQueryForGroup(group) {
 
 async function loadLibraryStatuses(groups) {
   const runId = ++statusSeq
-  const nextStatus = {}
-  if (!Array.isArray(groups) || groups.length === 0) {
-    libraryStatus.value = nextStatus
-    return
-  }
-  for (let start = 0; start < groups.length; start += 50) {
-    const chunk = groups.slice(start, start + 50)
+  const nextStatus = { ...libraryStatus.value }
+  const pending = (Array.isArray(groups) ? groups : []).filter(
+    group => group && group.key && !(group.key in nextStatus),
+  )
+  if (pending.length === 0) return
+  for (let start = 0; start < pending.length; start += 50) {
+    const chunk = pending.slice(start, start + 50)
     const queries = chunk.map(statusQueryForGroup)
     try {
       const response = await props.api.post('media/status', queries, { feedback: 'silent' })
@@ -1126,16 +1134,28 @@ async function loadBrowse(reset = true) {
     const response = await props.api.get(endpoint, { params })
     if (seq !== browseSeq) return
     const rows = extractListPayload(response)
-    const groups = rows.map(groupFromMedia).filter(group => group.title)
+    const seenKeys = new Set()
+    const groups = rows
+      .map(groupFromMedia)
+      .filter(group => {
+        if (!group.title || seenKeys.has(group.key)) return false
+        seenKeys.add(group.key)
+        return true
+      })
+    let appendedCount = groups.length
     if (reset) {
       results.value = groups
       browsePage.value = 1
     } else {
-      results.value = results.value.concat(groups)
+      const existingKeys = new Set(results.value.map(group => group.key))
+      const newGroups = groups.filter(group => !existingKeys.has(group.key))
+      appendedCount = newGroups.length
+      results.value = results.value.concat(newGroups)
       browsePage.value = page
     }
     total.value = results.value.length
-    browseHasMore.value = rows.length >= (source === 'themoviedb' ? 20 : 10)
+    browseHasMore.value = rows.length >= (source === 'themoviedb' || source === 'musicbrainz' ? 20 : 10)
+      && (reset || appendedCount > 0)
     searched.value = true
     void loadLibraryStatuses(results.value)
   } catch (error) {
@@ -1204,6 +1224,7 @@ function closeGroup() {
 
 function primaryMediaPayload(group) {
   const source = (group?.sources || [])[0] || {}
+  const isMusic = Boolean(group?.is_music || group?.music_type || String(group?.type || '').includes('音乐'))
   return {
     ...(source.media || {}),
     media_source: source.media_source,
@@ -1215,6 +1236,7 @@ function primaryMediaPayload(group) {
     poster_path: group?.poster_path || source.poster_path || undefined,
     vote_average: group?.vote_average || source.vote_average || undefined,
     overview: group?.overview || source.overview || undefined,
+    ...(isMusic ? { music_type: group?.music_type || source.media?.music_type || 'recording' } : {}),
   }
 }
 
@@ -1243,33 +1265,53 @@ function mediaTypeForSiteSearch(group) {
 
 async function fetchSitesForGroup(group) {
   const mediaType = mediaTypeForSiteSearch(group)
-  try {
-    const response = await props.api.get(`site/media/${mediaType}`)
-    const data = unwrapApiData(response)
-    if (!Array.isArray(data)) return []
-    return data
-      .filter(site => site && site.is_active !== false && site.id !== undefined && site.id !== null)
-      .map(site => ({
-        id: Number(site.id),
-        name: String(site.name || site.domain || `站点 ${site.id}`),
-      }))
-      .filter(site => Number.isFinite(site.id))
-  } catch (error) {
-    console.warn('查询可选站点失败', error)
-    return []
-  }
+  if (siteCache.has(mediaType)) return siteCache.get(mediaType)
+  if (siteRequests.has(mediaType)) return siteRequests.get(mediaType)
+  const request = (async () => {
+    try {
+      const response = await props.api.get(`site/media/${mediaType}`)
+      const data = unwrapApiData(response)
+      if (!Array.isArray(data)) return []
+      return data
+        .filter(site => site && site.is_active !== false && site.id !== undefined && site.id !== null)
+        .map(site => ({
+          id: Number(site.id),
+          name: String(site.name || site.domain || `站点 ${site.id}`),
+        }))
+        .filter(site => Number.isFinite(site.id))
+    } catch (error) {
+      console.warn('查询可选站点失败', error)
+      return []
+    }
+  })().then(list => {
+    if (list.length > 0) siteCache.set(mediaType, list)
+    return list
+  }).finally(() => {
+    siteRequests.delete(mediaType)
+  })
+  siteRequests.set(mediaType, request)
+  return request
 }
 
 async function fetchSelectedSiteIds() {
-  try {
-    const response = await props.api.get('system/setting/public/IndexerSites')
-    const data = unwrapApiData(response)
-    const list = Array.isArray(data?.value) ? data.value : Array.isArray(data) ? data : []
-    return list.map(value => Number(value)).filter(value => Number.isFinite(value))
-  } catch (error) {
-    console.warn('查询默认搜索站点失败', error)
-    return []
-  }
+  if (Array.isArray(selectedSiteIdsCache)) return selectedSiteIdsCache
+  if (selectedSiteIdsPromise) return selectedSiteIdsPromise
+  selectedSiteIdsPromise = (async () => {
+    try {
+      const response = await props.api.get('system/setting/public/IndexerSites')
+      const data = unwrapApiData(response)
+      const list = Array.isArray(data?.value) ? data.value : Array.isArray(data) ? data : []
+      const ids = list.map(value => Number(value)).filter(value => Number.isFinite(value))
+      selectedSiteIdsCache = ids
+      return ids
+    } catch (error) {
+      console.warn('查询默认搜索站点失败', error)
+      return []
+    } finally {
+      selectedSiteIdsPromise = null
+    }
+  })()
+  return selectedSiteIdsPromise
 }
 
 function closeSiteDialog() {
@@ -1376,9 +1418,23 @@ async function openSourceDetail(source) {
   }
 }
 
+function handleGlobalKeydown(event) {
+  if (event.key !== 'Escape') return
+  if (siteDialogOpen.value) {
+    closeSiteDialog()
+    return
+  }
+  if (activeGroup.value) closeGroup()
+}
+
 onMounted(() => {
+  window.addEventListener('keydown', handleGlobalKeydown)
   void loadSourceOptions()
   void loadBrowse(true)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown)
 })
 </script>
 
@@ -1387,7 +1443,9 @@ onMounted(() => {
     <header class="es-header">
       <div class="es-heading">
         <div class="es-heading-icon" aria-hidden="true">
-          <span class="mdi mdi-movie-search"></span>
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+            <path :d="MOVIE_PATH" />
+          </svg>
         </div>
         <div>
           <h1 class="es-title">联合搜索</h1>
@@ -1629,7 +1687,9 @@ onMounted(() => {
     </header>
 
     <div v-if="(!loading || results.length > 0) && errorMessage" class="es-state es-state-error">
-      <span class="mdi mdi-alert-circle-outline"></span>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+        <path :d="ALERT_CIRCLE_PATH" />
+      </svg>
       <span>{{ errorMessage }}</span>
     </div>
 
@@ -1639,12 +1699,16 @@ onMounted(() => {
     </div>
 
     <div v-else-if="searched && filteredResults.length === 0" class="es-state">
-      <span class="mdi mdi-movie-open-outline"></span>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+        <path :d="MOVIE_PATH" />
+      </svg>
       <span>{{ results.length > 0 && selectedSource && isSearchResult ? '已选来源下没有相关作品' : '没有找到相关作品' }}</span>
     </div>
 
     <div v-else-if="!searched && !loading" class="es-state es-state-tip">
-      <span class="mdi mdi-magnify"></span>
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true">
+        <path :d="MAGNIFY_PATH" />
+      </svg>
       <span>输入关键词开始搜索，结果会按作品自动合并</span>
     </div>
 
@@ -1674,7 +1738,9 @@ onMounted(() => {
               @error="markPosterBroken(group.key)"
             />
             <div v-else class="es-poster-empty">
-              <span class="mdi mdi-movie-open-outline"></span>
+              <svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor" aria-hidden="true">
+                <path :d="MOVIE_PATH" />
+              </svg>
             </div>
             <span class="es-type-badge">{{ group.type || '影视' }}</span>
             <span
@@ -1774,7 +1840,9 @@ onMounted(() => {
               @error="markPosterBroken(`modal:${activeGroup.key}`)"
             />
             <div v-else class="es-poster-empty">
-              <span class="mdi mdi-movie-open-outline"></span>
+              <svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor" aria-hidden="true">
+                <path :d="MOVIE_PATH" />
+              </svg>
             </div>
           </div>
           <div class="es-modal-info">
@@ -2822,11 +2890,5 @@ onMounted(() => {
   .es-site-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-:deep(.mdi) {
-  font-family: "Material Design Icons";
-  font-style: normal;
-  line-height: 1;
 }
 </style>
