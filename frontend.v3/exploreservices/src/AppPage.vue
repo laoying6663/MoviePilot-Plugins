@@ -308,6 +308,8 @@ let requestSeq = 0
 let statusSeq = 0
 let browseSeq = 0
 let siteLookupSeq = 0
+let detailOpenSeq = 0
+const statusOverrides = new Map()
 const siteCache = new Map()
 const siteRequests = new Map()
 let selectedSiteIdsCache = null
@@ -866,6 +868,7 @@ function setSubscribing(group, active) {
 
 function setGroupSubscribed(group, subscribed) {
   if (!group?.key) return
+  statusOverrides.set(group.key, Boolean(subscribed))
   libraryStatus.value = {
     ...libraryStatus.value,
     [group.key]: {
@@ -873,6 +876,16 @@ function setGroupSubscribed(group, subscribed) {
       subscribed: Boolean(subscribed),
     },
   }
+}
+
+function applyStatusOverrides(status) {
+  if (statusOverrides.size === 0) return status
+  const next = { ...status }
+  for (const [key, subscribed] of statusOverrides.entries()) {
+    const existing = next[key] || libraryStatus.value[key] || { inLibrary: false, itemId: '', server: '', subscribed: false }
+    next[key] = { ...existing, subscribed }
+  }
+  return next
 }
 
 function statusQueryForGroup(group) {
@@ -925,19 +938,20 @@ async function loadLibraryStatuses(groups) {
       chunk.forEach((group, index) => {
         const row = rows[index]
         if (!row) return
+        const hasOverride = statusOverrides.has(group.key)
         nextStatus[group.key] = {
           inLibrary: Boolean(row.item_id),
           itemId: row.item_id || '',
           server: row.server || '',
-          subscribed: Boolean(row.subscribed),
+          subscribed: hasOverride ? statusOverrides.get(group.key) : Boolean(row.subscribed),
         }
       })
     } catch (error) {
       console.warn('查询本地影视库状态失败', error)
     }
-    if (runId === statusSeq) libraryStatus.value = { ...nextStatus }
+    if (runId === statusSeq) libraryStatus.value = applyStatusOverrides(nextStatus)
   }
-  if (runId === statusSeq) libraryStatus.value = nextStatus
+  if (runId === statusSeq) libraryStatus.value = applyStatusOverrides(nextStatus)
 }
 
 function toggleSource(source) {
@@ -1118,6 +1132,7 @@ async function loadBrowse(reset = true) {
     requestSeq += 1
     statusSeq += 1
     libraryStatus.value = {}
+    statusOverrides.clear()
     results.value = []
     total.value = 0
     browsePage.value = 1
@@ -1202,6 +1217,7 @@ async function runSearch() {
   browseSeq += 1
   statusSeq += 1
   libraryStatus.value = {}
+  statusOverrides.clear()
   loading.value = true
   errorMessage.value = ''
   feedback.value = ''
@@ -1251,6 +1267,7 @@ function sourceMediaDetailPayload(source, group = activeGroup.value) {
 }
 
 async function openGroup(group) {
+  const seq = ++detailOpenSeq
   const sources = group?.sources || []
   if (sources.length === 1 && canOpenDetail.value) {
     const source = sources[0]
@@ -1259,11 +1276,13 @@ async function openGroup(group) {
       feedback.value = ''
       try {
         const result = await sdk.value.media.detail(sourceMediaDetailPayload(source, group))
+        if (seq !== detailOpenSeq) return
         if (result && result.success === false) {
           activeGroup.value = group
           feedback.value = result.message || '打开详情失败'
         }
       } catch (error) {
+        if (seq !== detailOpenSeq) return
         activeGroup.value = group
         feedback.value = formatError(error)
       }
@@ -1499,6 +1518,7 @@ async function confirmUnsubscribe(group) {
 
 function refreshGroupStatus(group) {
   if (!group?.key) return
+  statusOverrides.delete(group.key)
   const next = { ...libraryStatus.value }
   delete next[group.key]
   libraryStatus.value = next
@@ -1522,6 +1542,10 @@ async function subscribeGroup(group) {
     } catch (error) {
       notifyHost(formatError(error))
     }
+    return
+  }
+  if (!String(media.media_source || '').trim() || !String(media.media_id || '').trim()) {
+    notifyHost('媒体身份不完整，无法订阅')
     return
   }
   setSubscribing(group, true)
@@ -1604,14 +1628,21 @@ function handleGlobalKeydown(event) {
   if (activeGroup.value) closeGroup()
 }
 
+function handleWindowFocus() {
+  siteCache.clear()
+  selectedSiteIdsCache = null
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleGlobalKeydown)
+  window.addEventListener('focus', handleWindowFocus)
   void loadSourceOptions()
   void loadBrowse(true)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalKeydown)
+  window.removeEventListener('focus', handleWindowFocus)
 })
 </script>
 
