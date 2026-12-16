@@ -1249,8 +1249,8 @@ async function loadBrowse(reset = true) {
       browsePage.value = page
     }
     total.value = results.value.length
-    browseHasMore.value = rows.length >= (source === 'themoviedb' || source === 'musicbrainz' ? 20 : 10)
-      && (reset || appendedCount > 0)
+    const isTerminalPage = rows.length === 0 || (!reset && appendedCount === 0)
+    browseHasMore.value = !isTerminalPage
     browseLoadFailed = false
     searched.value = true
     void loadLibraryStatuses(results.value)
@@ -2258,7 +2258,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div v-if="(!loading || results.length > 0) && errorMessage" class="es-state es-state-error">
+    <div v-if="errorMessage && results.length === 0 && !loading" class="es-state es-state-error">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
         <path :d="ALERT_CIRCLE_PATH" />
       </svg>
@@ -2293,6 +2293,20 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
+      <div v-if="errorMessage" class="es-inline-error">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+          <path :d="ALERT_CIRCLE_PATH" />
+        </svg>
+        <span>{{ errorMessage }}</span>
+        <button
+          v-if="!isSearchResult"
+          type="button"
+          class="es-error-retry"
+          @click="retryBrowseError"
+        >
+          重试
+        </button>
+      </div>
       <div class="es-result-meta">
         共 {{ filteredResults.length }} 部作品
         <span v-if="isSearchResult && selectedSource && filteredResults.length !== total">（全部 {{ total }} 部）</span>
@@ -2804,6 +2818,21 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.es-inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 107, 107, 0.35);
+  background: rgba(255, 107, 107, 0.08);
+  color: #ff6b6b;
+  font-size: 13px;
 }
 
 .es-state {
