@@ -24,6 +24,8 @@ const SOURCE_OPTIONS = [
   { value: 'iqiyi', label: '爱奇艺', color: '#00be06', text: '#ffffff' },
 ]
 const SOURCE_META = Object.fromEntries(SOURCE_OPTIONS.map(item => [item.value, item]))
+const HEART_FILLED_PATH = 'M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z'
+const HEART_OUTLINE_PATH = 'M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,5.08C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z'
 
 const injectedSdk = inject('moviepilot:sdk', null)
 const sdk = computed(() => props.hostSdk || injectedSdk)
@@ -90,6 +92,10 @@ function libraryInfo(group) {
 
 function isInLibrary(group) {
   return Boolean(libraryInfo(group).inLibrary)
+}
+
+function isSubscribed(group) {
+  return Boolean(libraryInfo(group).subscribed)
 }
 
 function statusQueryForGroup(group) {
@@ -357,6 +363,16 @@ async function openSourceDetail(source) {
               class="es-rating-badge"
               :class="{ 'has-library': isInLibrary(group) }"
             >★ {{ Number(group.vote_average).toFixed(1) }}</span>
+            <span
+              class="es-subscribe-badge"
+              :class="{ subscribed: isSubscribed(group) }"
+              :title="isSubscribed(group) ? '已订阅' : '未订阅'"
+              :aria-label="isSubscribed(group) ? '已订阅' : '未订阅'"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+                <path :d="isSubscribed(group) ? HEART_FILLED_PATH : HEART_OUTLINE_PATH" />
+              </svg>
+            </span>
           </div>
           <div class="es-card-body">
             <div class="es-badges">
@@ -406,6 +422,7 @@ async function openSourceDetail(source) {
               <span v-if="isInLibrary(activeGroup)" class="es-modal-library">
                 ✓ 本地影视库已有<template v-if="libraryInfo(activeGroup).server">（{{ libraryInfo(activeGroup).server }}）</template>
               </span>
+              <span v-if="isSubscribed(activeGroup)" class="es-modal-subscribed">♥ 已订阅</span>
             </p>
             <p v-if="activeGroup.overview" class="es-modal-overview">{{ activeGroup.overview }}</p>
           </div>
@@ -719,9 +736,40 @@ async function openSourceDetail(source) {
   flex: 0 0 auto;
 }
 
+.es-subscribe-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: rgba(255, 255, 255, 0.92);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.75));
+  pointer-events: none;
+}
+
+.es-subscribe-badge svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.es-subscribe-badge.subscribed {
+  color: #ff4d6d;
+}
+
 .es-modal-library {
   margin-left: 6px;
   color: #4ade80;
+  font-weight: 600;
+}
+
+.es-modal-subscribed {
+  margin-left: 6px;
+  color: #ff5c7a;
   font-weight: 600;
 }
 
