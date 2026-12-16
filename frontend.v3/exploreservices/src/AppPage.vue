@@ -263,6 +263,7 @@ const activeGroup = ref(null)
 const feedback = ref('')
 const brokenPosters = ref(new Set())
 const libraryStatus = ref({})
+const subscribingKeys = ref(new Set())
 const siteDialogOpen = ref(false)
 const siteDialogGroup = ref(null)
 const siteDialogSites = ref([])
@@ -851,6 +852,29 @@ function isSubscribed(group) {
   return Boolean(libraryInfo(group).subscribed)
 }
 
+function isSubscribing(group) {
+  return subscribingKeys.value.has(group?.key)
+}
+
+function setSubscribing(group, active) {
+  if (!group?.key) return
+  const next = new Set(subscribingKeys.value)
+  if (active) next.add(group.key)
+  else next.delete(group.key)
+  subscribingKeys.value = next
+}
+
+function setGroupSubscribed(group, subscribed) {
+  if (!group?.key) return
+  libraryStatus.value = {
+    ...libraryStatus.value,
+    [group.key]: {
+      ...libraryInfo(group),
+      subscribed: Boolean(subscribed),
+    },
+  }
+}
+
 function statusQueryForGroup(group) {
   const primary = (group.sources || [])[0] || {}
   const query = {
@@ -1378,18 +1402,146 @@ async function searchResources(group) {
   await runResourceSearch(group)
 }
 
+function buildDirectSubscribePayload(group, media) {
+  const rawType = String(media?.type || group?.type || '').trim()
+  const isMusic = Boolean(group?.is_music || group?.music_type || rawType === '音乐' || rawType === '专辑' || rawType === '单曲')
+  const isTv = rawType === '电视剧' || rawType === '剧集' || rawType === '番剧'
+  const type = isMusic ? '音乐' : isTv ? '电视剧' : '电影'
+  const musicType = isMusic ? String(group?.music_type || media?.music_type || 'recording') : ''
+  const payload = {
+    name: media?.title || group?.title || '',
+    type,
+    year: media?.year !== undefined && media?.year !== null ? String(media.year) : '',
+    media_source: media?.media_source,
+    media_id: media?.media_id !== undefined && media?.media_id !== null ? String(media.media_id) : '',
+    season: null,
+    episode_group: '',
+  }
+  if (musicType) {
+    payload.music_type = musicType
+    const totalTracks = media?.total_tracks ?? group?.total_tracks ?? group?.sources?.[0]?.media?.total_tracks
+    if (musicType === 'album' && totalTracks !== undefined && totalTracks !== null && Number.isFinite(Number(totalTracks))) {
+      payload.total_tracks = Number(totalTracks)
+    }
+  }
+  return payload
+}
+
+function isTvGroup(group) {
+  const type = String(group?.type || group?.sources?.[0]?.type || '').trim()
+  return type === '电视剧' || type === '剧集' || type === '番剧'
+}
+
+function isMusicGroup(group) {
+  const type = String(group?.type || group?.sources?.[0]?.type || '').trim()
+  return Boolean(group?.is_music || group?.music_type || type === '音乐' || type === '专辑' || type === '单曲')
+}
+
+function apiResponseMessage(response, fallback) {
+  if (response && typeof response === 'object' && typeof response.message === 'string' && response.message) {
+    return response.message
+  }
+  return fallback
+}
+
+function isApiResponseFailed(response) {
+  return Boolean(response && typeof response === 'object' && 'success' in response && response.success === false)
+}
+
+async function confirmUnsubscribe(group) {
+  const confirm = sdk.value?.ui?.confirm
+  if (typeof confirm !== 'function') return true
+  try {
+    return await confirm({
+      title: '取消订阅',
+      content: `确定取消订阅「${group?.title || ''}」吗？`,
+      type: 'warn',
+      confirmText: '取消订阅',
+      cancelText: '保留订阅',
+    })
+  } catch {
+    return false
+  }
+}
+
+function refreshGroupStatus(group) {
+  if (!group?.key) return
+  const next = { ...libraryStatus.value }
+  delete next[group.key]
+  libraryStatus.value = next
+  void loadLibraryStatuses([group])
+}
+
 async function subscribeGroup(group) {
   if (!canSubscribe.value) {
     notifyHost('当前宿主版本不支持订阅')
     return
   }
-  try {
-    const result = await sdk.value.subscriptions.create(primaryMediaPayload(group))
-    if (result && result.success === false) {
-      notifyHost(result.message || '订阅操作失败')
+  if (!group?.key || isSubscribing(group)) return
+  const media = primaryMediaPayload(group)
+  // 电视剧仍沿用宿主的选季弹窗，避免丢失多季选择能力
+  if (isTvGroup(group)) {
+    try {
+      const result = await sdk.value.subscriptions.create(media)
+      if (result && result.success === false) {
+        notifyHost(result.message || '订阅操作失败')
+      }
+    } catch (error) {
+      notifyHost(formatError(error))
     }
-  } catch (error) {
-    notifyHost(formatError(error))
+    return
+  }
+  setSubscribing(group, true)
+  const wasSubscribed = isSubscribed(group)
+  try {
+    if (wasSubscribed) {
+      const confirmed = await confirmUnsubscribe(group)
+      if (!confirmed) return
+      setGroupSubscribed(group, false)
+      try {
+        const response = await props.api.delete(
+          `subscribe/media/${encodeURIComponent(String(media.media_id || ''))}`,
+          {
+            params: {
+              media_source: media.media_source,
+              season: null,
+              ...(isMusicGroup(group) ? { music_type: group?.music_type || media?.music_type || 'recording' } : {}),
+            },
+            feedback: 'silent',
+          },
+        )
+        if (isApiResponseFailed(response)) {
+          setGroupSubscribed(group, true)
+          notifyHost(apiResponseMessage(response, '取消订阅失败'))
+          return
+        }
+        notifyHost(`${group.title || '媒体'} 已取消订阅`, 'success')
+      } catch (error) {
+        setGroupSubscribed(group, true)
+        notifyHost(formatError(error))
+      }
+      return
+    }
+    // 订阅时先乐观更新爱心，接口失败再回滚，避免等待接口返回后仍显示未订阅
+    setGroupSubscribed(group, true)
+    try {
+      const response = await props.api.post('subscribe/', buildDirectSubscribePayload(group, media), {
+        feedback: 'silent',
+      })
+      if (isApiResponseFailed(response)) {
+        setGroupSubscribed(group, false)
+        refreshGroupStatus(group)
+        notifyHost(apiResponseMessage(response, '订阅失败'))
+        return
+      }
+      notifyHost(`${group.title || '媒体'} 订阅成功`, 'success')
+    } catch (error) {
+      setGroupSubscribed(group, false)
+      refreshGroupStatus(group)
+      notifyHost(formatError(error))
+    }
+  } finally {
+    setSubscribing(group, false)
   }
 }
 
@@ -1790,9 +1942,10 @@ onBeforeUnmount(() => {
                 v-if="canSubscribe"
                 type="button"
                 class="es-action-btn"
-                :class="{ subscribed: isSubscribed(group) }"
-                :title="isSubscribed(group) ? '已订阅' : '订阅'"
-                :aria-label="isSubscribed(group) ? '已订阅' : '订阅'"
+                :class="{ subscribed: isSubscribed(group), pending: isSubscribing(group) }"
+                :disabled="isSubscribing(group)"
+                :title="isSubscribing(group) ? '处理中…' : isSubscribed(group) ? '已订阅' : '订阅'"
+                :aria-label="isSubscribing(group) ? '处理中' : isSubscribed(group) ? '已订阅' : '订阅'"
                 @click.stop="subscribeGroup(group)"
               >
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
@@ -2445,6 +2598,12 @@ onBeforeUnmount(() => {
 
 .es-action-btn.subscribed {
   color: #ff4d6d;
+}
+
+.es-action-btn:disabled {
+  cursor: wait;
+  opacity: 0.75;
+  transform: none;
 }
 
 @media (hover: none) {
