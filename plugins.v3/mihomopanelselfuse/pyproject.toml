@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "moviepilot-mihomopanelselfuse"
+version = "1.0.0"
+description = "MoviePilot V3 插件：Mihomo 控制面板（自用版，适配容器部署的 mihomo）"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools]
+py-modules = []

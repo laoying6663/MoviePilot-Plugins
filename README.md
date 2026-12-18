@@ -1,30 +1,31 @@
 # 🎬 MoviePilot-Plugins
 
 ![MoviePilot](https://img.shields.io/badge/MoviePilot-%3E%3D3.0.0-007ec6?logo=python&logoColor=white)
-![Active Plugins](https://img.shields.io/badge/%E5%9C%A8%E7%BB%B4%E6%8A%A4%E6%8F%92%E4%BB%B6-3-2ea44f)
+![Active Plugins](https://img.shields.io/badge/%E5%9C%A8%E7%BB%B4%E6%8A%A4%E6%8F%92%E4%BB%B6-4-2ea44f)
 ![Archived Plugins](https://img.shields.io/badge/%E5%B7%B2%E5%BA%9F%E5%BC%83%E5%BD%92%E6%A1%A3-1-9e9e9e)
 
-MoviePilot 第三方个人维护插件库（自用版），主要维护个人自用与二次开发插件，覆盖企业微信可信 IP / Cookie 保活、M-Team 收藏卡管理以及探索服务聚合与联合搜索增强。部分代码来自开源社区项目，日常使用推荐优先选择 [MoviePilot 官方插件库](https://github.com/jxxghp/MoviePilot-Plugins)。
+MoviePilot 第三方个人维护插件库（自用版），主要维护个人自用与二次开发插件，覆盖企业微信可信 IP / Cookie 保活、M-Team 收藏卡管理、探索服务聚合与联合搜索增强，以及容器部署 mihomo 控制面板。部分代码来自开源社区项目，日常使用推荐优先选择 [MoviePilot 官方插件库](https://github.com/jxxghp/MoviePilot-Plugins)。
 
 > [!IMPORTANT]
 > **版本维护说明**：本仓库在维护的插件均已适配 **MoviePilot V3**；`plugins.v2/` 仅保留动态企微插件旧实现作为 V2 兼容存档，V2 版本及以前版本不再继续维护。
 >
 > **插件区分说明**：自用版插件名称带有「（自用版）」字样，用于和官方或上游插件区分；`探索服务聚合（自用版）` 使用独立插件 ID `ExploreServicesSelfUse`，下载量从零开始单独统计，不再沿用原 `ExploreServices` 的统计。
 
-## 📦 插件列表（V3 在维护 · 3）
+## 📦 插件列表（V3 在维护 · 4）
 
 | # | 插件名称 | 插件 ID | 最新版本 | 功能简介 | 标签 |
 |:---:|---|---|:---:|---|---|
 | 1 | <a href="./plugins.v3/dynamicwechatselfuse/README.md"><img src="./icons/Wecom_A.png" width="18" height="18" align="absmiddle" /> <b>动态企微可信IP（自用版）</b></a> | `DynamicWeChatSelfUse` | `v5.0.8` | 动态维护企业微信应用可信 IP 并保活 Cookie，支持 CookieCloud 与本地扫码登录，通知统一走 MoviePilot 内置微信渠道 | 消息通知 |
 | 2 | <img src="./icons/MtCardManager.png" width="18" height="18" align="absmiddle" /> **MTeam卡片管家（自用版）** | `MtCardManager` | `v1.2.12` | 管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录 | 卡片,PT,魔力争霸 |
 | 3 | <a href="./plugins.v3/exploreservicesselfuse/README.md"><img src="./icons/ExploreServices.png" width="18" height="18" align="absmiddle" /> <b>探索服务聚合（自用版）</b></a> | `ExploreServicesSelfUse` | `v3.4.7` | 统一管理和配置探索数据源，并提供多来源联合搜索、来源筛选、站点选择搜索与订阅增强 | 探索 |
+| 4 | <a href="./plugins.v3/mihomopanelselfuse/README.md"><img src="./icons/MihomoPanel.png" width="18" height="18" align="absmiddle" /> <b>Mihomo 控制面板（自用版）</b></a> | `MihomoPanelSelfUse` | `v1.0.0` | 在 MoviePilot 中管理容器部署的 mihomo：状态总览、策略组切换与测速、访问检查、重载配置/重启内核/清缓存、日志与仪表盘 | 网络代理 |
 
 ## 🧩 功能详情与更新日志
 
 点击下方分类面板展开查看对应插件的功能特点与版本历史：
 
 <details>
-<summary><b>🔔 消息通知与网络</b>（共 1 个插件，点击展开详情与更新日志）</summary>
+<summary><b>🔔 消息通知与网络</b>（共 2 个插件，点击展开详情与更新日志）</summary>
 
 <details>
 <summary><img src="./icons/Wecom_A.png" width="16" height="16" align="absmiddle" /> <b>动态企微可信IP（自用版）</b> <code>DynamicWeChatSelfUse</code> — <code>v5.0.8</code> · <i>动态维护企业微信应用可信 IP 并保活 Cookie</i></summary>
@@ -60,6 +61,17 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
   </details>
 
 - **更多说明**：开发者交接文档与使用细节见 [HANDOVER.md](HANDOVER.md)。
+
+</details>
+
+<details>
+<summary><img src="./icons/MihomoPanel.png" width="16" height="16" align="absmiddle" /> <b>Mihomo 控制面板（自用版）</b> <code>MihomoPanelSelfUse</code> — <code>v1.0.0</code> · <i>在 MoviePilot 中管理容器部署的 mihomo</i></summary>
+
+- **核心特点**：📊 状态总览与实时上下行速率/内存 · 🧭 策略组切换与整组测速（URLTest/Fallback 自动组锁定与恢复自动） · 🔍 访问检查三视角（内核/MP/Mihomo） · 🛠️ 重载配置、重启内核、清 DNS/Fake-IP 缓存与运行时快捷开关 · 📜 插件日志与内核日志 · 🤖 TG 命令 `/mh_*` 与仪表盘组件
+- **适配说明**：基于 LXT-A-X 的 OpenClash 控制面板 v1.12.6 二次开发，移除 OpenWrt/LuCI 依赖，改为 mihomo external-controller 原生接口，secret 可留空，适配飞牛 fnOS Docker 容器部署的 `metacubex/mihomo`（参考论坛 Compose 的 9090/7892/18091 端口映射）
+- **使用教程**：[📖 查看《Mihomo 控制面板（自用版）使用教程》](./plugins.v3/mihomopanelselfuse/README.md)
+- **V3 更新记录**：
+  - v1.0.0: 基于 LXT-A-X 的 OpenClash 控制面板 v1.12.6 二次开发并适配容器部署的 mihomo：移除 OpenWrt/LuCI 管理，改用 mihomo 原生接口（PUT /configs 重载、POST /restart 重启内核、清 DNS/Fake-IP 缓存、PATCH /configs 快捷设置、/traffic 与 /memory 实时采集）；secret 改为可选；自动组锁定支持 URLTest/Fallback/Smart；命令前缀改为 /mh_*。
 
 </details>
 
@@ -169,4 +181,5 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
   ```
 - **关于探索服务聚合的插件 ID**：`ExploreServicesSelfUse` 为独立的新插件 ID，下载量从 0 单独累计。此前安装过旧 ID `ExploreServices` 的用户需要重新安装并启用新插件，再重新勾选探索源和填写爱奇艺 Cookie；旧插件可停用或卸载，避免侧栏出现重复入口。
 - **关于动态企微可信IP**：通知和扫码二维码均走 MoviePilot 内置微信通知渠道，插件配置页不再维护独立渠道配置；V2 旧实现仅在 `plugins.v2/` 中存档。
+- **关于 Mihomo 控制面板（自用版）**：适配容器部署的 mihomo（不再需要 OpenWrt/LuCI）；插件设置填写 `http://<NAS IP>:9090` 与 `config.yaml` 的 `secret`（未设置可留空）即可，详见 [插件使用教程](./plugins.v3/mihomopanelselfuse/README.md)。
 - **问题反馈**：本库插件均为个人维护，使用异常请先检查站点登录态 / Cookie / 网络连通性，并附上相关日志再反馈。

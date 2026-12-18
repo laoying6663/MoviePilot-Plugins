@@ -131,5 +131,19 @@
       "v3.0.1": "来自 KoWming/MoviePilot-Plugins 的 V3 实现基线：补齐全部 7 个探索源接口的 response_model，统一构造 schemas.MediaInfo DTO 并规范化字段，同步爱奇艺单集过滤、Cookie 预热刷新，修复咪咕少儿筛选、B 站国创版权筛选与识别缓存污染。",
       "v3.0.0": "迁移至 V3：腾讯视频、哔哩哔哩、CCTV、芒果TV、Bangumi 每日放送与咪咕视频改用 DDSRem-Dev 的 plugins.v3 实现，并新增聚合 LLL001a 的爱奇艺探索。"
     }
+  },
+  "MihomoPanelSelfUse": {
+    "name": "Mihomo 控制面板（自用版）",
+    "description": "在 MoviePilot 中管理容器部署的 mihomo：状态总览、策略组切换与测速、访问检查、重载配置/重启内核/清 DNS 与 Fake-IP 缓存、运行时快捷设置、日志查看与仪表盘组件。",
+    "labels": "网络代理",
+    "version": "1.0.0",
+    "icon": "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/MihomoPanel.png",
+    "author": "laoying6663, LXT-A-X",
+    "plugin_readme": "https://github.com/laoying6663/MoviePilot-Plugins/blob/main/plugins.v3/mihomopanelselfuse/README.md",
+    "level": 2,
+    "system_version": ">=3.0.0",
+    "history": {
+      "v1.0.0": "基于 LXT-A-X 的 OpenClash 控制面板 v1.12.6 二次开发并适配容器部署的 mihomo：移除 OpenWrt/LuCI 管理，改用 mihomo 原生接口（PUT /configs 重载配置、POST /restart 重启内核、清 DNS/Fake-IP 缓存、PATCH /configs 快捷设置、/traffic 与 /memory 实时速率/内存采集）；secret 改为可选；自动组锁定支持 URLTest/Fallback/Smart；命令前缀改为 /mh_*。"
+    }
   }
 }
