@@ -18,7 +18,7 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 | 1 | <a href="./plugins.v3/dynamicwechatselfuse/README.md"><img src="./icons/Wecom_A.png" width="18" height="18" align="absmiddle" /> <b>动态企微可信IP（自用版）</b></a> | `DynamicWeChatSelfUse` | `v5.0.8` | 动态维护企业微信应用可信 IP 并保活 Cookie，支持 CookieCloud 与本地扫码登录，通知统一走 MoviePilot 内置微信渠道 | 消息通知 |
 | 2 | <img src="./icons/MtCardManager.png" width="18" height="18" align="absmiddle" /> **MTeam卡片管家（自用版）** | `MtCardManager` | `v1.2.12` | 管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录 | 卡片,PT,魔力争霸 |
 | 3 | <a href="./plugins.v3/exploreservicesselfuse/README.md"><img src="./icons/ExploreServices.png" width="18" height="18" align="absmiddle" /> <b>探索服务聚合（自用版）</b></a> | `ExploreServicesSelfUse` | `v3.4.7` | 统一管理和配置探索数据源，并提供多来源联合搜索、来源筛选、站点选择搜索与订阅增强 | 探索 |
-| 4 | <a href="./plugins.v3/mihomopanelselfuse/README.md"><img src="./icons/MihomoPanel.png" width="18" height="18" align="absmiddle" /> <b>Mihomo 控制面板（自用版）</b></a> | `MihomoPanelSelfUse` | `v1.0.0` | 在 MoviePilot 中管理容器部署的 mihomo：状态总览、策略组切换与测速、访问检查、重载配置/重启内核/清缓存、日志与仪表盘 | 网络代理 |
+| 4 | <a href="./plugins.v3/mihomopanelselfuse/README.md"><img src="./icons/MihomoPanel.png" width="18" height="18" align="absmiddle" /> <b>Mihomo 控制面板（自用版）</b></a> | `MihomoPanelSelfUse` | `v1.1.0` | 在 MoviePilot 中管理容器部署的 mihomo：状态总览、策略组切换与测速、访问检查、重载配置/重启内核/清缓存、日志与仪表盘 | 网络代理 |
 
 ## 🧩 功能详情与更新日志
 
@@ -65,12 +65,13 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 > </details>
 
 > <details>
-> <summary><img src="./icons/MihomoPanel.png" width="16" height="16" align="absmiddle" /> <b>Mihomo 控制面板（自用版）</b> <code>MihomoPanelSelfUse</code> — <code>v1.0.0</code> · <i>在 MoviePilot 中管理容器部署的 mihomo</i></summary>
+> <summary><img src="./icons/MihomoPanel.png" width="16" height="16" align="absmiddle" /> <b>Mihomo 控制面板（自用版）</b> <code>MihomoPanelSelfUse</code> — <code>v1.1.0</code> · <i>在 MoviePilot 中管理容器部署的 mihomo</i></summary>
 >
-> - **核心特点**：📊 状态总览与实时上下行速率/内存 · 🧭 策略组切换与整组测速（URLTest/Fallback 自动组锁定与恢复自动） · 🔍 访问检查三视角（内核/MP/Mihomo） · 🛠️ 重载配置、重启内核、清 DNS/Fake-IP 缓存与运行时快捷开关 · 📜 插件日志与内核日志 · 🤖 TG 命令 `/mh_*` 与仪表盘组件
+> - **核心特点**：📊 状态总览与实时上下行速率/内存 · 🧭 策略组切换与整组测速（URLTest/Fallback 自动组锁定与恢复自动） · 🔍 访问检查三视角（内核/MP/Mihomo） · 🛠️ 重载配置、重启内核、清 DNS/Fake-IP 缓存与运行时快捷开关 · 🧩 版本兼容提示（内核版本 + 是否支持 + 缺失功能） · 📜 插件日志与内核日志 · 🤖 TG 命令 `/mh_*` 与仪表盘组件
 > - **适配说明**：基于 LXT-A-X 的 OpenClash 控制面板 v1.12.6 二次开发，移除 OpenWrt/LuCI 依赖，改为 mihomo external-controller 原生接口，secret 可留空，适配飞牛 fnOS Docker 容器部署的 `metacubex/mihomo`（参考论坛 Compose 的 9090/7892/18091 端口映射）
 > - **使用教程**：[📖 查看《Mihomo 控制面板（自用版）使用教程》](./plugins.v3/mihomopanelselfuse/README.md)
 > - **V3 更新记录**：
+>   - v1.1.0: 新增版本兼容性提示：面板总状态、顶栏和仪表盘显示 mihomo 内核版本与支持状态（全功能支持 / 部分功能受限 / 版本过旧），并列出当前版本缺少的功能与推荐升级版本（推荐 v1.19.12+）。
 >   - v1.0.0: 基于 LXT-A-X 的 OpenClash 控制面板 v1.12.6 二次开发并适配容器部署的 mihomo：移除 OpenWrt/LuCI 管理，改用 mihomo 原生接口（PUT /configs 重载、POST /restart 重启内核、清 DNS/Fake-IP 缓存、PATCH /configs 快捷设置、/traffic 与 /memory 实时采集）；secret 改为可选；自动组锁定支持 URLTest/Fallback/Smart；命令前缀改为 /mh_*。
 >
 > </details>

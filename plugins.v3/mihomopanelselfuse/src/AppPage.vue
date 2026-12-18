@@ -169,6 +169,14 @@ const currentGroup = computed(
   () => groups.value.find((g) => g.name === activeGroupName.value) || groups.value[0] || null,
 )
 const modeModel = computed(() => status.value?.mode || 'rule')
+const compat = computed(() => status.value?.compat || null)
+const compatColor = computed(() => {
+  const level = compat.value?.level
+  if (level === 'full') return 'success'
+  if (level === 'partial') return 'warning'
+  if (level === 'unsupported') return 'error'
+  return undefined
+})
 const filteredLogs = computed(() =>
   logLevel.value === 'all' ? logs.value : logs.value.filter((item) => item.level === logLevel.value),
 )
@@ -549,7 +557,9 @@ onBeforeUnmount(() => {
         <div class="d-flex align-center flex-wrap ga-2">
           <v-icon icon="mdi-shield-network-outline" color="primary" size="24" />
           <span class="text-h6 ocp-title">Mihomo</span>
-          <v-chip v-if="status.meta" class="ocp-mihomo-chip" size="x-small" variant="tonal">Mihomo</v-chip>
+          <v-chip v-if="status.version" class="ocp-mihomo-chip" size="x-small" variant="tonal">
+            {{ status.meta ? 'Mihomo' : 'Clash' }} {{ status.version }}
+          </v-chip>
           <v-spacer />
           <v-btn
             size="small"
@@ -620,7 +630,9 @@ onBeforeUnmount(() => {
           <v-card v-if="showSection('status')" variant="tonal" class="ocp-tile ocp-tile--full">
             <div class="d-flex align-center flex-wrap ga-2">
               <span class="ocp-tile-title" style="margin: 0">总状态</span>
-              <v-chip v-if="status.meta" size="x-small" variant="tonal" color="info">mihomo 内核</v-chip>
+              <v-chip v-if="compat" size="x-small" :color="compatColor" variant="tonal">
+                {{ compat.label }}
+              </v-chip>
               <v-spacer />
               <v-btn size="x-small" variant="tonal" :loading="loading" @click="loadAll()">刷新</v-btn>
             </div>
@@ -665,6 +677,12 @@ onBeforeUnmount(() => {
                 <div class="ocp-statbox-label">IPv6</div>
                 <div class="ocp-statbox-value">{{ status.ipv6 ? '开启' : '关闭' }}</div>
               </div>
+            </div>
+            <div v-if="compat" class="text-caption text-medium-emphasis mt-2">
+              {{ compat.summary }}
+              <template v-if="compat.missing && compat.missing.length">
+                · 缺少功能：{{ compat.missing.join('、') }}
+              </template>
             </div>
           </v-card>
 

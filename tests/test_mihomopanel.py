@@ -390,6 +390,8 @@ def test_build_status_and_groups(plugin_module, fake_mihomo):
         status = await client_mod.build_status(client)
         assert status["version"] == "v1.19.0"
         assert status["meta"] is True
+        assert status["compat"]["level"] == "partial"
+        assert "清 DNS 缓存" in status["compat"]["missing"]
         assert status["mode"] == "rule"
         assert status["ipv6"] is False
         assert status["sniffing"] is True
@@ -673,7 +675,7 @@ def test_save_config_normalizes_and_restarts_workers(plugin_module, fake_mihomo,
 def test_commands_and_metadata(plugin_module):
     plugin = plugin_module.MihomoPanelSelfUse()
     assert plugin.plugin_name == "Mihomo 控制面板（自用版）"
-    assert plugin.plugin_version == "1.0.0"
+    assert plugin.plugin_version == "1.1.0"
     assert plugin.plugin_config_prefix == "mihomopanelselfuse_"
     assert plugin.plugin_icon.endswith("/icons/MihomoPanel.png")
     assert "LXT-A-X" in plugin.plugin_author
@@ -706,6 +708,51 @@ def test_api_routes_no_openwrt_endpoints(plugin_module):
     assert "/status" in paths and "/unlock" in paths and "/netcheck" in paths
 
 
+def test_evaluate_compat_versions(plugin_module):
+    client_mod = sys.modules["mihomopanelselfuse_testpkg.clash_client"]
+    parse_version = client_mod.parse_version
+    evaluate = client_mod.evaluate_compat
+
+    assert parse_version("v1.19.34") == (1, 19, 34)
+    assert parse_version("Mihomo v1.19.12") == (1, 19, 12)
+    assert parse_version("alpha-dca26db") is None
+
+    full = evaluate({"meta": True, "version": "v1.19.34"})
+    assert full["level"] == "full" and full["supported"] is True
+    assert full["label"] == "全功能支持" and not full["missing"]
+    assert "v1.19.12" in full["summary"]
+
+    no_dns_flush = evaluate({"meta": True, "version": "v1.19.11"})
+    assert no_dns_flush["level"] == "partial" and no_dns_flush["supported"] is True
+    assert no_dns_flush["missing"] == ["清 DNS 缓存"]
+    assert "v1.19.12" in no_dns_flush["summary"]
+
+    old_118 = evaluate({"meta": True, "version": "v1.18.10"})
+    assert old_118["level"] == "partial"
+    assert "自动组锁定/恢复自动" in old_118["missing"]
+
+    too_old = evaluate({"meta": True, "version": "v1.17.0"})
+    assert too_old["level"] == "unsupported" and too_old["supported"] is False
+    assert too_old["label"] == "版本过旧"
+
+    clash = evaluate({"meta": False, "version": "v1.18.0"})
+    assert clash["level"] == "unsupported" and clash["missing"]
+
+    alpha = evaluate({"meta": True, "version": "alpha-dca26db"})
+    assert alpha["level"] == "unknown" and alpha["supported"] is None
+    assert "版本未知" == alpha["label"]
+
+
+def test_api_status_includes_compat(plugin_module, fake_mihomo):
+    state, base_url = fake_mihomo
+    state.version = {"meta": True, "version": "v1.19.34"}
+    plugin = _make_plugin(plugin_module, base_url)
+    res = asyncio.run(plugin.api_status())
+    assert res["success"] is True
+    assert res["data"]["compat"]["level"] == "full"
+    assert res["data"]["compat"]["label"] == "全功能支持"
+
+
 def test_frontend_sources_adapted():
     config_vue = (PLUGIN_DIR / "src" / "Config.vue").read_text(encoding="utf-8")
     app_vue = (PLUGIN_DIR / "src" / "AppPage.vue").read_text(encoding="utf-8")
@@ -720,6 +767,9 @@ def test_frontend_sources_adapted():
     assert "/manage" in app_vue
     assert "MihomoPanelSelfUse" in app_vue
     assert "自动组（URLTest/Fallback）也逐节点测" in app_vue
+    assert "compat.label" in app_vue and "compat.summary" in app_vue
+    assert "compat.label" in dashboard_vue
+    assert "v1.19.12" in config_vue
     dist_dir = PLUGIN_DIR / "dist" / "assets"
     assert dist_dir.is_dir()
     bundle = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in dist_dir.glob("*.js"))

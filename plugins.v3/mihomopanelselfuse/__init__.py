@@ -191,7 +191,7 @@ class MihomoPanelSelfUse(_PluginBase):
         "TG 按钮命令与仪表盘全宽组件。"
     )
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/MihomoPanel.png"
-    plugin_version = "1.0.0"
+    plugin_version = "1.1.0"
     plugin_author = "laoying6663, LXT-A-X"
     author_url = "https://github.com/laoying6663"
     plugin_readme = "https://github.com/laoying6663/MoviePilot-Plugins/blob/main/plugins.v3/mihomopanelselfuse/README.md"

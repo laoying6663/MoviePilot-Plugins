@@ -1,33 +1,34 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
 import { _ as _export_sfc, c as createApi } from './_plugin-vue_export-helper-CFj74Tcx.js';
 
-const {normalizeClass:_normalizeClass,createElementVNode:_createElementVNode,toDisplayString:_toDisplayString,resolveComponent:_resolveComponent,createVNode:_createVNode,createTextVNode:_createTextVNode,Fragment:_Fragment,openBlock:_openBlock,createElementBlock:_createElementBlock,createCommentVNode:_createCommentVNode,renderList:_renderList,withCtx:_withCtx,createBlock:_createBlock} = await importShared('vue');
+const {normalizeClass:_normalizeClass,createElementVNode:_createElementVNode,toDisplayString:_toDisplayString,openBlock:_openBlock,createElementBlock:_createElementBlock,createCommentVNode:_createCommentVNode,resolveComponent:_resolveComponent,createVNode:_createVNode,createTextVNode:_createTextVNode,Fragment:_Fragment,renderList:_renderList,withCtx:_withCtx,createBlock:_createBlock} = await importShared('vue');
 
 
 const _hoisted_1 = { class: "ocp-dash__head" };
 const _hoisted_2 = { class: "text-caption" };
-const _hoisted_3 = { class: "ocp-dash__tag" };
-const _hoisted_4 = { class: "text-caption" };
+const _hoisted_3 = ["title"];
+const _hoisted_4 = { class: "ocp-dash__tag" };
 const _hoisted_5 = { class: "text-caption" };
-const _hoisted_6 = { class: "ocp-dash__net" };
-const _hoisted_7 = { class: "text-caption ocp-dash__label" };
-const _hoisted_8 = {
+const _hoisted_6 = { class: "text-caption" };
+const _hoisted_7 = { class: "ocp-dash__net" };
+const _hoisted_8 = { class: "text-caption ocp-dash__label" };
+const _hoisted_9 = {
   key: 0,
   class: "text-caption"
 };
-const _hoisted_9 = { class: "ocp-dash__groups" };
-const _hoisted_10 = { class: "text-caption ocp-dash__label" };
-const _hoisted_11 = { class: "ocp-dash__now" };
-const _hoisted_12 = {
-  key: 0,
-  class: "text-caption"
-};
+const _hoisted_10 = { class: "ocp-dash__groups" };
+const _hoisted_11 = { class: "text-caption ocp-dash__label" };
+const _hoisted_12 = { class: "ocp-dash__now" };
 const _hoisted_13 = {
+  key: 0,
+  class: "text-caption"
+};
+const _hoisted_14 = {
   key: 0,
   class: "ocp-dash__nodes"
 };
-const _hoisted_14 = { class: "text-caption ocp-dash__label" };
-const _hoisted_15 = {
+const _hoisted_15 = { class: "text-caption ocp-dash__label" };
+const _hoisted_16 = {
   key: 0,
   class: "text-caption"
 };
@@ -56,6 +57,7 @@ const netMode = ref('mp');
 const netChecking = ref(false);
 const error = ref('');
 let timer = null;
+const compat = computed(() => status.value?.compat || null);
 
 const defaultGroup = computed(() => {
   const list = groups.value;
@@ -160,10 +162,17 @@ return (_ctx, _cache) => {
         }, null, 2),
         _cache[0] || (_cache[0] = _createElementVNode("span", { class: "ocp-dash__title" }, "Mihomo", -1)),
         _createElementVNode("span", _hoisted_2, _toDisplayString(status.value.version || '—'), 1),
-        _createElementVNode("span", _hoisted_3, _toDisplayString(status.value.mode || '—'), 1),
-        _createElementVNode("span", _hoisted_4, " 默认代理 → " + _toDisplayString(fmtNow(defaultGroup.value)), 1),
+        (compat.value)
+          ? (_openBlock(), _createElementBlock("span", {
+              key: 0,
+              class: _normalizeClass(["ocp-dash__tag", `ocp-dash__tag--${compat.value.level}`]),
+              title: compat.value.summary
+            }, _toDisplayString(compat.value.label), 11, _hoisted_3))
+          : _createCommentVNode("", true),
+        _createElementVNode("span", _hoisted_4, _toDisplayString(status.value.mode || '—'), 1),
+        _createElementVNode("span", _hoisted_5, " 默认代理 → " + _toDisplayString(fmtNow(defaultGroup.value)), 1),
         _createVNode(_component_v_spacer),
-        _createElementVNode("span", _hoisted_5, [
+        _createElementVNode("span", _hoisted_6, [
           _createTextVNode(_toDisplayString(status.value.active_connections ?? '—') + " 连接 · ", 1),
           (status.value.traffic)
             ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
@@ -173,8 +182,8 @@ return (_ctx, _cache) => {
           _createTextVNode(" " + _toDisplayString(fmtBytes(status.value.download_total)) + " ↓ / " + _toDisplayString(fmtBytes(status.value.upload_total)) + " ↑ ", 1)
         ])
       ]),
-      _createElementVNode("div", _hoisted_6, [
-        _createElementVNode("span", _hoisted_7, _toDisplayString(netMode.value === 'clash' ? 'Mihomo' : netMode.value === 'kernel' ? '内核' : 'MP') + " 访问检查", 1),
+      _createElementVNode("div", _hoisted_7, [
+        _createElementVNode("span", _hoisted_8, _toDisplayString(netMode.value === 'clash' ? 'Mihomo' : netMode.value === 'kernel' ? '内核' : 'MP') + " 访问检查", 1),
         (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(netResults.value, (item) => {
           return (_openBlock(), _createElementBlock("span", {
             key: item.name,
@@ -187,11 +196,11 @@ return (_ctx, _cache) => {
           ]))
         }), 128)),
         (!netResults.value.length)
-          ? (_openBlock(), _createElementBlock("span", _hoisted_8, _toDisplayString(netChecking.value ? '检查中…' : (error.value || '暂无结果')), 1))
+          ? (_openBlock(), _createElementBlock("span", _hoisted_9, _toDisplayString(netChecking.value ? '检查中…' : (error.value || '暂无结果')), 1))
           : _createCommentVNode("", true)
       ]),
-      _createElementVNode("div", _hoisted_9, [
-        _createElementVNode("span", _hoisted_10, "策略组（" + _toDisplayString(groups.value.length) + "）", 1),
+      _createElementVNode("div", _hoisted_10, [
+        _createElementVNode("span", _hoisted_11, "策略组（" + _toDisplayString(groups.value.length) + "）", 1),
         (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groups.value.slice(0, 10), (group) => {
           return (_openBlock(), _createBlock(_component_v_chip, {
             key: group.name,
@@ -201,18 +210,18 @@ return (_ctx, _cache) => {
           }, {
             default: _withCtx(() => [
               _createTextVNode(_toDisplayString(group.name), 1),
-              _createElementVNode("span", _hoisted_11, "→ " + _toDisplayString(fmtNow(group)), 1)
+              _createElementVNode("span", _hoisted_12, "→ " + _toDisplayString(fmtNow(group)), 1)
             ]),
             _: 2
           }, 1032, ["variant", "color"]))
         }), 128)),
         (groups.value.length > 10)
-          ? (_openBlock(), _createElementBlock("span", _hoisted_12, "+" + _toDisplayString(groups.value.length - 10), 1))
+          ? (_openBlock(), _createElementBlock("span", _hoisted_13, "+" + _toDisplayString(groups.value.length - 10), 1))
           : _createCommentVNode("", true)
       ]),
       (defaultGroup.value)
-        ? (_openBlock(), _createElementBlock("div", _hoisted_13, [
-            _createElementVNode("span", _hoisted_14, _toDisplayString(defaultGroup.value.name) + " 节点", 1),
+        ? (_openBlock(), _createElementBlock("div", _hoisted_14, [
+            _createElementVNode("span", _hoisted_15, _toDisplayString(defaultGroup.value.name) + " 节点", 1),
             (_openBlock(true), _createElementBlock(_Fragment, null, _renderList((defaultGroup.value.members || []).slice(0, 10), (member) => {
               return (_openBlock(), _createBlock(_component_v_chip, {
                 key: member.name,
@@ -227,7 +236,7 @@ return (_ctx, _cache) => {
               }, 1032, ["variant", "color"]))
             }), 128)),
             ((defaultGroup.value.members || []).length > 10)
-              ? (_openBlock(), _createElementBlock("span", _hoisted_15, " +" + _toDisplayString((defaultGroup.value.members || []).length - 10), 1))
+              ? (_openBlock(), _createElementBlock("span", _hoisted_16, " +" + _toDisplayString((defaultGroup.value.members || []).length - 10), 1))
               : _createCommentVNode("", true)
           ]))
         : _createCommentVNode("", true)
@@ -238,6 +247,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Dashboard = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-c60bdded"]]);
+const Dashboard = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-d7e3ddb1"]]);
 
 export { Dashboard as default };

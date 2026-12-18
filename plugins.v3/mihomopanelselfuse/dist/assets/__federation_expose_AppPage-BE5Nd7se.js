@@ -1,8 +1,8 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
 import { _ as _export_sfc, c as createApi } from './_plugin-vue_export-helper-CFj74Tcx.js';
-import Config from './__federation_expose_Config-BWk01AX7.js';
+import Config from './__federation_expose_Config-Due4BMfv.js';
 
-const {resolveComponent:_resolveComponent,createVNode:_createVNode,createElementVNode:_createElementVNode,createTextVNode:_createTextVNode,withCtx:_withCtx,openBlock:_openBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,normalizeClass:_normalizeClass,toDisplayString:_toDisplayString,renderList:_renderList,Fragment:_Fragment,createElementBlock:_createElementBlock,withModifiers:_withModifiers} = await importShared('vue');
+const {resolveComponent:_resolveComponent,createVNode:_createVNode,createElementVNode:_createElementVNode,toDisplayString:_toDisplayString,createTextVNode:_createTextVNode,withCtx:_withCtx,openBlock:_openBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,normalizeClass:_normalizeClass,renderList:_renderList,Fragment:_Fragment,createElementBlock:_createElementBlock,withModifiers:_withModifiers} = await importShared('vue');
 
 
 const _hoisted_1 = { class: "ocp-header" };
@@ -31,100 +31,104 @@ const _hoisted_23 = { class: "ocp-statbox" };
 const _hoisted_24 = { class: "ocp-statbox-value" };
 const _hoisted_25 = { class: "ocp-statbox" };
 const _hoisted_26 = { class: "ocp-statbox-value" };
-const _hoisted_27 = { class: "ocp-center-actions ocp-quick-actions" };
-const _hoisted_28 = { class: "d-flex align-center flex-wrap ga-3 ocp-quickset" };
-const _hoisted_29 = { class: "ocp-modepair" };
-const _hoisted_30 = { class: "ocp-statbox" };
-const _hoisted_31 = { class: "ocp-center-actions mt-1" };
-const _hoisted_32 = { class: "ocp-statbox" };
-const _hoisted_33 = { class: "ocp-center-actions mt-1" };
-const _hoisted_34 = { class: "text-caption text-medium-emphasis" };
-const _hoisted_35 = {
+const _hoisted_27 = {
+  key: 0,
+  class: "text-caption text-medium-emphasis mt-2"
+};
+const _hoisted_28 = { class: "ocp-center-actions ocp-quick-actions" };
+const _hoisted_29 = { class: "d-flex align-center flex-wrap ga-3 ocp-quickset" };
+const _hoisted_30 = { class: "ocp-modepair" };
+const _hoisted_31 = { class: "ocp-statbox" };
+const _hoisted_32 = { class: "ocp-center-actions mt-1" };
+const _hoisted_33 = { class: "ocp-statbox" };
+const _hoisted_34 = { class: "ocp-center-actions mt-1" };
+const _hoisted_35 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_36 = {
   key: 1,
   class: "text-caption text-medium-emphasis"
 };
-const _hoisted_36 = { class: "ocp-section-head" };
-const _hoisted_37 = { class: "ocp-section-head-main" };
-const _hoisted_38 = { class: "ocp-center-actions" };
-const _hoisted_39 = { class: "ocp-section-head-side" };
-const _hoisted_40 = {
+const _hoisted_37 = { class: "ocp-section-head" };
+const _hoisted_38 = { class: "ocp-section-head-main" };
+const _hoisted_39 = { class: "ocp-center-actions" };
+const _hoisted_40 = { class: "ocp-section-head-side" };
+const _hoisted_41 = {
   key: 1,
   class: "text-caption text-medium-emphasis"
 };
-const _hoisted_41 = { class: "ocp-netgrid mt-1" };
-const _hoisted_42 = { class: "ocp-netcard-name" };
-const _hoisted_43 = {
+const _hoisted_42 = { class: "ocp-netgrid mt-1" };
+const _hoisted_43 = { class: "ocp-netcard-name" };
+const _hoisted_44 = {
   key: 1,
   class: "ocp-netcard-skeleton"
 };
-const _hoisted_44 = {
+const _hoisted_45 = {
   key: 0,
   class: "text-caption text-medium-emphasis"
 };
-const _hoisted_45 = {
+const _hoisted_46 = {
   key: 0,
   class: "text-caption text-medium-emphasis mt-1"
 };
-const _hoisted_46 = { class: "ocp-statgrid" };
-const _hoisted_47 = { class: "ocp-statbox" };
-const _hoisted_48 = { class: "ocp-statbox-value" };
-const _hoisted_49 = { class: "ocp-statbox" };
-const _hoisted_50 = { class: "ocp-statbox-value" };
-const _hoisted_51 = { class: "ocp-statbox" };
-const _hoisted_52 = { class: "ocp-statbox-value" };
-const _hoisted_53 = { class: "ocp-statbox" };
-const _hoisted_54 = { class: "ocp-statbox-value" };
-const _hoisted_55 = { class: "ocp-statbox" };
-const _hoisted_56 = { class: "ocp-statbox-value" };
-const _hoisted_57 = { class: "ocp-statbox" };
-const _hoisted_58 = { class: "ocp-statbox-value" };
-const _hoisted_59 = { class: "d-flex align-center flex-wrap ga-2" };
-const _hoisted_60 = { class: "text-caption text-medium-emphasis" };
-const _hoisted_61 = { class: "ocp-chips mt-2" };
-const _hoisted_62 = { class: "ocp-chip-count" };
-const _hoisted_63 = {
+const _hoisted_47 = { class: "ocp-statgrid" };
+const _hoisted_48 = { class: "ocp-statbox" };
+const _hoisted_49 = { class: "ocp-statbox-value" };
+const _hoisted_50 = { class: "ocp-statbox" };
+const _hoisted_51 = { class: "ocp-statbox-value" };
+const _hoisted_52 = { class: "ocp-statbox" };
+const _hoisted_53 = { class: "ocp-statbox-value" };
+const _hoisted_54 = { class: "ocp-statbox" };
+const _hoisted_55 = { class: "ocp-statbox-value" };
+const _hoisted_56 = { class: "ocp-statbox" };
+const _hoisted_57 = { class: "ocp-statbox-value" };
+const _hoisted_58 = { class: "ocp-statbox" };
+const _hoisted_59 = { class: "ocp-statbox-value" };
+const _hoisted_60 = { class: "d-flex align-center flex-wrap ga-2" };
+const _hoisted_61 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_62 = { class: "ocp-chips mt-2" };
+const _hoisted_63 = { class: "ocp-chip-count" };
+const _hoisted_64 = {
   key: 0,
   class: "ocp-group-info d-flex align-center flex-wrap ga-2 mt-2"
 };
-const _hoisted_64 = { class: "text-caption text-medium-emphasis" };
-const _hoisted_65 = {
+const _hoisted_65 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_66 = {
   key: 2,
   class: "text-caption text-medium-emphasis"
 };
-const _hoisted_66 = { class: "d-flex align-center ga-2 pa-2" };
-const _hoisted_67 = ["title"];
-const _hoisted_68 = {
-  key: 1,
-  class: "text-caption text-medium-emphasis pa-2"
-};
+const _hoisted_67 = { class: "d-flex align-center ga-2 pa-2" };
+const _hoisted_68 = ["title"];
 const _hoisted_69 = {
-  key: 2,
+  key: 1,
   class: "text-caption text-medium-emphasis pa-2"
 };
 const _hoisted_70 = {
+  key: 2,
+  class: "text-caption text-medium-emphasis pa-2"
+};
+const _hoisted_71 = {
   key: 3,
   class: "text-caption text-medium-emphasis pa-2"
 };
-const _hoisted_71 = { class: "text-caption text-medium-emphasis mt-3" };
-const _hoisted_72 = { key: 2 };
-const _hoisted_73 = { class: "ocp-logs-head mb-2" };
-const _hoisted_74 = { class: "ocp-logs-head-right" };
-const _hoisted_75 = { class: "ocp-logs" };
-const _hoisted_76 = { class: "ocp-log-time" };
-const _hoisted_77 = { class: "ocp-log-text" };
-const _hoisted_78 = {
+const _hoisted_72 = { class: "text-caption text-medium-emphasis mt-3" };
+const _hoisted_73 = { key: 2 };
+const _hoisted_74 = { class: "ocp-logs-head mb-2" };
+const _hoisted_75 = { class: "ocp-logs-head-right" };
+const _hoisted_76 = { class: "ocp-logs" };
+const _hoisted_77 = { class: "ocp-log-time" };
+const _hoisted_78 = { class: "ocp-log-text" };
+const _hoisted_79 = {
   key: 0,
   class: "text-caption text-medium-emphasis pa-2"
 };
-const _hoisted_79 = {
+const _hoisted_80 = {
   key: 1,
   class: "text-caption text-medium-emphasis mt-1"
 };
-const _hoisted_80 = {
+const _hoisted_81 = {
   key: 3,
   class: "ocp-settings"
 };
-const _hoisted_81 = {
+const _hoisted_82 = {
   key: 0,
   class: "text-caption text-medium-emphasis"
 };
@@ -294,6 +298,14 @@ const currentGroup = computed(
   () => groups.value.find((g) => g.name === activeGroupName.value) || groups.value[0] || null,
 );
 const modeModel = computed(() => status.value?.mode || 'rule');
+const compat = computed(() => status.value?.compat || null);
+const compatColor = computed(() => {
+  const level = compat.value?.level;
+  if (level === 'full') return 'success'
+  if (level === 'partial') return 'warning'
+  if (level === 'unsupported') return 'error'
+  return undefined
+});
 const filteredLogs = computed(() =>
   logLevel.value === 'all' ? logs.value : logs.value.filter((item) => item.level === logLevel.value),
 );
@@ -693,17 +705,17 @@ return (_ctx, _cache) => {
             color: "primary",
             size: "24"
           }),
-          _cache[19] || (_cache[19] = _createElementVNode("span", { class: "text-h6 ocp-title" }, "Mihomo", -1)),
-          (status.value.meta)
+          _cache[18] || (_cache[18] = _createElementVNode("span", { class: "text-h6 ocp-title" }, "Mihomo", -1)),
+          (status.value.version)
             ? (_openBlock(), _createBlock(_component_v_chip, {
                 key: 0,
                 class: "ocp-mihomo-chip",
                 size: "x-small",
                 variant: "tonal"
               }, {
-                default: _withCtx(() => [...(_cache[16] || (_cache[16] = [
-                  _createTextVNode("Mihomo", -1)
-                ]))]),
+                default: _withCtx(() => [
+                  _createTextVNode(_toDisplayString(status.value.meta ? 'Mihomo' : 'Clash') + " " + _toDisplayString(status.value.version), 1)
+                ]),
                 _: 1
               }))
             : _createCommentVNode("", true),
@@ -725,7 +737,7 @@ return (_ctx, _cache) => {
                 "prepend-icon": "mdi-open-in-new",
                 onClick: openDashboard
               }, {
-                default: _withCtx(() => [...(_cache[17] || (_cache[17] = [
+                default: _withCtx(() => [...(_cache[16] || (_cache[16] = [
                   _createTextVNode(" 完整面板 ", -1)
                 ]))]),
                 _: 1
@@ -738,7 +750,7 @@ return (_ctx, _cache) => {
             "prepend-icon": "mdi-close",
             onClick: exitPanel
           }, {
-            default: _withCtx(() => [...(_cache[18] || (_cache[18] = [
+            default: _withCtx(() => [...(_cache[17] || (_cache[17] = [
               _createTextVNode(" 退出 ", -1)
             ]))]),
             _: 1
@@ -776,7 +788,7 @@ return (_ctx, _cache) => {
             value: "panel",
             "prepend-icon": "mdi-view-dashboard-outline"
           }, {
-            default: _withCtx(() => [...(_cache[20] || (_cache[20] = [
+            default: _withCtx(() => [...(_cache[19] || (_cache[19] = [
               _createTextVNode("面板", -1)
             ]))]),
             _: 1
@@ -785,7 +797,7 @@ return (_ctx, _cache) => {
             value: "logs",
             "prepend-icon": "mdi-text-box-outline"
           }, {
-            default: _withCtx(() => [...(_cache[21] || (_cache[21] = [
+            default: _withCtx(() => [...(_cache[20] || (_cache[20] = [
               _createTextVNode("日志", -1)
             ]))]),
             _: 1
@@ -794,7 +806,7 @@ return (_ctx, _cache) => {
             value: "settings",
             "prepend-icon": "mdi-cog-outline"
           }, {
-            default: _withCtx(() => [...(_cache[22] || (_cache[22] = [
+            default: _withCtx(() => [...(_cache[21] || (_cache[21] = [
               _createTextVNode("设置", -1)
             ]))]),
             _: 1
@@ -863,22 +875,22 @@ return (_ctx, _cache) => {
                       }, {
                         default: _withCtx(() => [
                           _createElementVNode("div", _hoisted_5, [
-                            _cache[25] || (_cache[25] = _createElementVNode("span", {
+                            _cache[23] || (_cache[23] = _createElementVNode("span", {
                               class: "ocp-tile-title",
                               style: {"margin":"0"}
                             }, "总状态", -1)),
-                            (status.value.meta)
+                            (compat.value)
                               ? (_openBlock(), _createBlock(_component_v_chip, {
                                   key: 0,
                                   size: "x-small",
-                                  variant: "tonal",
-                                  color: "info"
+                                  color: compatColor.value,
+                                  variant: "tonal"
                                 }, {
-                                  default: _withCtx(() => [...(_cache[23] || (_cache[23] = [
-                                    _createTextVNode("mihomo 内核", -1)
-                                  ]))]),
+                                  default: _withCtx(() => [
+                                    _createTextVNode(_toDisplayString(compat.value.label), 1)
+                                  ]),
                                   _: 1
-                                }))
+                                }, 8, ["color"]))
                               : _createCommentVNode("", true),
                             _createVNode(_component_v_spacer),
                             _createVNode(_component_v_btn, {
@@ -887,7 +899,7 @@ return (_ctx, _cache) => {
                               loading: loading.value,
                               onClick: _cache[4] || (_cache[4] = $event => (loadAll()))
                             }, {
-                              default: _withCtx(() => [...(_cache[24] || (_cache[24] = [
+                              default: _withCtx(() => [...(_cache[22] || (_cache[22] = [
                                 _createTextVNode("刷新", -1)
                               ]))]),
                               _: 1
@@ -895,46 +907,56 @@ return (_ctx, _cache) => {
                           ]),
                           _createElementVNode("div", _hoisted_6, [
                             _createElementVNode("div", _hoisted_7, [
-                              _cache[26] || (_cache[26] = _createElementVNode("div", { class: "ocp-statbox-label" }, "内核", -1)),
+                              _cache[24] || (_cache[24] = _createElementVNode("div", { class: "ocp-statbox-label" }, "内核", -1)),
                               _createElementVNode("div", _hoisted_8, _toDisplayString(status.value.version || '—'), 1)
                             ]),
                             _createElementVNode("div", _hoisted_9, [
-                              _cache[27] || (_cache[27] = _createElementVNode("div", { class: "ocp-statbox-label" }, "模式", -1)),
+                              _cache[25] || (_cache[25] = _createElementVNode("div", { class: "ocp-statbox-label" }, "模式", -1)),
                               _createElementVNode("div", _hoisted_10, _toDisplayString(modeLabel(status.value.mode)), 1)
                             ]),
                             _createElementVNode("div", _hoisted_11, [
-                              _cache[28] || (_cache[28] = _createElementVNode("div", { class: "ocp-statbox-label" }, "连接", -1)),
+                              _cache[26] || (_cache[26] = _createElementVNode("div", { class: "ocp-statbox-label" }, "连接", -1)),
                               _createElementVNode("div", _hoisted_12, _toDisplayString(status.value.active_connections ?? '—'), 1)
                             ]),
                             _createElementVNode("div", _hoisted_13, [
-                              _cache[29] || (_cache[29] = _createElementVNode("div", { class: "ocp-statbox-label" }, "内存", -1)),
+                              _cache[27] || (_cache[27] = _createElementVNode("div", { class: "ocp-statbox-label" }, "内存", -1)),
                               _createElementVNode("div", _hoisted_14, _toDisplayString(fmtBytes(status.value.memory_bytes)), 1)
                             ]),
                             _createElementVNode("div", _hoisted_15, [
-                              _cache[30] || (_cache[30] = _createElementVNode("div", { class: "ocp-statbox-label" }, "上传速率", -1)),
+                              _cache[28] || (_cache[28] = _createElementVNode("div", { class: "ocp-statbox-label" }, "上传速率", -1)),
                               _createElementVNode("div", _hoisted_16, _toDisplayString(fmtSpeed(status.value.traffic?.up)), 1)
                             ]),
                             _createElementVNode("div", _hoisted_17, [
-                              _cache[31] || (_cache[31] = _createElementVNode("div", { class: "ocp-statbox-label" }, "下载速率", -1)),
+                              _cache[29] || (_cache[29] = _createElementVNode("div", { class: "ocp-statbox-label" }, "下载速率", -1)),
                               _createElementVNode("div", _hoisted_18, _toDisplayString(fmtSpeed(status.value.traffic?.down)), 1)
                             ]),
                             _createElementVNode("div", _hoisted_19, [
-                              _cache[32] || (_cache[32] = _createElementVNode("div", { class: "ocp-statbox-label" }, "累计上传", -1)),
+                              _cache[30] || (_cache[30] = _createElementVNode("div", { class: "ocp-statbox-label" }, "累计上传", -1)),
                               _createElementVNode("div", _hoisted_20, _toDisplayString(fmtBytes(status.value.upload_total)), 1)
                             ]),
                             _createElementVNode("div", _hoisted_21, [
-                              _cache[33] || (_cache[33] = _createElementVNode("div", { class: "ocp-statbox-label" }, "累计下载", -1)),
+                              _cache[31] || (_cache[31] = _createElementVNode("div", { class: "ocp-statbox-label" }, "累计下载", -1)),
                               _createElementVNode("div", _hoisted_22, _toDisplayString(fmtBytes(status.value.download_total)), 1)
                             ]),
                             _createElementVNode("div", _hoisted_23, [
-                              _cache[34] || (_cache[34] = _createElementVNode("div", { class: "ocp-statbox-label" }, "允许局域网", -1)),
+                              _cache[32] || (_cache[32] = _createElementVNode("div", { class: "ocp-statbox-label" }, "允许局域网", -1)),
                               _createElementVNode("div", _hoisted_24, _toDisplayString(status.value.allow_lan ? '开启' : '关闭'), 1)
                             ]),
                             _createElementVNode("div", _hoisted_25, [
-                              _cache[35] || (_cache[35] = _createElementVNode("div", { class: "ocp-statbox-label" }, "IPv6", -1)),
+                              _cache[33] || (_cache[33] = _createElementVNode("div", { class: "ocp-statbox-label" }, "IPv6", -1)),
                               _createElementVNode("div", _hoisted_26, _toDisplayString(status.value.ipv6 ? '开启' : '关闭'), 1)
                             ])
-                          ])
+                          ]),
+                          (compat.value)
+                            ? (_openBlock(), _createElementBlock("div", _hoisted_27, [
+                                _createTextVNode(_toDisplayString(compat.value.summary) + " ", 1),
+                                (compat.value.missing && compat.value.missing.length)
+                                  ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
+                                      _createTextVNode(" · 缺少功能：" + _toDisplayString(compat.value.missing.join('、')), 1)
+                                    ], 64))
+                                  : _createCommentVNode("", true)
+                              ]))
+                            : _createCommentVNode("", true)
                         ]),
                         _: 1
                       }))
@@ -946,8 +968,8 @@ return (_ctx, _cache) => {
                         class: "ocp-tile ocp-tile--wide"
                       }, {
                         default: _withCtx(() => [
-                          _cache[39] || (_cache[39] = _createElementVNode("div", { class: "ocp-tile-title text-center" }, "快捷操作", -1)),
-                          _createElementVNode("div", _hoisted_27, [
+                          _cache[37] || (_cache[37] = _createElementVNode("div", { class: "ocp-tile-title text-center" }, "快捷操作", -1)),
+                          _createElementVNode("div", _hoisted_28, [
                             _createVNode(_component_v_btn, {
                               size: "small",
                               variant: "tonal",
@@ -955,7 +977,7 @@ return (_ctx, _cache) => {
                               loading: manageLoading.value,
                               onClick: _cache[5] || (_cache[5] = $event => (manageAction('close_connections', {}, '断开全部代理连接？')))
                             }, {
-                              default: _withCtx(() => [...(_cache[36] || (_cache[36] = [
+                              default: _withCtx(() => [...(_cache[34] || (_cache[34] = [
                                 _createTextVNode("关闭连接", -1)
                               ]))]),
                               _: 1
@@ -967,7 +989,7 @@ return (_ctx, _cache) => {
                               loading: manageLoading.value,
                               onClick: _cache[6] || (_cache[6] = $event => (manageAction('flush_dns', {}, '清空 mihomo DNS 缓存？')))
                             }, {
-                              default: _withCtx(() => [...(_cache[37] || (_cache[37] = [
+                              default: _withCtx(() => [...(_cache[35] || (_cache[35] = [
                                 _createTextVNode("清 DNS 缓存", -1)
                               ]))]),
                               _: 1
@@ -979,7 +1001,7 @@ return (_ctx, _cache) => {
                               loading: manageLoading.value,
                               onClick: _cache[7] || (_cache[7] = $event => (manageAction('flush_fakeip', {}, '清空 Fake-IP 缓存？')))
                             }, {
-                              default: _withCtx(() => [...(_cache[38] || (_cache[38] = [
+                              default: _withCtx(() => [...(_cache[36] || (_cache[36] = [
                                 _createTextVNode("清 Fake-IP 缓存", -1)
                               ]))]),
                               _: 1
@@ -996,8 +1018,8 @@ return (_ctx, _cache) => {
                         class: "ocp-tile ocp-tile--wide"
                       }, {
                         default: _withCtx(() => [
-                          _cache[40] || (_cache[40] = _createElementVNode("div", { class: "ocp-tile-title" }, "快捷设置（运行时生效）", -1)),
-                          _createElementVNode("div", _hoisted_28, [
+                          _cache[38] || (_cache[38] = _createElementVNode("div", { class: "ocp-tile-title" }, "快捷设置（运行时生效）", -1)),
+                          _createElementVNode("div", _hoisted_29, [
                             _createVNode(_component_v_switch, {
                               "model-value": Boolean(status.value.allow_lan),
                               label: "允许局域网",
@@ -1034,10 +1056,10 @@ return (_ctx, _cache) => {
                         class: "ocp-tile ocp-tile--wide"
                       }, {
                         default: _withCtx(() => [
-                          _createElementVNode("div", _hoisted_29, [
-                            _createElementVNode("div", _hoisted_30, [
-                              _cache[41] || (_cache[41] = _createElementVNode("div", { class: "ocp-statbox-label text-center" }, "代理模式", -1)),
-                              _createElementVNode("div", _hoisted_31, [
+                          _createElementVNode("div", _hoisted_30, [
+                            _createElementVNode("div", _hoisted_31, [
+                              _cache[39] || (_cache[39] = _createElementVNode("div", { class: "ocp-statbox-label text-center" }, "代理模式", -1)),
+                              _createElementVNode("div", _hoisted_32, [
                                 (_openBlock(), _createElementBlock(_Fragment, null, _renderList(modeOptions, (item) => {
                                   return _createVNode(_component_v_btn, {
                                     key: item.value,
@@ -1054,16 +1076,16 @@ return (_ctx, _cache) => {
                                 }), 64))
                               ])
                             ]),
-                            _createElementVNode("div", _hoisted_32, [
-                              _cache[44] || (_cache[44] = _createElementVNode("div", { class: "ocp-statbox-label text-center" }, "内核控制", -1)),
-                              _createElementVNode("div", _hoisted_33, [
+                            _createElementVNode("div", _hoisted_33, [
+                              _cache[42] || (_cache[42] = _createElementVNode("div", { class: "ocp-statbox-label text-center" }, "内核控制", -1)),
+                              _createElementVNode("div", _hoisted_34, [
                                 _createVNode(_component_v_btn, {
                                   size: "small",
                                   variant: "tonal",
                                   loading: manageLoading.value,
                                   onClick: _cache[11] || (_cache[11] = $event => (manageAction('reload_config', {}, '重新加载 mihomo 配置文件（容器内默认 config.yaml）？')))
                                 }, {
-                                  default: _withCtx(() => [...(_cache[42] || (_cache[42] = [
+                                  default: _withCtx(() => [...(_cache[40] || (_cache[40] = [
                                     _createTextVNode("重载配置", -1)
                                   ]))]),
                                   _: 1
@@ -1075,7 +1097,7 @@ return (_ctx, _cache) => {
                                   loading: manageLoading.value,
                                   onClick: _cache[12] || (_cache[12] = $event => (manageAction('restart_core', {}, '重启 mihomo 内核？代理会短暂中断，随后自动恢复。')))
                                 }, {
-                                  default: _withCtx(() => [...(_cache[43] || (_cache[43] = [
+                                  default: _withCtx(() => [...(_cache[41] || (_cache[41] = [
                                     _createTextVNode("重启内核", -1)
                                   ]))]),
                                   _: 1
@@ -1094,7 +1116,7 @@ return (_ctx, _cache) => {
                         class: "ocp-tile ocp-tile--wide"
                       }, {
                         default: _withCtx(() => [
-                          _cache[46] || (_cache[46] = _createElementVNode("div", { class: "ocp-tile-title" }, "订阅源", -1)),
+                          _cache[44] || (_cache[44] = _createElementVNode("div", { class: "ocp-tile-title" }, "订阅源", -1)),
                           (providers.value.length)
                             ? (_openBlock(true), _createElementBlock(_Fragment, { key: 0 }, _renderList(providers.value, (p) => {
                                 return (_openBlock(), _createElementBlock("div", {
@@ -1102,7 +1124,7 @@ return (_ctx, _cache) => {
                                   class: "ocp-tile-line"
                                 }, [
                                   _createTextVNode(_toDisplayString(p.name) + " · " + _toDisplayString(p.node_count) + " 节点 ", 1),
-                                  _createElementVNode("span", _hoisted_34, "更新于 " + _toDisplayString(fmtTime(p.updated_at)), 1),
+                                  _createElementVNode("span", _hoisted_35, "更新于 " + _toDisplayString(fmtTime(p.updated_at)), 1),
                                   _createVNode(_component_v_btn, {
                                     size: "x-small",
                                     variant: "tonal",
@@ -1110,14 +1132,14 @@ return (_ctx, _cache) => {
                                     loading: refreshing.value === p.name,
                                     onClick: $event => (refreshProvider(p.name))
                                   }, {
-                                    default: _withCtx(() => [...(_cache[45] || (_cache[45] = [
+                                    default: _withCtx(() => [...(_cache[43] || (_cache[43] = [
                                       _createTextVNode("刷新", -1)
                                     ]))]),
                                     _: 1
                                   }, 8, ["loading", "onClick"])
                                 ]))
                               }), 128))
-                            : (_openBlock(), _createElementBlock("div", _hoisted_35, "暂无订阅源"))
+                            : (_openBlock(), _createElementBlock("div", _hoisted_36, "暂无订阅源"))
                         ]),
                         _: 1
                       }))
@@ -1129,13 +1151,13 @@ return (_ctx, _cache) => {
                         class: "ocp-tile ocp-tile--full"
                       }, {
                         default: _withCtx(() => [
-                          _createElementVNode("div", _hoisted_36, [
-                            _createElementVNode("div", _hoisted_37, [
-                              _cache[47] || (_cache[47] = _createElementVNode("span", {
+                          _createElementVNode("div", _hoisted_37, [
+                            _createElementVNode("div", _hoisted_38, [
+                              _cache[45] || (_cache[45] = _createElementVNode("span", {
                                 class: "ocp-tile-title",
                                 style: {"margin":"0"}
                               }, "访问检查", -1)),
-                              _createElementVNode("div", _hoisted_38, [
+                              _createElementVNode("div", _hoisted_39, [
                                 (_openBlock(), _createElementBlock(_Fragment, null, _renderList(netModeOptions, (item) => {
                                   return _createVNode(_component_v_btn, {
                                     key: item.value,
@@ -1152,7 +1174,7 @@ return (_ctx, _cache) => {
                                 }), 64))
                               ])
                             ]),
-                            _createElementVNode("div", _hoisted_39, [
+                            _createElementVNode("div", _hoisted_40, [
                               (netChecking.value)
                                 ? (_openBlock(), _createBlock(_component_v_chip, {
                                     key: 0,
@@ -1160,14 +1182,14 @@ return (_ctx, _cache) => {
                                     variant: "tonal",
                                     color: "info"
                                   }, {
-                                    default: _withCtx(() => [...(_cache[48] || (_cache[48] = [
+                                    default: _withCtx(() => [...(_cache[46] || (_cache[46] = [
                                       _createTextVNode("检查中", -1)
                                     ]))]),
                                     _: 1
                                   }))
                                 : _createCommentVNode("", true),
                               (netUpdatedAt.value)
-                                ? (_openBlock(), _createElementBlock("span", _hoisted_40, _toDisplayString(netUpdatedText.value), 1))
+                                ? (_openBlock(), _createElementBlock("span", _hoisted_41, _toDisplayString(netUpdatedText.value), 1))
                                 : _createCommentVNode("", true),
                               _createVNode(_component_v_btn, {
                                 size: "x-small",
@@ -1178,27 +1200,27 @@ return (_ctx, _cache) => {
                               }, null, 8, ["loading"])
                             ])
                           ]),
-                          _createElementVNode("div", _hoisted_41, [
+                          _createElementVNode("div", _hoisted_42, [
                             (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(netSites.value, (site) => {
                               return (_openBlock(), _createElementBlock("div", {
                                 key: site.name,
                                 class: "ocp-netcard"
                               }, [
-                                _createElementVNode("div", _hoisted_42, _toDisplayString(site.name), 1),
+                                _createElementVNode("div", _hoisted_43, _toDisplayString(site.name), 1),
                                 (netResultFor(site.name))
                                   ? (_openBlock(), _createElementBlock("div", {
                                       key: 0,
                                       class: _normalizeClass(['ocp-netcard-value', `ocp-net-${netColor(netResultFor(site.name))}`])
                                     }, _toDisplayString(netText(netResultFor(site.name))), 3))
-                                  : (_openBlock(), _createElementBlock("div", _hoisted_43))
+                                  : (_openBlock(), _createElementBlock("div", _hoisted_44))
                               ]))
                             }), 128)),
                             (!netResults.value.length)
-                              ? (_openBlock(), _createElementBlock("div", _hoisted_44, _toDisplayString(netLoading.value ? '检查中…' : '暂无结果，点刷新'), 1))
+                              ? (_openBlock(), _createElementBlock("div", _hoisted_45, _toDisplayString(netLoading.value ? '检查中…' : '暂无结果，点刷新'), 1))
                               : _createCommentVNode("", true)
                           ]),
                           (netNote.value)
-                            ? (_openBlock(), _createElementBlock("div", _hoisted_45, _toDisplayString(netNote.value), 1))
+                            ? (_openBlock(), _createElementBlock("div", _hoisted_46, _toDisplayString(netNote.value), 1))
                             : _createCommentVNode("", true)
                         ]),
                         _: 1
@@ -1211,31 +1233,31 @@ return (_ctx, _cache) => {
                         class: "ocp-tile ocp-tile--full"
                       }, {
                         default: _withCtx(() => [
-                          _cache[55] || (_cache[55] = _createElementVNode("div", { class: "ocp-tile-title" }, "端口", -1)),
-                          _createElementVNode("div", _hoisted_46, [
-                            _createElementVNode("div", _hoisted_47, [
-                              _cache[49] || (_cache[49] = _createElementVNode("div", { class: "ocp-statbox-label" }, "HTTP", -1)),
-                              _createElementVNode("div", _hoisted_48, _toDisplayString(status.value.ports?.http || '—'), 1)
+                          _cache[53] || (_cache[53] = _createElementVNode("div", { class: "ocp-tile-title" }, "端口", -1)),
+                          _createElementVNode("div", _hoisted_47, [
+                            _createElementVNode("div", _hoisted_48, [
+                              _cache[47] || (_cache[47] = _createElementVNode("div", { class: "ocp-statbox-label" }, "HTTP", -1)),
+                              _createElementVNode("div", _hoisted_49, _toDisplayString(status.value.ports?.http || '—'), 1)
                             ]),
-                            _createElementVNode("div", _hoisted_49, [
-                              _cache[50] || (_cache[50] = _createElementVNode("div", { class: "ocp-statbox-label" }, "SOCKS", -1)),
-                              _createElementVNode("div", _hoisted_50, _toDisplayString(status.value.ports?.socks || '—'), 1)
+                            _createElementVNode("div", _hoisted_50, [
+                              _cache[48] || (_cache[48] = _createElementVNode("div", { class: "ocp-statbox-label" }, "SOCKS", -1)),
+                              _createElementVNode("div", _hoisted_51, _toDisplayString(status.value.ports?.socks || '—'), 1)
                             ]),
-                            _createElementVNode("div", _hoisted_51, [
-                              _cache[51] || (_cache[51] = _createElementVNode("div", { class: "ocp-statbox-label" }, "REDIR", -1)),
-                              _createElementVNode("div", _hoisted_52, _toDisplayString(status.value.ports?.redir || '—'), 1)
+                            _createElementVNode("div", _hoisted_52, [
+                              _cache[49] || (_cache[49] = _createElementVNode("div", { class: "ocp-statbox-label" }, "REDIR", -1)),
+                              _createElementVNode("div", _hoisted_53, _toDisplayString(status.value.ports?.redir || '—'), 1)
                             ]),
-                            _createElementVNode("div", _hoisted_53, [
-                              _cache[52] || (_cache[52] = _createElementVNode("div", { class: "ocp-statbox-label" }, "MIXED", -1)),
-                              _createElementVNode("div", _hoisted_54, _toDisplayString(status.value.ports?.mixed || '—'), 1)
+                            _createElementVNode("div", _hoisted_54, [
+                              _cache[50] || (_cache[50] = _createElementVNode("div", { class: "ocp-statbox-label" }, "MIXED", -1)),
+                              _createElementVNode("div", _hoisted_55, _toDisplayString(status.value.ports?.mixed || '—'), 1)
                             ]),
-                            _createElementVNode("div", _hoisted_55, [
-                              _cache[53] || (_cache[53] = _createElementVNode("div", { class: "ocp-statbox-label" }, "TPROXY", -1)),
-                              _createElementVNode("div", _hoisted_56, _toDisplayString(status.value.ports?.tproxy || '—'), 1)
+                            _createElementVNode("div", _hoisted_56, [
+                              _cache[51] || (_cache[51] = _createElementVNode("div", { class: "ocp-statbox-label" }, "TPROXY", -1)),
+                              _createElementVNode("div", _hoisted_57, _toDisplayString(status.value.ports?.tproxy || '—'), 1)
                             ]),
-                            _createElementVNode("div", _hoisted_57, [
-                              _cache[54] || (_cache[54] = _createElementVNode("div", { class: "ocp-statbox-label" }, "TUN", -1)),
-                              _createElementVNode("div", _hoisted_58, _toDisplayString(status.value.ports?.tun ? '开启' : '关闭'), 1)
+                            _createElementVNode("div", _hoisted_58, [
+                              _cache[52] || (_cache[52] = _createElementVNode("div", { class: "ocp-statbox-label" }, "TUN", -1)),
+                              _createElementVNode("div", _hoisted_59, _toDisplayString(status.value.ports?.tun ? '开启' : '关闭'), 1)
                             ])
                           ])
                         ]),
@@ -1250,9 +1272,9 @@ return (_ctx, _cache) => {
                       class: "pa-2 mt-2"
                     }, {
                       default: _withCtx(() => [
-                        _createElementVNode("div", _hoisted_59, [
-                          _cache[57] || (_cache[57] = _createElementVNode("span", { class: "text-subtitle-2" }, "策略组", -1)),
-                          _createElementVNode("span", _hoisted_60, _toDisplayString(groups.value.length) + " 个", 1),
+                        _createElementVNode("div", _hoisted_60, [
+                          _cache[55] || (_cache[55] = _createElementVNode("span", { class: "text-subtitle-2" }, "策略组", -1)),
+                          _createElementVNode("span", _hoisted_61, _toDisplayString(groups.value.length) + " 个", 1),
                           _createVNode(_component_v_spacer),
                           _createVNode(_component_v_btn, {
                             size: "small",
@@ -1262,7 +1284,7 @@ return (_ctx, _cache) => {
                             disabled: !currentGroup.value,
                             onClick: testGroup
                           }, {
-                            default: _withCtx(() => [...(_cache[56] || (_cache[56] = [
+                            default: _withCtx(() => [...(_cache[54] || (_cache[54] = [
                               _createTextVNode(" 测本组延迟 ", -1)
                             ]))]),
                             _: 1
@@ -1281,7 +1303,7 @@ return (_ctx, _cache) => {
                               }))
                             : _createCommentVNode("", true)
                         ]),
-                        _createElementVNode("div", _hoisted_61, [
+                        _createElementVNode("div", _hoisted_62, [
                           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groups.value, (g) => {
                             return (_openBlock(), _createBlock(_component_v_chip, {
                               key: g.name,
@@ -1292,14 +1314,14 @@ return (_ctx, _cache) => {
                             }, {
                               default: _withCtx(() => [
                                 _createTextVNode(_toDisplayString(g.name) + " ", 1),
-                                _createElementVNode("span", _hoisted_62, _toDisplayString(g.count), 1)
+                                _createElementVNode("span", _hoisted_63, _toDisplayString(g.count), 1)
                               ]),
                               _: 2
                             }, 1032, ["variant", "class", "onClick"]))
                           }), 128))
                         ]),
                         (currentGroup.value)
-                          ? (_openBlock(), _createElementBlock("div", _hoisted_63, [
+                          ? (_openBlock(), _createElementBlock("div", _hoisted_64, [
                               _createVNode(_component_v_chip, {
                                 size: "x-small",
                                 variant: "text"
@@ -1331,17 +1353,17 @@ return (_ctx, _cache) => {
                                     loading: busy.value,
                                     onClick: _withModifiers(unlockAuto, ["stop"])
                                   }, {
-                                    default: _withCtx(() => [...(_cache[58] || (_cache[58] = [
+                                    default: _withCtx(() => [...(_cache[56] || (_cache[56] = [
                                       _createTextVNode("恢复自动", -1)
                                     ]))]),
                                     _: 1
                                   }, 8, ["loading"]))
                                 : _createCommentVNode("", true),
-                              _createElementVNode("span", _hoisted_64, "当前：" + _toDisplayString(currentNowText.value), 1),
+                              _createElementVNode("span", _hoisted_65, "当前：" + _toDisplayString(currentNowText.value), 1),
                               (busy.value)
-                                ? (_openBlock(), _createElementBlock("span", _hoisted_65, "切换中…"))
+                                ? (_openBlock(), _createElementBlock("span", _hoisted_66, "切换中…"))
                                 : _createCommentVNode("", true),
-                              _cache[59] || (_cache[59] = _createElementVNode("span", { class: "text-caption text-medium-emphasis" }, "点延迟徽章或「测」可单独测速", -1))
+                              _cache[57] || (_cache[57] = _createElementVNode("span", { class: "text-caption text-medium-emphasis" }, "点延迟徽章或「测」可单独测速", -1))
                             ]))
                           : _createCommentVNode("", true),
                         _createVNode(_component_v_row, {
@@ -1364,7 +1386,7 @@ return (_ctx, _cache) => {
                                     onClick: $event => (switchNode(node))
                                   }, {
                                     default: _withCtx(() => [
-                                      _createElementVNode("div", _hoisted_66, [
+                                      _createElementVNode("div", _hoisted_67, [
                                         _createVNode(_component_v_icon, {
                                           icon: node.selected ? 'mdi-check-circle' : 'mdi-circle-outline',
                                           size: "16",
@@ -1373,7 +1395,7 @@ return (_ctx, _cache) => {
                                         _createElementVNode("span", {
                                           class: "ocp-node-name",
                                           title: node.name
-                                        }, _toDisplayString(node.name), 9, _hoisted_67),
+                                        }, _toDisplayString(node.name), 9, _hoisted_68),
                                         (node.is_group)
                                           ? (_openBlock(), _createBlock(_component_v_chip, {
                                               key: 0,
@@ -1381,7 +1403,7 @@ return (_ctx, _cache) => {
                                               variant: "text",
                                               class: "ocp-tag"
                                             }, {
-                                              default: _withCtx(() => [...(_cache[60] || (_cache[60] = [
+                                              default: _withCtx(() => [...(_cache[58] || (_cache[58] = [
                                                 _createTextVNode("组", -1)
                                               ]))]),
                                               _: 1
@@ -1421,23 +1443,23 @@ return (_ctx, _cache) => {
                           _: 1
                         }),
                         (!currentGroup.value)
-                          ? (_openBlock(), _createElementBlock("div", _hoisted_68, " 暂无策略组数据（请检查 API 地址 / API 密钥） "))
+                          ? (_openBlock(), _createElementBlock("div", _hoisted_69, " 暂无策略组数据（请检查 API 地址 / API 密钥） "))
                           : (currentIsAuto.value)
-                            ? (_openBlock(), _createElementBlock("div", _hoisted_69, " 自动策略组（" + _toDisplayString(currentGroup.value.type) + "）支持手动选择锁定：点击节点即锁定该节点；锁定后点「恢复自动」可回到自动选路。 ", 1))
+                            ? (_openBlock(), _createElementBlock("div", _hoisted_70, " 自动策略组（" + _toDisplayString(currentGroup.value.type) + "）支持手动选择锁定：点击节点即锁定该节点；锁定后点「恢复自动」可回到自动选路。 ", 1))
                             : (!currentGroup.value.selectable)
-                              ? (_openBlock(), _createElementBlock("div", _hoisted_70, " 该策略组类型（" + _toDisplayString(currentGroup.value.type) + "）不支持手动切换节点，仅支持测速查看。 ", 1))
+                              ? (_openBlock(), _createElementBlock("div", _hoisted_71, " 该策略组类型（" + _toDisplayString(currentGroup.value.type) + "）不支持手动切换节点，仅支持测速查看。 ", 1))
                               : _createCommentVNode("", true)
                       ]),
                       _: 1
                     }))
                   : _createCommentVNode("", true),
-                _createElementVNode("div", _hoisted_71, " API：" + _toDisplayString(config.value.api_url || '未配置') + " · 数据每 " + _toDisplayString(config.value.auto_refresh ?? 10) + " 秒自动刷新 ", 1)
+                _createElementVNode("div", _hoisted_72, " API：" + _toDisplayString(config.value.api_url || '未配置') + " · 数据每 " + _toDisplayString(config.value.auto_refresh ?? 10) + " 秒自动刷新 ", 1)
               ], 64))
         ]))
       : (tab.value === 'logs')
-        ? (_openBlock(), _createElementBlock("div", _hoisted_72, [
-            _createElementVNode("div", _hoisted_73, [
-              _cache[65] || (_cache[65] = _createElementVNode("span", { class: "text-subtitle-2" }, "日志", -1)),
+        ? (_openBlock(), _createElementBlock("div", _hoisted_73, [
+            _createElementVNode("div", _hoisted_74, [
+              _cache[63] || (_cache[63] = _createElementVNode("span", { class: "text-subtitle-2" }, "日志", -1)),
               _createVNode(_component_v_btn_toggle, {
                 modelValue: logSource.value,
                 "onUpdate:modelValue": _cache[14] || (_cache[14] = $event => ((logSource).value = $event)),
@@ -1451,7 +1473,7 @@ return (_ctx, _cache) => {
                     value: "plugin",
                     size: "small"
                   }, {
-                    default: _withCtx(() => [...(_cache[61] || (_cache[61] = [
+                    default: _withCtx(() => [...(_cache[59] || (_cache[59] = [
                       _createTextVNode("插件日志", -1)
                     ]))]),
                     _: 1
@@ -1460,7 +1482,7 @@ return (_ctx, _cache) => {
                     value: "kernel",
                     size: "small"
                   }, {
-                    default: _withCtx(() => [...(_cache[62] || (_cache[62] = [
+                    default: _withCtx(() => [...(_cache[60] || (_cache[60] = [
                       _createTextVNode("内核日志", -1)
                     ]))]),
                     _: 1
@@ -1484,7 +1506,7 @@ return (_ctx, _cache) => {
                     color: "success",
                     variant: "tonal"
                   }, {
-                    default: _withCtx(() => [...(_cache[63] || (_cache[63] = [
+                    default: _withCtx(() => [...(_cache[61] || (_cache[61] = [
                       _createTextVNode(" 采集中 ", -1)
                     ]))]),
                     _: 1
@@ -1497,13 +1519,13 @@ return (_ctx, _cache) => {
                     color: "warning",
                     variant: "tonal"
                   }, {
-                    default: _withCtx(() => [...(_cache[64] || (_cache[64] = [
+                    default: _withCtx(() => [...(_cache[62] || (_cache[62] = [
                       _createTextVNode(" 文件未生成 ", -1)
                     ]))]),
                     _: 1
                   }))
                 : _createCommentVNode("", true),
-              _createElementVNode("div", _hoisted_74, [
+              _createElementVNode("div", _hoisted_75, [
                 _createVNode(_component_v_select, {
                   modelValue: logLevel.value,
                   "onUpdate:modelValue": _cache[15] || (_cache[15] = $event => ((logLevel).value = $event)),
@@ -1542,32 +1564,32 @@ return (_ctx, _cache) => {
               class: "pa-2"
             }, {
               default: _withCtx(() => [
-                _createElementVNode("div", _hoisted_75, [
+                _createElementVNode("div", _hoisted_76, [
                   (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(filteredLogs.value, (item, index) => {
                     return (_openBlock(), _createElementBlock("div", {
                       key: index,
                       class: "ocp-log-line"
                     }, [
-                      _createElementVNode("span", _hoisted_76, _toDisplayString(item.time), 1),
+                      _createElementVNode("span", _hoisted_77, _toDisplayString(item.time), 1),
                       _createElementVNode("span", {
                         class: _normalizeClass(['ocp-log-level', `ocp-log-${item.level}`])
                       }, _toDisplayString(item.level), 3),
-                      _createElementVNode("span", _hoisted_77, _toDisplayString(item.text), 1)
+                      _createElementVNode("span", _hoisted_78, _toDisplayString(item.text), 1)
                     ]))
                   }), 128)),
                   (!filteredLogs.value.length)
-                    ? (_openBlock(), _createElementBlock("div", _hoisted_78, _toDisplayString(logSource.value === 'plugin' ? '暂无插件日志（插件还没写日志或文件尚未生成）。' : '暂未收到内核日志（可在设置里调日志级别，或产生一点流量）。'), 1))
+                    ? (_openBlock(), _createElementBlock("div", _hoisted_79, _toDisplayString(logSource.value === 'plugin' ? '暂无插件日志（插件还没写日志或文件尚未生成）。' : '暂未收到内核日志（可在设置里调日志级别，或产生一点流量）。'), 1))
                     : _createCommentVNode("", true)
                 ])
               ]),
               _: 1
             }),
             (logSource.value === 'plugin' && logsPath.value)
-              ? (_openBlock(), _createElementBlock("div", _hoisted_79, " 文件：" + _toDisplayString(logsPath.value), 1))
+              ? (_openBlock(), _createElementBlock("div", _hoisted_80, " 文件：" + _toDisplayString(logsPath.value), 1))
               : _createCommentVNode("", true)
           ]))
         : (tab.value === 'settings')
-          ? (_openBlock(), _createElementBlock("div", _hoisted_80, [
+          ? (_openBlock(), _createElementBlock("div", _hoisted_81, [
               _createVNode(Config, {
                 ref_key: "configRef",
                 ref: configRef,
@@ -1583,14 +1605,14 @@ return (_ctx, _cache) => {
                     class: _normalizeClass(["ocp-save-bar", { 'ocp-save-bar--dialog': props.showClose }])
                   }, [
                     (saving.value)
-                      ? (_openBlock(), _createElementBlock("span", _hoisted_81, "正在保存…"))
+                      ? (_openBlock(), _createElementBlock("span", _hoisted_82, "正在保存…"))
                       : _createCommentVNode("", true),
                     _createVNode(_component_v_btn, {
                       color: "primary",
                       loading: saving.value,
                       onClick: saveConfig
                     }, {
-                      default: _withCtx(() => [...(_cache[66] || (_cache[66] = [
+                      default: _withCtx(() => [...(_cache[64] || (_cache[64] = [
                         _createTextVNode("保存配置", -1)
                       ]))]),
                       _: 1
@@ -1604,6 +1626,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const AppPage = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-3a833509"]]);
+const AppPage = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-4e77ae3a"]]);
 
 export { AppPage as default };

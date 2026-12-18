@@ -124,7 +124,7 @@ defineExpose({ save })
     <v-skeleton-loader v-if="loading" type="list-item@6" />
     <template v-else>
       <v-alert type="info" variant="tonal" density="compact" class="mb-3">
-        API 地址只填 <code>http://飞牛NAS的IP:9090</code>（mihomo external-controller 根地址，容器部署填映射出来的 9090 端口），不要带 <code>/ui/...</code>（误填会自动纠正）。
+        API 地址只填 <code>http://飞牛NAS的IP:9090</code>（mihomo external-controller 根地址，容器部署填映射出来的 9090 端口），不要带 <code>/ui/...</code>（误填会自动纠正）。推荐 mihomo <b>v1.19.12</b> 及以上，是否支持会在面板「总状态」显示。
       </v-alert>
       <v-row dense>
         <v-col cols="12">

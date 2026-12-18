@@ -163,7 +163,9 @@ return (_ctx, _cache) => {
                 _createElementVNode("code", null, "http://飞牛NAS的IP:9090", -1),
                 _createTextVNode("（mihomo external-controller 根地址，容器部署填映射出来的 9090 端口），不要带 ", -1),
                 _createElementVNode("code", null, "/ui/...", -1),
-                _createTextVNode("（误填会自动纠正）。 ", -1)
+                _createTextVNode("（误填会自动纠正）。推荐 mihomo ", -1),
+                _createElementVNode("b", null, "v1.19.12", -1),
+                _createTextVNode(" 及以上，是否支持会在面板「总状态」显示。 ", -1)
               ]))]),
               _: 1
             }),
@@ -522,6 +524,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-9fc7eb80"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-c15ce529"]]);
 
 export { Config as default };

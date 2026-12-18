@@ -18,6 +18,7 @@ const netMode = ref('mp')
 const netChecking = ref(false)
 const error = ref('')
 let timer = null
+const compat = computed(() => status.value?.compat || null)
 
 const defaultGroup = computed(() => {
   const list = groups.value
@@ -112,6 +113,9 @@ onBeforeUnmount(() => {
       <span class="ocp-dot" :class="status.meta ? 'ocp-dot--ok' : 'ocp-dot--bad'" />
       <span class="ocp-dash__title">Mihomo</span>
       <span class="text-caption">{{ status.version || '—' }}</span>
+      <span v-if="compat" class="ocp-dash__tag" :class="`ocp-dash__tag--${compat.level}`" :title="compat.summary">
+        {{ compat.label }}
+      </span>
       <span class="ocp-dash__tag">{{ status.mode || '—' }}</span>
       <span class="text-caption">
         默认代理 → {{ fmtNow(defaultGroup) }}
@@ -189,6 +193,18 @@ onBeforeUnmount(() => {
   padding: 0 6px;
   border-radius: 6px;
   background: rgba(128, 128, 128, 0.18);
+}
+.ocp-dash__tag--full {
+  background: rgba(76, 175, 80, 0.2);
+  color: #66bb6a;
+}
+.ocp-dash__tag--partial {
+  background: rgba(255, 152, 0, 0.2);
+  color: #ffa726;
+}
+.ocp-dash__tag--unsupported {
+  background: rgba(244, 67, 54, 0.2);
+  color: #ef5350;
 }
 .ocp-dash__net,
 .ocp-dash__groups,

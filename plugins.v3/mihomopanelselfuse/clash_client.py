@@ -11,13 +11,127 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
 import httpx
 
 DEFAULT_DELAY_URL = "https://www.gstatic.com/generate_204"
 DEFAULT_DELAY_TIMEOUT = 5000
+
+# 版本兼容门槛（对照 mihomo 源码 tag 核对）：
+# - v1.18.0：/memory、/restart、PATCH /configs(sniffing/allow-lan/ipv6) 等基础接口
+# - v1.19.0：DELETE /proxies/{name} 与 URLTest/Fallback fixed 锁定（自动组锁定/恢复自动）
+# - v1.19.12：POST /cache/dns/flush（清 DNS 缓存）
+BASE_MIN_VERSION = (1, 18, 0)
+AUTO_LOCK_MIN_VERSION = (1, 19, 0)
+FULL_MIN_VERSION = (1, 19, 12)
+
+_VERSION_RE = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
+
+
+def parse_version(value: Any) -> Optional[Tuple[int, int, int]]:
+    """从 mihomo 版本字符串中解析出 (major, minor, patch)。"""
+    match = _VERSION_RE.search(str(value or ""))
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2)), int(match.group(3))
+
+
+def _fmt_version(parts: Tuple[int, int, int]) -> str:
+    return "v" + ".".join(str(part) for part in parts)
+
+
+def evaluate_compat(version_payload: Dict[str, Any]) -> Dict[str, Any]:
+    """根据 /version 返回值评估版本兼容性，供前端展示“版本号 + 是否支持”。"""
+    payload = version_payload or {}
+    version = str(payload.get("version") or "").strip()
+    meta = bool(payload.get("meta"))
+    result: Dict[str, Any] = {
+        "version": version,
+        "meta": meta,
+        "level": "unknown",
+        "label": "版本未知",
+        "supported": None,
+        "missing": [],
+        "recommended": _fmt_version(FULL_MIN_VERSION),
+        "summary": "",
+    }
+    if not meta:
+        result.update(
+            {
+                "level": "unsupported",
+                "label": "不支持",
+                "supported": False,
+                "missing": ["Mihomo 内核（当前不是 mihomo）"],
+                "summary": "当前内核不是 Mihomo（/version 未返回 meta 标记），本插件仅适配 mihomo。",
+            }
+        )
+        return result
+    parsed = parse_version(version)
+    if parsed is None:
+        result.update(
+            {
+                "level": "unknown",
+                "label": "版本未知",
+                "supported": None,
+                "summary": (
+                    f"无法从版本号「{version or '空'}」判断兼容性；"
+                    f"开发版/alpha 构建通常已包含最新接口，推荐版本 {_fmt_version(FULL_MIN_VERSION)}+。"
+                ),
+            }
+        )
+        return result
+    if parsed >= FULL_MIN_VERSION:
+        result.update(
+            {
+                "level": "full",
+                "label": "全功能支持",
+                "supported": True,
+                "summary": f"当前 {version}，满足推荐版本 {_fmt_version(FULL_MIN_VERSION)}+，全部功能可用。",
+            }
+        )
+    elif parsed >= AUTO_LOCK_MIN_VERSION:
+        result.update(
+            {
+                "level": "partial",
+                "label": "部分功能受限",
+                "supported": True,
+                "missing": ["清 DNS 缓存"],
+                "summary": (
+                    f"当前 {version}，低于推荐版本 v1.19.12，其余功能正常。"
+                    f"建议升级到 {_fmt_version(FULL_MIN_VERSION)}+。"
+                ),
+            }
+        )
+    elif parsed >= BASE_MIN_VERSION:
+        result.update(
+            {
+                "level": "partial",
+                "label": "部分功能受限",
+                "supported": True,
+                "missing": ["清 DNS 缓存", "自动组锁定/恢复自动"],
+                "summary": (
+                    f"当前 {version}，低于推荐版本 v1.19.0，其余功能正常。"
+                    f"建议升级到 {_fmt_version(FULL_MIN_VERSION)}+。"
+                ),
+            }
+        )
+    else:
+        result.update(
+            {
+                "level": "unsupported",
+                "label": "版本过旧",
+                "supported": False,
+                "missing": ["清 DNS 缓存", "自动组锁定/恢复自动", "v1.18 新增接口（/memory、/restart 等）"],
+                "summary": (
+                    f"当前 {version}，低于最低要求 v1.18.0，较多接口不可用。"
+                    f"请升级到 {_fmt_version(FULL_MIN_VERSION)}+。"
+                ),
+            }
+        )
+    return result
 
 GROUP_TYPES = {"Selector", "URLTest", "Fallback", "LoadBalance", "Relay", "Smart"}
 # 支持 PUT /proxies/{name} 手动指定成员的类型（mihomo 的 SelectAble）
@@ -257,6 +371,7 @@ async def build_status(client: ClashClient) -> Dict[str, Any]:
     return {
         "version": version.get("version"),
         "meta": bool(version.get("meta")),
+        "compat": evaluate_compat(version),
         "mode": configs.get("mode"),
         "log_level": configs.get("log-level"),
         "ipv6": bool(configs.get("ipv6")),
