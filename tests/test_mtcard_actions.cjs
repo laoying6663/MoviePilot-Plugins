@@ -120,6 +120,8 @@ async function main() {
   assert.equal(calls.length, 0);
   ctx.confirmPrice = ref(456);
   ctx.confirmRow = ref({sellCards: [{cardId: 123, title: 'normal'}]});
+  ctx.confirmCustomPrice = ref(null);
+  ctx.confirmCount = ref(1);
   ctx.confirmVisible = ref(true);
   ctx.loadDup = async () => {};
   ctx.req = async (...args) => { calls.push(args); return {success: true}; };
@@ -133,6 +135,44 @@ async function main() {
   await ctx.doSell();
   assert.equal(calls.length, 0, 'missing card ID must not submit a sale');
   assert.match(notices[0][0], /卡片 ID 无效/);
+  // 挂单张数可选：预览默认 1 张，确认时只提交所选张数并校验范围。
+  ctx.__mf_6 = fn => ({ get value() { return fn(); } });
+  ctx.confirmVisible.value = false;
+  vm.runInContext(between('function previewSell(', 'async function doSell('), ctx);
+  ctx.previewSell({sellCount: 3, sellCards: [{cardId: 11}, {cardId: 12}, {cardId: 13}]});
+  assert.equal(ctx.confirmCount.value, 1, 'preview must default to a single card');
+  assert.equal(ctx.confirmCustomPrice.value, null);
+  assert.equal(ctx.confirmVisible.value, true);
+  vm.runInContext(between('const confirmQty =', 'const buyCompare'), ctx);
+  const qty = () => vm.runInContext('confirmQty.value', ctx);
+  ctx.confirmCount.value = 2;
+  assert.equal(qty(), 2);
+  ctx.confirmCount.value = 3;
+  assert.equal(qty(), 3);
+  for (const bad of [0, 4, 1.5, '', 'abc']) {
+    ctx.confirmCount.value = bad;
+    assert.equal(qty(), 0, `count ${JSON.stringify(bad)} must not yield a quantity`);
+  }
+  calls = []; notices = [];
+  ctx.confirmCount.value = 2;
+  ctx.confirmRow.value = {sellCards: [{cardId: 11, title: 'A'}, {cardId: 12, title: 'B'}, {cardId: 13, title: 'C'}]};
+  await ctx.doSell();
+  assert.deepEqual(calls.map(call => call[2].card_id), [11, 12], 'only the chosen number of cards is listed');
+  assert.ok(calls.every(call => call[0] === 'sell' && call[2].net_price === 456));
+  assert.match(notices[0][0], /成功 2/);
+  for (const bad of [0, 4, 1.5, '', 'abc', null]) {
+    calls = []; notices = [];
+    ctx.confirmCount.value = bad;
+    await ctx.doSell();
+    assert.equal(calls.length, 0, `invalid count ${JSON.stringify(bad)} must not submit`);
+    assert.match(notices[0][0], /挂单张数/);
+  }
+  calls = []; notices = [];
+  ctx.confirmCount.value = 1;
+  ctx.confirmRow.value = {sellCards: []};
+  await ctx.doSell();
+  assert.equal(calls.length, 0, 'empty sell list must not submit');
+  assert.match(notices[0][0], /没有可挂单的卡片/);
   console.log('Manual cancellation and market detail safeguards verified');
 }
 main().catch(err => { console.error(err); process.exitCode = 1; });

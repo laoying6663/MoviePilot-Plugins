@@ -329,6 +329,7 @@ const mlistLoaded = __mf_2(false);
 const confirmVisible = __mf_2(false);
 const confirmRow = __mf_2(null);
 const confirmCustomPrice = __mf_2(null);
+const confirmCount = __mf_2(1);
 const repriceVisible = __mf_2(false);
 const repriceRow = __mf_2(null);
 const buyVisible = __mf_2(false);
@@ -380,6 +381,11 @@ const filteredDup = __mf_6(() => {
 });
 const confirmPrice = __mf_6(() => confirmCustomPrice.value || confirmRow.value?.suggestedPrice || 0);
 const buyerPrice = __mf_6(() => Math.ceil(confirmPrice.value / 0.95));
+const confirmQty = __mf_6(() => {
+  const max = confirmRow.value?.sellCards?.length || 0;
+  const n = Number(confirmCount.value);
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : 0;
+});
 const buyCompare = __mf_6(() => buyRow.value?.lastTradePrice || null);
 
 // ---------------- API ----------------
@@ -563,13 +569,19 @@ __mf_18(tab, (v) => { if (v === 'market' && !mlistLoaded.value) { mlistLoaded.va
 function goDup() { tab.value = 'dup'; if (!dupGroups.value.length) loadDup(); }
 
 // 挂单
-function previewSell(row) { confirmRow.value = row; confirmCustomPrice.value = null; confirmVisible.value = true; }
+function previewSell(row) { confirmRow.value = row; confirmCustomPrice.value = null; confirmCount.value = 1; confirmVisible.value = true; }
 async function doSell() {
   if (!Number.isSafeInteger(Number(confirmPrice.value)) || Number(confirmPrice.value) <= 0) { notify('请输入有效的卖家实收价格', 'warning'); return }
+  const sellCards = Array.isArray(confirmRow.value?.sellCards) ? confirmRow.value.sellCards : [];
+  if (!sellCards.length) { notify('没有可挂单的卡片，请刷新后核对', 'warning'); return }
+  const count = Number(confirmCount.value);
+  if (!Number.isInteger(count) || count < 1 || count > sellCards.length) {
+    notify(`挂单张数需为 1 到 ${sellCards.length} 之间的整数`, 'warning'); return;
+  }
   pending.value = true;
   let ok = 0; const fails = [];
   try {
-    for (const c of confirmRow.value.sellCards) {
+    for (const c of sellCards.slice(0, count)) {
       if (!Number.isSafeInteger(Number(c.cardId)) || Number(c.cardId) <= 0) {
         fails.push(`${c.title || '卡片'}: 卡片 ID 无效，请刷新库存后核对`); break;
       }
@@ -1012,7 +1024,7 @@ return (_ctx, _cache) => {
                                 onClick: $event => (previewSell(g))
                               }, {
                                 default: __mf_19(() => [
-                                  __mf_11(" 挂" + __mf_4(g.sellCount) + "张 ", 1)
+                                  __mf_11(" 挂单 ", 1)
                                 ]),
                                 _: 2
                               }, 1032, ["loading", "onClick"]),
@@ -1730,7 +1742,7 @@ return (_ctx, _cache) => {
                           __mf_10("td", null, __mf_4(confirmRow.value?.rarity), 1)
                         ]),
                         __mf_10("tr", null, [
-                          _cache[64] || (_cache[64] = __mf_10("td", null, "挂单张数", -1)),
+                          _cache[64] || (_cache[64] = __mf_10("td", null, "可卖张数", -1)),
                           __mf_10("td", null, __mf_4(confirmRow.value?.sellCount), 1)
                         ]),
                         __mf_10("tr", null, [
@@ -1743,7 +1755,7 @@ return (_ctx, _cache) => {
                         ]),
                         __mf_10("tr", null, [
                           _cache[67] || (_cache[67] = __mf_10("td", null, "预计实收合计", -1)),
-                          __mf_10("td", null, __mf_4(fmt(confirmRow.value?.sellCount * confirmPrice.value)), 1)
+                          __mf_10("td", null, __mf_4(fmt(confirmQty.value * confirmPrice.value)), 1)
                         ]),
                         __mf_10("tr", null, [
                           _cache[68] || (_cache[68] = __mf_10("td", null, "当前挂单占用", -1)),
@@ -1752,6 +1764,18 @@ return (_ctx, _cache) => {
                       ])
                     ]),
                     _: 1
+                  }),
+                  __mf_12(_component_v_text_field, {
+                    modelValue: confirmCount.value,
+                    "onUpdate:modelValue": $event => (confirmCount.value = $event),
+                    type: "number",
+                    min: 1,
+                    max: confirmRow.value?.sellCount || 1,
+                    step: 1,
+                    label: "本次挂单张数（可卖 " + (confirmRow.value?.sellCount ?? 0) + " 张）",
+                    hint: "只挂所选张数，其余保留；逐张提交，失败即停",
+                    "persistent-hint": true,
+                    density: "compact"
                   }),
                   __mf_12(_component_v_text_field, { modelValue: confirmCustomPrice.value, "onUpdate:modelValue": $event => (confirmCustomPrice.value = $event), type: "number", min: 1, label: "手动输入卖家实收价格（可选）", density: "compact" }),
                   (myOrders.value?.orderLimitWarn)
@@ -1769,7 +1793,7 @@ return (_ctx, _cache) => {
                     variant: "tonal",
                     class: "mt-3",
                     density: "compact",
-                    text: "确认后逐张挂单，遇到失败或结果未知时停止，请先核对站点订单。"
+                    text: "确认后按所选张数逐张挂单，遇到失败或结果未知时停止，请先核对站点订单。"
                   })
                 ]),
                 _: 1
@@ -1790,9 +1814,9 @@ return (_ctx, _cache) => {
                     loading: pending.value,
                     onClick: doSell
                   }, {
-                    default: __mf_19(() => [...(_cache[70] || (_cache[70] = [
-                      __mf_11("确认挂单", -1)
-                    ]))]),
+                    default: __mf_19(() => [
+                      __mf_11("确认挂单" + (confirmQty.value ? "（" + __mf_4(confirmQty.value) + " 张）" : ""), 1)
+                    ]),
                     _: 1
                   }, 8, ["loading"])
                 ]),

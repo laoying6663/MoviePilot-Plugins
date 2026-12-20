@@ -13,7 +13,7 @@ const context = {
   __mf_6: fn => ({ get value() { return fn(); } }),
   __mf_13: () => {}, __mf_14: () => {}, __mf_18: () => {},
   __mf_15: () => {}, __mf_7: vnode, __mf_12: vnode,
-  __mf_17: name => name, __mf_19: fn => fn, __mf_8: () => null,
+  __mf_17: name => name, __mf_19: fn => fn, __mf_8: () => null, __mf_1: fn => fn,
   __mf_10: vnode, __mf_11: value => value, __mf_4: String, __mf_3: value => value,
   __mf_9: vnode, __mf_16: () => [], __mf_5: 'fragment',
 };
@@ -68,4 +68,38 @@ assert.equal(child.props.initialConfig, configProps.initialConfig);
 child.props.onSave({ enabled: false });
 assert.equal(forwarded[0], 'save');
 assert.equal(forwarded[1].enabled, false);
+// 挂单确认弹窗：张数可自选（默认 1 张），输入后回写状态，确认按钮保持可用。
+function walk(node, visit) {
+  if (node == null) return;
+  if (Array.isArray(node)) { node.forEach(item => walk(item, visit)); return; }
+  if (typeof node !== 'object') { visit(null, node); return; }
+  visit(node, null);
+  const kids = node.children;
+  if (Array.isArray(kids)) walk(kids, visit);
+  else if (kids && typeof kids === 'object' && typeof kids.default === 'function') walk(kids.default(), visit);
+}
+function textOf(node) {
+  const out = [];
+  walk(node, (item, text) => { if (typeof text === 'string') out.push(text); });
+  return out.join('');
+}
+const dialogProps = { api: {}, initialConfig: { enabled: true }, showConfig: false };
+const dialogRender = component.setup(dialogProps, { emit: () => {} });
+function collectDialog() {
+  const fields = [], buttons = [];
+  walk(dialogRender({}, []), node => {
+    if (node?.type === 'v-text-field') fields.push(node);
+    if (node?.type === 'v-btn') buttons.push(node);
+  });
+  return { fields, buttons };
+}
+const countField = () => collectDialog().fields.find(field => String(field.props?.label || '').includes('本次挂单张数'));
+const firstField = countField();
+assert(firstField, 'confirm dialog must expose a selectable card count');
+assert.equal(firstField.props.modelValue, 1, 'count defaults to one card');
+assert.equal(typeof firstField.props['onUpdate:modelValue'], 'function');
+firstField.props['onUpdate:modelValue']('2');
+assert.equal(countField().props.modelValue, '2', 'editing the count updates the dialog input');
+assert(collectDialog().buttons.some(button => textOf(button).includes('确认挂单')), 'confirm button stays present');
+
 console.log('Config switch default, preservation and save forwarding verified');
