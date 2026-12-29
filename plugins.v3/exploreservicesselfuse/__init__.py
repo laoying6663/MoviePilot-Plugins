@@ -9,11 +9,13 @@ from app.schemas import DiscoverSourceEventData, Response
 from app.schemas.types import ChainEventType, MediaSource, MediaType
 
 from .modules import MODULE_LABELS, MODULE_ORDER, build_module
-from .modules.base import SourceModule as _SourceModule
-from .search import UnifiedSearchResult, group_search_results
+from .modules.base import SourceModule as _SourceModule, warn_limited
+from .search import UnifiedSearchResult, group_search_results, media_kind
 from .search_adapters import EXPLORE_SEARCH_ADAPTERS
 
 MODULE_SWITCH_KEYS = tuple(f"{key}_enabled" for key in MODULE_ORDER)
+SOURCE_TIMEOUT = 10.0
+SEARCH_TIMEOUT = 12.0
 
 
 class ExploreServicesSelfUse(_PluginBase):
@@ -31,7 +33,7 @@ class ExploreServicesSelfUse(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png"
     # 插件版本
-    plugin_version = "3.4.11"
+    plugin_version = "3.5.0"
     # 插件作者
     plugin_author = "laoying6663, KoWming"
     # 作者主页
@@ -80,10 +82,7 @@ class ExploreServicesSelfUse(_PluginBase):
             try:
                 module.init_plugin(module_config)
             except Exception as err:
-                logger.error(
-                    f"初始化探索源 {MODULE_LABELS.get(module_key, module_key)} 失败：{err}",
-                    exc_info=True,
-                )
+                warn_limited(f"init:{module_key}", f"初始化探索源 {MODULE_LABELS[module_key]} 失败", err)
                 module.set_enabled(False)
                 self._enabled_modules[module_key] = False
             init_elapsed = perf_counter() - init_started
@@ -362,10 +361,7 @@ class ExploreServicesSelfUse(_PluginBase):
             try:
                 endpoints = provider() or []
             except Exception as err:
-                logger.error(
-                    f"获取 {MODULE_LABELS.get(module.module_key, module.module_key)} API 失败：{err}",
-                    exc_info=True,
-                )
+                warn_limited(f"api:{module.module_key}", f"获取{module.plugin_name} API 失败", err)
                 continue
             for endpoint in endpoints:
                 path = endpoint.get("path")
@@ -432,42 +428,55 @@ class ExploreServicesSelfUse(_PluginBase):
                     output.append(payload)
             return output
 
-        tasks: List[Any] = [host_search()]
-        for module_key in explore_keys:
-            tasks.append(asyncio.to_thread(EXPLORE_SEARCH_ADAPTERS[module_key], keyword))
+        deadline = perf_counter() + SEARCH_TIMEOUT
+        tasks = {"host": asyncio.create_task(host_search())}
+        for key in explore_keys:
+            tasks[key] = asyncio.create_task(asyncio.to_thread(EXPLORE_SEARCH_ADAPTERS[key], keyword))
         try:
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-        except Exception as err:
-            logger.error(f"联合搜索失败：{err}", exc_info=True)
-            return Response(success=False, message="联合搜索失败")
+            done, _ = await asyncio.wait(tasks.values(), timeout=min(SOURCE_TIMEOUT, SEARCH_TIMEOUT))
+        finally:
+            # 取消排队的工作，已启动的同步请求由适配器自己的网络超时收尾。
+            for task in tasks.values():
+                if not task.done():
+                    task.cancel()
+                elif not task.cancelled():
+                    task.exception()  # 外层请求取消时也取走已结束任务的异常
 
         records: List[Dict[str, Any]] = []
-        for index, result in enumerate(results):
-            if isinstance(result, Exception):
-                source_label = "宿主搜索" if index == 0 else explore_keys[index - 1]
-                logger.warning(f"联合搜索来源 {source_label} 失败：{result}")
+        unavailable = []
+        # 按来源原始顺序取结果，网络返回顺序不影响卡片顺序。
+        for key, task in tasks.items():
+            label = MODULE_LABELS.get(key, "宿主搜索")
+            if task not in done or task.cancelled():
+                unavailable.append(label)
+                warn_limited(f"search:{key}", f"联合搜索来源 {label} 超时")
                 continue
-            if not isinstance(result, list):
+            try:
+                rows = task.result()
+                if not isinstance(rows, list):
+                    raise ValueError("来源返回格式异常")
+            except Exception as err:
+                unavailable.append(label)
+                warn_limited(f"search:{key}", f"联合搜索来源 {label} 失败", err)
                 continue
-            for item in result:
-                if isinstance(item, dict):
-                    records.append(item)
-        if results and all(isinstance(result, Exception) for result in results):
-            return Response(success=False, message="联合搜索失败")
-        await self._enrich_cross_source_records(records)
+            records.extend(row for row in rows if isinstance(row, dict))
+        if len(unavailable) == len(tasks):
+            return Response(success=False, message="所有搜索来源均未能返回结果，请稍后重试")
+        remaining = deadline - perf_counter()
+        if records and remaining > 0:
+            await self._enrich_cross_source_records(records, timeout=min(5.0, remaining))
         groups = group_search_results(records)
         result = UnifiedSearchResult(
             keyword=keyword,
             total=len(groups),
             items=groups,
+            unavailable_sources=unavailable,
         )
         return Response(success=True, data=result)
 
-    async def _enrich_cross_source_records(self, records: List[Dict[str, Any]]) -> None:
+    async def _enrich_cross_source_records(self, records: List[Dict[str, Any]], timeout: float = 5.0) -> None:
         """为缺少跨源 ID 的 IMDb/TVDB 条目补全 TMDB 身份和标题别名，便于跨语言合并。"""
-        from app.chain.media import MediaChain
-
-        targets: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        targets: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = {}
         for record in records:
             source = str(record.get("media_source") or "").strip().lower()
             if source not in {"imdb", "tvdb"} or record.get("tmdb_id"):
@@ -475,21 +484,18 @@ class ExploreServicesSelfUse(_PluginBase):
             media_id = str(record.get("media_id") or "").strip()
             if not media_id:
                 continue
-            key = (source, media_id.casefold())
+            key = (source, media_id.casefold(), media_kind(record))
             targets.setdefault(key, []).append(record)
         if not targets:
             return
 
+        from app.chain.media import MediaChain
+
         chain = MediaChain()
         semaphore = asyncio.Semaphore(4)
 
-        async def enrich(target_records: List[Dict[str, Any]], source: str, media_id: str) -> None:
-            raw_type = str(target_records[0].get("type") or "").strip().lower()
-            mtype = None
-            if raw_type in {"movie", "film"} or "电影" in raw_type:
-                mtype = MediaType.MOVIE
-            elif raw_type in {"tv", "series"} or "剧" in raw_type or "动漫" in raw_type:
-                mtype = MediaType.TV
+        async def enrich(target_records: List[Dict[str, Any]], source: str, media_id: str, kind: str) -> None:
+            mtype = {"movie": MediaType.MOVIE, "tv": MediaType.TV}.get(kind)
             async with semaphore:
                 try:
                     payload = await asyncio.wait_for(
@@ -502,7 +508,7 @@ class ExploreServicesSelfUse(_PluginBase):
                         timeout=4.0,
                     )
                 except Exception as err:  # noqa: BLE001 - 单个来源补全失败不影响联合搜索结果
-                    logger.debug(f"补全 {source}:{media_id} 跨源身份失败：{err}")
+                    warn_limited(f"enrich:{source}", f"{source} 跨源身份补全失败", err)
                     return
             if not isinstance(payload, dict):
                 return
@@ -525,16 +531,17 @@ class ExploreServicesSelfUse(_PluginBase):
                 if alias_list:
                     record["title_aliases"] = alias_list
 
+        tasks = [asyncio.create_task(enrich(rows, *key)) for key, rows in targets.items()]
         try:
-            await asyncio.wait_for(
-                asyncio.gather(
-                    *(enrich(target_records, source, media_id) for (source, media_id), target_records in targets.items()),
-                    return_exceptions=True,
-                ),
-                timeout=5.0,
-            )
-        except asyncio.TimeoutError:
-            logger.debug("跨源身份补全超时，使用已完成的补全结果继续合并")
+            _, pending = await asyncio.wait(tasks, timeout=timeout)
+            if pending:
+                warn_limited("enrich:timeout", "跨源身份补全超时，使用已完成的结果合并")
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+                elif not task.cancelled():
+                    task.exception()
 
     def get_page(self) -> Optional[List[dict]]:
         """
@@ -570,9 +577,7 @@ class ExploreServicesSelfUse(_PluginBase):
             try:
                 declared = provider() or []
             except Exception as err:
-                logger.warning(
-                    f"获取 {MODULE_LABELS.get(module.module_key, module.module_key)} 媒体来源失败：{err}"
-                )
+                warn_limited(f"source:{module.module_key}", f"获取{module.plugin_name}媒体来源失败", err)
                 continue
             for source in declared:
                 media_source = source.get("media_source")
@@ -622,10 +627,7 @@ class ExploreServicesSelfUse(_PluginBase):
             try:
                 media = handler(**payload)
             except Exception as err:
-                logger.error(
-                    f"{MODULE_LABELS.get(module.module_key, module.module_key)} 识别失败：{err}",
-                    exc_info=True,
-                )
+                warn_limited(f"recognize:{module.module_key}", f"{module.plugin_name}媒体识别失败", err)
                 continue
             if media:
                 return media
@@ -670,10 +672,7 @@ class ExploreServicesSelfUse(_PluginBase):
             try:
                 media = await handler(**payload)
             except Exception as err:
-                logger.error(
-                    f"{MODULE_LABELS.get(module.module_key, module.module_key)} 异步识别失败：{err}",
-                    exc_info=True,
-                )
+                warn_limited(f"async_recognize:{module.module_key}", f"{module.plugin_name}异步识别失败", err)
                 continue
             if media:
                 return media
@@ -693,9 +692,7 @@ class ExploreServicesSelfUse(_PluginBase):
             try:
                 declared = provider() or []
             except Exception as err:
-                logger.warning(
-                    f"获取 {MODULE_LABELS.get(module.module_key, module.module_key)} 定时服务失败：{err}"
-                )
+                warn_limited(f"service:{module.module_key}", f"获取{module.plugin_name}定时服务失败", err)
                 continue
             for service in declared:
                 item = dict(service)
@@ -732,18 +729,13 @@ class ExploreServicesSelfUse(_PluginBase):
             try:
                 handler(event)
             except Exception as err:
-                logger.error(
-                    f"注册 {MODULE_LABELS.get(module.module_key, module.module_key)} 探索源失败：{err}",
-                    exc_info=True,
-                )
+                warn_limited(f"register:{module.module_key}", f"注册{module.plugin_name}探索源失败", err)
             module_elapsed = perf_counter() - module_started
             if module_elapsed >= 1:
-                logger.warning(
-                    f"{MODULE_LABELS.get(module.module_key, module.module_key)} 探索源注册耗时 {module_elapsed:.2f} 秒"
-                )
+                warn_limited(f"slow:{module.module_key}", f"{module.plugin_name}探索源注册耗时 {module_elapsed:.2f} 秒")
         dispatch_elapsed = perf_counter() - dispatch_started
         if dispatch_elapsed >= 1:
-            logger.warning(f"探索数据源注册总耗时 {dispatch_elapsed:.2f} 秒")
+            warn_limited("slow:all", f"探索数据源注册总耗时 {dispatch_elapsed:.2f} 秒")
 
     def stop_service(self) -> None:
         """
@@ -753,8 +745,6 @@ class ExploreServicesSelfUse(_PluginBase):
             try:
                 module.stop_service()
             except Exception as err:
-                logger.warning(
-                    f"停止 {MODULE_LABELS.get(module.module_key, module.module_key)} 失败：{err}"
-                )
+                warn_limited(f"stop:{module.module_key}", f"停止{module.plugin_name}失败", err)
         self._modules = {}
         self._enabled_modules = {}

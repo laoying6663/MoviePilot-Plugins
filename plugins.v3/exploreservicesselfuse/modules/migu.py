@@ -13,11 +13,17 @@ from app.schemas.types import MediaSource, MediaType
 from app.sdk.cache import cached
 from app.sdk.config import settings
 from app.sdk.events import Event
-from app.sdk.logging import logger
 from app.sdk.media import MediaInfo, MetaInfo
 from app.sdk.network import RequestUtils
 
-from .base import SourceModule, build_discover_media_info, clone_recognized_media
+from .base import (
+    SourceModule,
+    build_discover_media_info,
+    clone_recognized_media,
+    read_json_response,
+    require_items,
+    warn_limited,
+)
 
 MIGU_MEDIA_SOURCE = MediaSource("migu")
 
@@ -49,7 +55,6 @@ class MiGuDiscover(SourceModule):
     # 私有属性
     _base_api = "https://jadeite.migu.cn/search/v3/category"
     _enabled = False
-    _identity_cache_key = "media_identity"
 
     def init_plugin(self, config: dict = None):
         """
@@ -106,17 +111,14 @@ class MiGuDiscover(SourceModule):
             return None
 
     def _save_media_identities(self, items: List[Dict[str, Any]]) -> None:
-        identities = self.get_data(self._identity_cache_key) or {}
-        for item in items:
-            media_id = str(item.get("pID") or "")
-            title = item.get("name")
-            if not media_id or not title:
-                continue
-            identities[media_id] = {
-                "title": title,
+        updates = {
+            str(item["pID"]): {
+                "title": item["name"],
                 "year": str(item.get("year") or "").strip() or None,
             }
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
+            for item in items if item.get("pID") and item.get("name")
+        }
+        self.merge_identities(self._identity_cache_key, updates)
 
     @staticmethod
     def _fetch_migu_media(media_id: str) -> Optional[Dict[str, Any]]:
@@ -141,7 +143,7 @@ class MiGuDiscover(SourceModule):
                 "overview": media.get("detail"),
             }
         except Exception as err:
-            logger.warning(f"咪咕视频媒体详情查询失败：{media_id} - {err}")
+            warn_limited("migu:detail", "咪咕视频媒体详情查询失败", err)
             return None
 
     def recognize_media(
@@ -172,19 +174,15 @@ class MiGuDiscover(SourceModule):
             or not media_id
         ):
             return None
-        identities = self.get_data(self._identity_cache_key) or {}
-        source_media = (
-            identities.get(str(media_id)) or self._fetch_migu_media(str(media_id)) or {}
-        )
+        identity = self._get_media_identity(media_id)
+        source_media = identity or self._fetch_migu_media(str(media_id)) or {}
         title = source_media.get("title") or getattr(meta, "title", None)
         year = source_media.get("year") or getattr(meta, "year", None)
         if not title:
             return None
-        identities[str(media_id)] = {
-            "title": title,
-            "year": str(year) if year else None,
-        }
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
+        update = {"title": title, "year": str(year) if year else None}
+        if identity != update:
+            self.merge_identities(self._identity_cache_key, {str(media_id): update})
         media_type = self._normalize_media_type(mtype or getattr(meta, "type", None))
         recognize_meta = MetaInfo(title=title)
         recognize_meta.year = str(year) if year else None
@@ -235,23 +233,19 @@ class MiGuDiscover(SourceModule):
             or not media_id
         ):
             return None
-        identities = await self.async_get_data(self._identity_cache_key) or {}
+        identity = await self._async_get_media_identity(media_id)
         source_media = (
-            identities.get(str(media_id))
-            or await asyncio.to_thread(self._fetch_migu_media, str(media_id))
-            or {}
+            identity or await asyncio.to_thread(self._fetch_migu_media, str(media_id)) or {}
         )
         title = source_media.get("title") or getattr(meta, "title", None)
         year = source_media.get("year") or getattr(meta, "year", None)
         if not title:
             return None
-        identities[str(media_id)] = {
-            "title": title,
-            "year": str(year) if year else None,
-        }
-        await self.async_save_data(
-            self._identity_cache_key, dict(list(identities.items())[-2000:])
-        )
+        update = {"title": title, "year": str(year) if year else None}
+        if identity != update:
+            await asyncio.to_thread(
+                self.merge_identities, self._identity_cache_key, {str(media_id): update}
+            )
         media_type = self._normalize_media_type(mtype or getattr(meta, "type", None))
         recognize_meta = MetaInfo(title=title)
         recognize_meta.year = str(year) if year else None
@@ -359,11 +353,7 @@ class MiGuDiscover(SourceModule):
             api_url,
             params=params,
         )
-        if res is None:
-            raise ConnectionError("无法连接咪咕视频，请检查网络连接！")
-        if not res.ok:
-            raise ValueError(f"请求咪咕视频 API失败：{res.text}")
-        return ((res.json() or {}).get("body") or {}).get("data") or []
+        return require_items(read_json_response(res)["body"]["data"])
 
     @staticmethod
     def _extract_migu_poster(media_info: dict) -> Optional[str]:
@@ -503,7 +493,7 @@ class MiGuDiscover(SourceModule):
                 params.update({"mediaAge": mediaAge})
             result = self.__request(**params)
         except Exception as err:
-            logger.error(str(err))
+            warn_limited("migu:list", "获取咪咕视频探索数据失败", err)
             return Response(success=False, message="获取咪咕视频探索数据失败")
         if not result:
             return Response(success=True, data=[])

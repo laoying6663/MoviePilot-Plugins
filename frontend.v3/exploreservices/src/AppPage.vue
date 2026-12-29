@@ -241,6 +241,8 @@ const sourceOptions = ref(
 )
 const extraSources = ref([])
 let extraSourcesPromise = null
+let extraSourcesRefreshAt = 0
+let sourceCatalog = []
 const EXTRA_SOURCE_PREFIXES = new Set(['tencentvideo', 'bilibili', 'cctv', 'mangguo', 'bangumidaily', 'migu', 'iqiyi'])
 const BUILTIN_BROWSE_SOURCES = new Set(['themoviedb', 'douban', 'bangumi', 'anilist', 'musicbrainz'])
 const BROWSE_TAGS = {
@@ -312,7 +314,14 @@ const extraSourceDefaults = reactive({})
 
 let requestSeq = 0
 let statusSeq = 0
+let disposed = false
+let loadingStatuses = false
+const pendingStatuses = new Map()
+const failedBrowseStatuses = new Map()
+const activeStatuses = new Set()
+const unavailableSources = ref([])
 let browseSeq = 0
+const browseKeys = new Set()
 let siteLookupSeq = 0
 let detailOpenSeq = 0
 let browseResetInFlight = false
@@ -321,21 +330,14 @@ let browseLoadFailed = false
 let loadMoreObserver = null
 const scrollSnapshot = { windowY: 0, containerTop: null }
 let scrollContainerEl
-let persistTimer = null
 let applyScrollTimer = null
 const AUTO_LOAD_MARGIN = 600
 const STATE_STORAGE_PREFIX = 'mp-explore-services-selfuse:v1'
 const DOCUMENT_MARKER_KEY = '__mp_explore_services_selfuse_doc__'
-const isFirstMountInDocument = (() => {
-  if (typeof window === 'undefined') return true
-  try {
-    if (window[DOCUMENT_MARKER_KEY]) return false
-    window[DOCUMENT_MARKER_KEY] = Date.now()
-    return true
-  } catch (error) {
-    return true
-  }
-})()
+// 仅跨同一文档内的路由切换保存。复用结果数组，避免翻页或返回时序列化整份媒体信息。
+const isFirstMountInDocument = typeof window !== 'undefined' && !(window[DOCUMENT_MARKER_KEY] instanceof Map)
+if (isFirstMountInDocument) window[DOCUMENT_MARKER_KEY] = new Map()
+const pageStates = typeof window !== 'undefined' ? window[DOCUMENT_MARKER_KEY] : new Map()
 const statusOverrides = new Map()
 const siteCache = new Map()
 const siteRequests = new Map()
@@ -812,7 +814,7 @@ function groupFromMedia(media) {
     },
   }
   return {
-    key: `${source}:${String(mediaId ?? '') || `${sourceInfo.title}:${yearText}`}${media?.season !== undefined && media?.season !== null && media?.season !== '' ? `:s${media.season}` : ''}`,
+    key: `${source}:${isMusic ? `music:${musicType}` : typeLabel}:${String(mediaId ?? '') || `${sourceInfo.title}:${yearText}`}${media?.season !== undefined && media?.season !== null && media?.season !== '' ? `:s${media.season}` : ''}`,
     title: sourceInfo.title,
     original_title: sourceInfo.original_title || null,
     year: yearText || null,
@@ -834,10 +836,13 @@ function groupFromMedia(media) {
   }
 }
 
+class PageError extends Error {}
+
 function extractListPayload(response) {
+  if (isApiResponseFailed(response)) throw new PageError(formatError(response, '加载失败，请稍后重试'))
   if (Array.isArray(response)) return response
-  if (response && typeof response === 'object' && Array.isArray(response.data)) return response.data
-  return []
+  if (Array.isArray(response?.data)) return response.data
+  throw new PageError('来源返回的数据格式异常，请重试')
 }
 
 function sortGroups(list) {
@@ -958,14 +963,15 @@ function setGroupSubscribed(group, subscribed) {
   }
 }
 
-function applyStatusOverrides(status) {
-  if (statusOverrides.size === 0) return status
-  const next = { ...status }
-  for (const [key, subscribed] of statusOverrides.entries()) {
-    const existing = next[key] || libraryStatus.value[key] || { inLibrary: false, itemId: '', server: '', subscribed: false }
-    next[key] = { ...existing, subscribed }
-  }
-  return next
+function resetStatuses() {
+  statusSeq += 1
+  pendingStatuses.clear()
+  failedBrowseStatuses.clear()
+  activeStatuses.clear()
+  loadingStatuses = false
+  statusOverrides.clear()
+  libraryStatus.value = {}
+  unavailableSources.value = []
 }
 
 function statusQueryForGroup(group) {
@@ -975,7 +981,7 @@ function statusQueryForGroup(group) {
     year: group.year ? String(group.year) : undefined,
     mtype: group.type || undefined,
   }
-  if (group.is_music) {
+  if (isMusicGroup(group)) {
     query.mtype = '音乐'
     query.music_type = group.music_type || primary.media?.music_type || 'recording'
   }
@@ -993,45 +999,61 @@ function statusQueryForGroup(group) {
   return query
 }
 
-async function loadLibraryStatuses(groups) {
-  const runId = ++statusSeq
-  const nextStatus = { ...libraryStatus.value }
-  const pending = (Array.isArray(groups) ? groups : []).filter(
-    group => group && group.key && !(group.key in nextStatus),
-  )
-  if (pending.length === 0) return
-  for (let start = 0; start < pending.length; start += 50) {
-    const chunk = pending.slice(start, start + 50)
-    const queries = chunk.map(statusQueryForGroup)
-    try {
-      const response = await props.api.post('media/status', queries, { feedback: 'silent' })
+async function loadLibraryStatuses(groups, refresh = false) {
+  if (disposed) return
+  for (const group of groups) {
+    const key = group?.key
+    if (!key || (!refresh && (pendingStatuses.has(key) || activeStatuses.has(key) || key in libraryStatus.value))) continue
+    failedBrowseStatuses.delete(key)
+    pendingStatuses.set(key, { group, refresh })
+  }
+  if (loadingStatuses || !pendingStatuses.size) return
+  const runId = statusSeq
+  loadingStatuses = true
+  try {
+    while (pendingStatuses.size && runId === statusSeq) {
+      const requestedPage = browsePage.value
+      const chunk = []
+      for (const [key, entry] of pendingStatuses) {
+        pendingStatuses.delete(key)
+        activeStatuses.add(key)
+        chunk.push(entry)
+        if (chunk.length === 50) break
+      }
+      let rows = []
+      try {
+        const queries = chunk.map(({ group }) => statusQueryForGroup(group))
+        const response = await props.api.post('media/status', queries, { feedback: 'silent' })
+        rows = extractListPayload(response)
+      } catch {
+        // 查询失败时按缺失状态处理，片单仍可继续浏览。
+      }
       if (runId !== statusSeq) return
-      const envelope = response && typeof response === 'object' && 'success' in response ? response : null
-      if (envelope && envelope.success === false) continue
-      const rows = Array.isArray(response)
-        ? response
-        : Array.isArray(envelope?.data)
-          ? envelope.data
-          : Array.isArray(response?.data)
-            ? response.data
-            : []
-      chunk.forEach((group, index) => {
+      chunk.forEach((entry, index) => {
+        const { key } = entry.group
+        activeStatuses.delete(key)
+        // 只跳过已有新请求的卡片，同批其他结果仍然生效。
+        if (pendingStatuses.has(key)) return
         const row = rows[index]
-        if (!row) return
-        const hasOverride = statusOverrides.has(group.key)
-        nextStatus[group.key] = {
+        if (!row || typeof row !== 'object' || Array.isArray(row)) {
+          if (!isSearchResult.value) {
+            // 若失败回包前已经翻页，可随下一批补查。否则等到下次翻页，避免连续重试。
+            const retryQueue = browsePage.value > requestedPage ? pendingStatuses : failedBrowseStatuses
+            retryQueue.set(key, entry)
+          }
+          return
+        }
+        libraryStatus.value[key] = {
           inLibrary: Boolean(row.item_id),
           itemId: row.item_id || '',
           server: row.server || '',
-          subscribed: hasOverride ? statusOverrides.get(group.key) : Boolean(row.subscribed),
+          subscribed: statusOverrides.get(key) ?? Boolean(row.subscribed),
         }
       })
-    } catch (error) {
-      console.warn('查询本地影视库状态失败', error)
     }
-    if (runId === statusSeq) libraryStatus.value = applyStatusOverrides(nextStatus)
+  } finally {
+    if (runId === statusSeq) loadingStatuses = false
   }
-  if (runId === statusSeq) libraryStatus.value = applyStatusOverrides(nextStatus)
 }
 
 function toggleSource(source) {
@@ -1048,10 +1070,20 @@ function clearSources() {
   }
 }
 
-function formatError(error) {
-  if (!error) return '搜索失败，请稍后重试'
-  const message = error.response?.data?.message || error.message || String(error)
-  return message || '搜索失败，请稍后重试'
+// 只展示插件定义的公开说明。宿主和第三方异常可能携带请求参数或响应正文。
+const publicSourceErrors = new Set([
+  '所有搜索来源均未能返回结果，请稍后重试',
+  '未知的爱奇艺频道类型',
+  '爱奇艺新版片库暂不可用，旧版片单无法保留当前筛选条件。请清除额外筛选，仅保留频道和排序，或稍后重试。',
+  '爱奇艺新版片库和旧版片单均不可用，请稍后重试并检查网络或插件中的爱奇艺配置。',
+  '获取Bangumi每日放送数据失败', '获取芒果TV探索数据失败', '获取咪咕视频探索数据失败',
+  '获取CCTV探索数据失败', '获取哔哩哔哩探索数据失败', '获取腾讯视频探索数据失败',
+])
+
+function formatError(error, fallback = '请求失败，请稍后重试') {
+  if (error instanceof PageError) return error.message
+  const message = error?.response?.data?.message || error?.message
+  return publicSourceErrors.has(message) ? message : fallback
 }
 
 function resetBrowseAndReload() {
@@ -1094,34 +1126,33 @@ function onRatingChange() {
 }
 
 async function ensureExtraSources() {
-  if (extraSources.value.length > 0) return extraSources.value
+  if (Date.now() < extraSourcesRefreshAt) return extraSources.value
   if (!extraSourcesPromise) {
     extraSourcesPromise = props.api.get('discover/source')
       .then(response => {
         const list = extractListPayload(response)
         extraSources.value = list
+        extraSourcesRefreshAt = Date.now() + (list.length ? 60000 : 15000)
+        sourceOptions.value = buildSourceOptions(sourceCatalog, list)
         return list
       })
       .catch(error => {
-        extraSourcesPromise = null
-        throw error
+        if (!extraSources.value.length) throw error
+        extraSourcesRefreshAt = Date.now() + 15000
+        return extraSources.value
       })
+      .finally(() => { extraSourcesPromise = null })
   }
   return extraSourcesPromise
 }
 
 async function loadSourceOptions() {
-  const [catalogResult, extraResult] = await Promise.allSettled([
-    props.api.get('media/source'),
+  const [catalogResult] = await Promise.allSettled([
+    props.api.get('media/source').then(extractListPayload),
     ensureExtraSources(),
   ])
-  const catalog = catalogResult.status === 'fulfilled'
-    ? extractListPayload(catalogResult.value)
-    : []
-  const extras = extraResult.status === 'fulfilled' && Array.isArray(extraResult.value)
-    ? extraResult.value
-    : []
-  sourceOptions.value = buildSourceOptions(catalog, extras)
+  if (catalogResult.status === 'fulfilled') sourceCatalog = catalogResult.value
+  sourceOptions.value = buildSourceOptions(sourceCatalog, extraSources.value)
 }
 
 function buildBuiltinBrowseRequest(source, page) {
@@ -1201,11 +1232,11 @@ function buildBuiltinBrowseRequest(source, page) {
     }
     return { endpoint: 'music/explore', params }
   }
-  throw new Error('该来源暂无默认榜单，请输入片名搜索')
+  throw new PageError('该来源暂无默认榜单，请输入片名搜索')
 }
 
 async function loadBrowse(reset = true) {
-  if (!reset && loading.value) return
+  if (disposed || (!reset && loading.value)) return
   if (!reset && (browseLoadFailed || !browseHasMore.value)) return
   const seq = ++browseSeq
   const page = reset ? 1 : browsePage.value + 1
@@ -1214,10 +1245,9 @@ async function loadBrowse(reset = true) {
     searchInFlight = false
     browseLoadFailed = false
     requestSeq += 1
-    statusSeq += 1
-    libraryStatus.value = {}
-    statusOverrides.clear()
+    resetStatuses()
     resetPosterState()
+    browseKeys.clear()
     results.value = []
     total.value = 0
     browsePage.value = 1
@@ -1236,12 +1266,9 @@ async function loadBrowse(reset = true) {
       const sources = await ensureExtraSources()
       if (seq !== browseSeq) return
       const extra = findExtraSource(source, sources)
-      if (!extra || !extra.api_path) {
-        results.value = []
-        total.value = 0
-        errorMessage.value = '该来源暂无默认片单，请确认对应探索源已启用后重试'
-        searched.value = true
-        return
+      if (!extra?.api_path) {
+        extraSourcesRefreshAt = 0
+        throw new PageError('该来源暂无默认片单，请确认对应探索源已启用后重试')
       }
       if (!extraFilterModels[source]) {
         const defaults = { ...(extra.filter_params || {}) }
@@ -1258,31 +1285,23 @@ async function loadBrowse(reset = true) {
     const response = await props.api.get(endpoint, { params })
     if (seq !== browseSeq) return
     const rows = extractListPayload(response)
-    const seenKeys = new Set()
-    const groups = rows
-      .map(groupFromMedia)
-      .filter(group => {
-        if (!group.title || seenKeys.has(group.key)) return false
-        seenKeys.add(group.key)
-        return true
-      })
-    let appendedCount = groups.length
-    if (reset) {
-      results.value = groups
-      browsePage.value = 1
-    } else {
-      const existingKeys = new Set(results.value.map(group => group.key))
-      const newGroups = groups.filter(group => !existingKeys.has(group.key))
-      appendedCount = newGroups.length
-      results.value = results.value.concat(newGroups)
-      browsePage.value = page
+    if (rows.length && !rows.some(row => row?.title || row?.name)) {
+      throw new PageError('来源返回的片单格式异常，请重试')
     }
+    const groups = rows.map(groupFromMedia).filter(group => {
+      if (!group.title || browseKeys.has(group.key)) return false
+      browseKeys.add(group.key)
+      return true
+    })
+    results.value.push(...groups)
+    browsePage.value = page
     total.value = results.value.length
-    const isTerminalPage = rows.length === 0 || (!reset && appendedCount === 0)
-    browseHasMore.value = !isTerminalPage
+    browseHasMore.value = groups.length > 0
     browseLoadFailed = false
     searched.value = true
-    void loadLibraryStatuses(results.value)
+    for (const [key, entry] of failedBrowseStatuses) pendingStatuses.set(key, entry)
+    failedBrowseStatuses.clear()
+    void loadLibraryStatuses(groups)
   } catch (error) {
     if (seq !== browseSeq) return
     if (!reset) browseLoadFailed = true
@@ -1308,11 +1327,10 @@ async function runSearch() {
   if (loading.value) return
   const seq = ++requestSeq
   browseSeq += 1
+  browseKeys.clear()
   browseResetInFlight = false
   browseLoadFailed = false
-  statusSeq += 1
-  libraryStatus.value = {}
-  statusOverrides.clear()
+  resetStatuses()
   resetPosterState()
   loading.value = true
   searchInFlight = true
@@ -1328,14 +1346,15 @@ async function runSearch() {
       ? response
       : { success: true, data: response }
     if (envelope.success === false) {
-      errorMessage.value = envelope.message || '联合搜索失败'
+      errorMessage.value = formatError(envelope, '联合搜索失败')
       results.value = []
       total.value = 0
     } else {
       const data = envelope.data || {}
-      results.value = Array.isArray(data.items) ? data.items : []
+      if (!Array.isArray(data.items)) throw new PageError('联合搜索返回的数据格式异常，请重试')
+      results.value = data.items
+      unavailableSources.value = Array.isArray(data.unavailable_sources) ? data.unavailable_sources : []
       total.value = typeof data.total === 'number' ? data.total : results.value.length
-      void loadLibraryStatuses(results.value)
     }
     searched.value = true
   } catch (error) {
@@ -1362,7 +1381,7 @@ function sourceMediaDetailPayload(source, group = activeGroup.value) {
     year: source?.year || group?.year || undefined,
     type: source?.type || group?.type || undefined,
     poster_path: group?.poster_path || source?.poster_path || undefined,
-    ...(group?.is_music ? { music_type: group?.music_type || source?.music?.music_type || 'recording' } : {}),
+    ...(isMusicGroup(group) ? { music_type: source?.media?.music_type || group?.music_type || 'recording' } : {}),
   }
 }
 
@@ -1380,7 +1399,7 @@ async function openGroup(group) {
         if (seq !== detailOpenSeq) return
         if (result && result.success === false) {
           activeGroup.value = group
-          feedback.value = result.message || '打开详情失败'
+          feedback.value = formatError(result, '打开详情失败')
         }
       } catch (error) {
         if (seq !== detailOpenSeq) return
@@ -1456,8 +1475,7 @@ async function fetchSitesForGroup(group) {
           name: String(site.name || site.domain || `站点 ${site.id}`),
         }))
         .filter(site => Number.isFinite(site.id))
-    } catch (error) {
-      console.warn('查询可选站点失败', error)
+    } catch {
       return []
     }
   })().then(list => {
@@ -1481,8 +1499,7 @@ async function fetchSelectedSiteIds() {
       const ids = list.map(value => Number(value)).filter(value => Number.isFinite(value))
       selectedSiteIdsCache = ids
       return ids
-    } catch (error) {
-      console.warn('查询默认搜索站点失败', error)
+    } catch {
       return []
     } finally {
       selectedSiteIdsPromise = null
@@ -1519,7 +1536,7 @@ async function runResourceSearch(group, sites = null) {
     if (Array.isArray(sites)) options.sites = sites
     const result = await sdk.value.resources.search(options)
     if (result && result.success === false) {
-      notifyHost(result.message || '打开资源搜索失败')
+      notifyHost(formatError(result, '打开资源搜索失败'))
     }
   } catch (error) {
     notifyHost(formatError(error))
@@ -1592,13 +1609,6 @@ function isMusicGroup(group) {
   return Boolean(group?.is_music || group?.music_type || type === '音乐' || type === '专辑' || type === '单曲')
 }
 
-function apiResponseMessage(response, fallback) {
-  if (response && typeof response === 'object' && typeof response.message === 'string' && response.message) {
-    return response.message
-  }
-  return fallback
-}
-
 function isApiResponseFailed(response) {
   return Boolean(response && typeof response === 'object' && 'success' in response && response.success === false)
 }
@@ -1622,10 +1632,8 @@ async function confirmUnsubscribe(group) {
 function refreshGroupStatus(group) {
   if (!group?.key) return
   statusOverrides.delete(group.key)
-  const next = { ...libraryStatus.value }
-  delete next[group.key]
-  libraryStatus.value = next
-  void loadLibraryStatuses([group])
+  delete libraryStatus.value[group.key]
+  void loadLibraryStatuses([group], true)
 }
 
 async function subscribeGroup(group) {
@@ -1641,7 +1649,7 @@ async function subscribeGroup(group) {
     try {
       const result = await sdk.value.subscriptions.create(media)
       if (result && result.success === false) {
-        notifyHost(result.message || '订阅操作失败')
+        notifyHost(formatError(result, '订阅操作失败'))
       }
     } catch (error) {
       notifyHost(formatError(error))
@@ -1673,7 +1681,7 @@ async function subscribeGroup(group) {
         )
         if (isApiResponseFailed(response)) {
           setGroupSubscribed(group, true)
-          notifyHost(apiResponseMessage(response, '取消订阅失败'))
+          notifyHost(formatError(response, '取消订阅失败'))
           return
         }
         notifyHost(`${group.title || '媒体'} 已取消订阅`, 'success')
@@ -1692,7 +1700,7 @@ async function subscribeGroup(group) {
       if (isApiResponseFailed(response)) {
         setGroupSubscribed(group, false)
         refreshGroupStatus(group)
-        notifyHost(apiResponseMessage(response, '订阅失败'))
+        notifyHost(formatError(response, '订阅失败'))
         return
       }
       notifyHost(`${group.title || '媒体'} 订阅成功`, 'success')
@@ -1713,7 +1721,7 @@ async function openSourceDetail(source) {
   try {
     const result = await sdk.value.media.detail(sourceMediaDetailPayload(source))
     if (result && result.success === false) {
-      feedback.value = result.message || '打开详情失败'
+      feedback.value = formatError(result, '打开详情失败')
       return
     }
     if (result && result.success) {
@@ -1734,6 +1742,7 @@ function handleGlobalKeydown(event) {
 }
 
 function handleWindowFocus() {
+  if (Date.now() >= extraSourcesRefreshAt) void ensureExtraSources().catch(() => {})
   siteCache.clear()
   selectedSiteIdsCache = null
 }
@@ -1743,8 +1752,9 @@ function stateStorageKey() {
 }
 
 function clearPersistedStateOnDocumentLoad() {
-  if (typeof sessionStorage === 'undefined') return
+  // 清理旧版遗留的会话快照。浏览器禁止存储时也可正常使用内存恢复。
   try {
+    if (typeof sessionStorage === 'undefined') return
     const keys = []
     for (let index = 0; index < sessionStorage.length; index += 1) {
       const key = sessionStorage.key(index)
@@ -1849,10 +1859,11 @@ function restoreScrollPosition(scroll) {
 
 function buildStatePayload() {
   const unstable = loading.value && (browseResetInFlight || searchInFlight)
-  const pendingSearch = unstable && Boolean(String(keyword.value || '').trim())
+  const pendingSearch = searchInFlight && Boolean(String(keyword.value || '').trim())
   return {
-    v: 1,
-    savedAt: Date.now(),
+    unavailableSources: unavailableSources.value,
+    errorMessage: unstable ? '' : errorMessage.value,
+    browseLoadFailed: !unstable && browseLoadFailed,
     keyword: keyword.value,
     selectedSource: selectedSource.value,
     sourceOptions: sourceOptions.value,
@@ -1879,34 +1890,21 @@ function buildStatePayload() {
 }
 
 function persistState() {
-  if (typeof sessionStorage === 'undefined') return
-  try {
-    sessionStorage.setItem(stateStorageKey(), JSON.stringify(buildStatePayload()))
-  } catch (error) {
-    // 存储不可用或超过配额时忽略，不影响页面使用
-  }
-}
-
-function schedulePersistState() {
-  if (typeof window === 'undefined') return
-  if (persistTimer) clearTimeout(persistTimer)
-  persistTimer = window.setTimeout(() => {
-    persistTimer = null
-    persistState()
-  }, 300)
+  const key = stateStorageKey()
+  pageStates.delete(key)
+  pageStates.set(key, buildStatePayload())
+  // 宿主允许多个插件分身，限制离开页面后仍驻留的独立列表数量。
+  if (pageStates.size > 3) pageStates.delete(pageStates.keys().next().value)
 }
 
 function restoreState() {
-  if (typeof sessionStorage === 'undefined') return null
-  let data
-  try {
-    const raw = sessionStorage.getItem(stateStorageKey())
-    if (!raw) return null
-    data = JSON.parse(raw)
-  } catch (error) {
-    return null
-  }
-  if (!data || typeof data !== 'object' || data.v !== 1) return null
+  const key = stateStorageKey()
+  const data = pageStates.get(key)
+  if (!data) return null
+  pageStates.delete(key)
+  unavailableSources.value = data.unavailableSources
+  errorMessage.value = data.errorMessage
+  browseLoadFailed = data.browseLoadFailed
   keyword.value = typeof data.keyword === 'string' ? data.keyword : ''
   selectedSource.value = typeof data.selectedSource === 'string' ? data.selectedSource : 'themoviedb'
   if (Array.isArray(data.sourceOptions) && data.sourceOptions.length > 0) {
@@ -1977,17 +1975,14 @@ function setupLoadMoreObserver() {
   if (loadMoreSentinel.value) loadMoreObserver.observe(loadMoreSentinel.value)
 }
 
-watch(keyword, schedulePersistState)
-watch(
-  [selectedSource, filterType, sortBy, filterGenre, filterLanguage, minScore, minVotes],
-  schedulePersistState,
-)
-watch([doubanState, bangumiState, anilistState, musicState], schedulePersistState, { deep: true })
-watch([extraFilterModels, extraSourceDefaults], schedulePersistState, { deep: true })
-watch(
-  [results, total, browsePage, browseHasMore, isSearchResult, searched, sourceOptions],
-  schedulePersistState,
-)
+// 搜索只查询当前筛选结果。切换来源时复用已完成和正在查询的状态。
+watch(filteredResults, groups => {
+  if (!isSearchResult.value || searchInFlight) return
+  for (const [key, entry] of pendingStatuses) {
+    if (!entry.refresh) pendingStatuses.delete(key)
+  }
+  void loadLibraryStatuses(groups)
+})
 watch(loadMoreSentinel, (el, prev) => {
   if (!loadMoreObserver) return
   if (prev) loadMoreObserver.unobserve(prev)
@@ -2011,12 +2006,15 @@ onMounted(() => {
   void loadSourceOptions()
   if (restored) {
     if (restored.hasResults) {
-      void loadLibraryStatuses(results.value)
+      if (!isSearchResult.value) {
+        for (const group of results.value) browseKeys.add(group.key)
+        void loadLibraryStatuses(results.value)
+      }
       void nextTick(() => {
         restoreScrollPosition(restored.scroll)
         if (!isSearchResult.value) void autoLoadBrowseIfNeeded()
       })
-    } else if (String(keyword.value || '').trim()) {
+    } else if (isSearchResult.value && String(keyword.value || '').trim()) {
       void runSearch()
     } else {
       void loadBrowse(true)
@@ -2028,14 +2026,16 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   persistState()
+  disposed = true
+  requestSeq += 1
+  browseSeq += 1
+  detailOpenSeq += 1
+  siteLookupSeq += 1
+  resetStatuses()
   window.removeEventListener('keydown', handleGlobalKeydown)
   window.removeEventListener('focus', handleWindowFocus)
   window.removeEventListener('scroll', handlePageScroll, true)
   window.removeEventListener('pagehide', persistState)
-  if (persistTimer) {
-    clearTimeout(persistTimer)
-    persistTimer = null
-  }
   if (applyScrollTimer) {
     clearTimeout(applyScrollTimer)
     applyScrollTimer = null
@@ -2329,6 +2329,7 @@ onBeforeUnmount(() => {
         <path :d="MOVIE_PATH" />
       </svg>
       <span>{{ results.length > 0 && selectedSource && isSearchResult ? '已选来源下没有相关作品' : '没有找到相关作品' }}</span>
+      <span v-if="unavailableSources.length">{{ unavailableSources.join('、') }} 暂未返回结果</span>
     </div>
 
     <div v-else-if="!searched && !loading" class="es-state es-state-tip">
@@ -2339,24 +2340,11 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
-      <div v-if="errorMessage" class="es-inline-error">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-          <path :d="ALERT_CIRCLE_PATH" />
-        </svg>
-        <span>{{ errorMessage }}</span>
-        <button
-          v-if="!isSearchResult"
-          type="button"
-          class="es-error-retry"
-          @click="retryBrowseError"
-        >
-          重试
-        </button>
-      </div>
       <div class="es-result-meta">
         共 {{ filteredResults.length }} 部作品
         <span v-if="isSearchResult && selectedSource && filteredResults.length !== total">（全部 {{ total }} 部）</span>
         <span v-else-if="!isSearchResult" class="es-browse-tag">{{ browseTag }}</span>
+        <span v-if="unavailableSources.length" :title="unavailableSources.join('、')">{{ unavailableSources.length }} 个来源暂未返回结果</span>
         <span v-if="loading && results.length > 0" class="es-inline-loading">更新中…</span>
       </div>
       <div class="es-grid">
@@ -2460,6 +2448,15 @@ onBeforeUnmount(() => {
             </p>
           </div>
         </article>
+      </div>
+      <div v-if="errorMessage" class="es-inline-error" role="status">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+          <path :d="ALERT_CIRCLE_PATH" />
+        </svg>
+        <span>{{ errorMessage }}</span>
+        <button v-if="!isSearchResult" type="button" class="es-error-retry" @click="retryBrowseError">
+          重试
+        </button>
       </div>
       <div
         v-if="!isSearchResult"

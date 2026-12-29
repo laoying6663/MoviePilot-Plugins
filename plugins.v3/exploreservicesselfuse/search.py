@@ -92,6 +92,16 @@ _MEDIA_FIELDS: Tuple[str, ...] = (
     "languages",
     "popularity",
     "vote_count",
+    "music_type",
+    "total_tracks",
+    "artist",
+    "artists",
+    "artist_id",
+    "artist_name",
+    "artist_credit_name",
+    "album",
+    "album_artist",
+    "cover_url",
 )
 
 _TYPE_ALIASES: Dict[str, str] = {
@@ -107,11 +117,17 @@ _TYPE_ALIASES: Dict[str, str] = {
     "动漫": "tv",
     "纪录片": "tv",
     "综艺": "tv",
+    "音乐": "music",
+    "专辑": "music",
+    "单曲": "music",
 }
+
+_MUSIC_SOURCES = {"musicbrainz", "theaudiodb", "doubanmusic"}
 
 _TYPE_DISPLAY: Dict[str, str] = {
     "movie": "电影",
     "tv": "电视剧",
+    "music": "音乐",
 }
 
 
@@ -135,6 +151,9 @@ class UnifiedSearchGroup(BaseModel):
     """按作品合并后的联合搜索卡片。"""
 
     key: str
+    is_music: bool = False
+    music_type: Optional[str] = None
+    total_tracks: Optional[int] = None
     title: str = ""
     original_title: Optional[str] = None
     year: Optional[str] = None
@@ -159,6 +178,7 @@ class UnifiedSearchResult(BaseModel):
     keyword: str = ""
     total: int = 0
     items: List[UnifiedSearchGroup] = Field(default_factory=list)
+    unavailable_sources: List[str] = Field(default_factory=list)
 
 
 def _clean_text(value: Any) -> str:
@@ -202,7 +222,7 @@ _PART_MARKER_RE = re.compile(
 
 def _number_tokens(normalized_title: str) -> Tuple[str, ...]:
     """提取标题中的数字序号，用于避免把正传与续集误合并。"""
-    return tuple(sorted(set(_DIGIT_RE.findall(normalized_title))))
+    return tuple(_DIGIT_RE.findall(normalized_title))
 
 
 def _title_info(value: Any) -> Optional[Dict[str, Any]]:
@@ -212,12 +232,14 @@ def _title_info(value: Any) -> Optional[Dict[str, Any]]:
     if not normalized:
         return None
     parts = _SUBTITLE_SPLIT_RE.split(raw, maxsplit=1)
-    subtitle = parts[1].strip() if len(parts) > 1 else ""
     base = _normalize_title(parts[0]) if len(parts) > 1 else ""
+    markers = _PART_MARKER_RE.findall(normalized)
+    if not markers and normalized.endswith(("上", "下")) and re.search(r"[：:\s（(【][上下][）)】]?$", raw):
+        markers.append(normalized[-1])
     return {
         "norm": normalized,
         "base": base,
-        "subtitle": subtitle,
+        "parts": tuple(markers),
         "numbers": _number_tokens(normalized),
     }
 
@@ -242,9 +264,9 @@ def _title_infos(record: Dict[str, Any]) -> List[Dict[str, Any]]:
     return infos
 
 
-def _has_part_marker(info: Dict[str, Any]) -> bool:
-    """判断副标题是否带有上/下篇、Part 等分部标记。"""
-    return bool(info.get("subtitle") and _PART_MARKER_RE.search(str(info["subtitle"])))
+def _different_parts(left: Dict[str, Any], right: Dict[str, Any]) -> bool:
+    """所有模糊匹配分支都必须尊重序号和分部。"""
+    return left["numbers"] != right["numbers"] or left["parts"] != right["parts"]
 
 
 def _record_year(record: Dict[str, Any]) -> Optional[str]:
@@ -270,7 +292,8 @@ def _fuzzy_title_match(left_infos: List[Dict[str, Any]], right_infos: List[Dict[
             left_norm, right_norm = left["norm"], right["norm"]
             if left_norm == right_norm:
                 return True
-            left_numbers, right_numbers = left["numbers"], right["numbers"]
+            if _different_parts(left, right):
+                continue
             shorter, longer = (
                 (left_norm, right_norm) if len(left_norm) <= len(right_norm) else (right_norm, left_norm)
             )
@@ -279,7 +302,6 @@ def _fuzzy_title_match(left_infos: List[Dict[str, Any]], right_infos: List[Dict[
                 len(shorter) >= 3
                 and len(shorter) / len(longer) >= 0.55
                 and longer.startswith(shorter)
-                and left_numbers == right_numbers
             ):
                 return True
             # 2) 共同主标题带序号且副标题不是分部标记，兼容 复仇者联盟5：毁灭日 / 复仇者联盟5：末日之战
@@ -289,15 +311,12 @@ def _fuzzy_title_match(left_infos: List[Dict[str, Any]], right_infos: List[Dict[
                 and left_base == right_base
                 and len(left_base) >= 3
                 and any(ch.isdigit() for ch in left_base)
-                and left_numbers == right_numbers
-                and not _has_part_marker(left)
-                and not _has_part_marker(right)
+                and not left["parts"]
             ):
                 return True
-            # 3) 高相似度译名：长标题允许个别字差异，如 阿凡达3：火与烬 / 阿凡达：火与烬
-            if min(len(left_norm), len(right_norm)) >= 4:
-                ratio = SequenceMatcher(None, left_norm, right_norm).ratio()
-                if ratio >= 0.92 or (ratio >= 0.88 and left_numbers == right_numbers):
+            # 根据长度先排除相似度上限不足的组合。
+            if len(shorter) >= 4 and 2 * len(shorter) >= 0.88 * (len(shorter) + len(longer)):
+                if SequenceMatcher(None, left_norm, right_norm).ratio() >= 0.88:
                     return True
     return False
 
@@ -373,11 +392,15 @@ def _strong_id_fields(record: Dict[str, Any]) -> Dict[str, str]:
     return values
 
 
-def _title_types_compatible(left: str, right: str) -> bool:
-    """标题兜底合并要求类型不冲突。"""
-    if left and right:
-        return left == right
-    return True
+def media_kind(item: Dict[str, Any]) -> str:
+    """同一个数字编号可能分别指电影和剧集，音乐也有不同的实体空间。"""
+    kind = _normalize_type(item.get("type"))
+    if kind == "music" or item.get("music_type") or _clean_text(item.get("media_source")).casefold() in _MUSIC_SOURCES:
+        entity = _clean_text(item.get("music_type")).casefold()
+        if not entity:
+            entity = {"专辑": "album", "单曲": "recording"}.get(_clean_text(item.get("type")), "")
+        return f"music:{entity}"
+    return kind
 
 
 def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -402,74 +425,116 @@ def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             index = parent[index]
         return index
 
-    strong_maps = [_strong_id_fields(item) for item in items]
-    group_ids: Dict[int, Dict[str, str]] = {index: dict(mapping) for index, mapping in enumerate(strong_maps)}
+    kinds = [media_kind(item) for item in items]
+    for item, kind in zip(items, kinds):
+        if kind.startswith("music:") and not item.get("poster_path") and item.get("cover_url"):
+            item["poster_path"] = item["cover_url"]
+    group_kinds = kinds.copy()
+    group_ids = [_strong_id_fields(item) for item in items]
 
-    def union(left: int, right: int, *, allow_conflict: bool = False) -> None:
-        root_left, root_right = find(left), find(right)
-        if root_left == root_right:
-            return
-        left_ids = group_ids.get(root_left, {})
-        right_ids = group_ids.get(root_right, {})
-        if not allow_conflict:
-            for field, value in left_ids.items():
-                other = right_ids.get(field)
-                if other and other != value:
-                    return
-        parent[root_right] = root_left
-        merged = dict(left_ids)
-        merged.update(right_ids)
-        group_ids[root_left] = merged
+    def compatible(left: int, right: int) -> bool:
+        # 在整个已合并组上检查，避免无类型或无 ID 的第三条记录把冲突组串起来。
+        if group_kinds[left] and group_kinds[right] and group_kinds[left] != group_kinds[right]:
+            return False
+        for field, value in group_ids[left].items():
+            if group_ids[right].get(field, value) != value:
+                return False
+        return True
 
-    # 1) 强 ID 合并
-    key_owner: Dict[str, int] = {}
-    for index, mapping in enumerate(strong_maps):
-        for field, value in mapping.items():
-            key = f"{field}:{value}"
-            if key in key_owner:
-                union(key_owner[key], index)
-            else:
-                key_owner[key] = index
+    def union(left: int, right: int) -> None:
+        parent[right] = left
+        group_ids[left].update(group_ids[right])
+        group_kinds[left] = group_kinds[left] or group_kinds[right]
 
-    # 2) 标题兜底合并：先完全一致，再做保守的近似标题匹配（同字段不同强 ID 时不合并）
-    title_infos = [_title_infos(item) for item in items]
-    type_norms = [_normalize_type(item.get("type")) for item in items]
+    # 音乐只按同来源、同实体、同编号去重，同名同年并不能证明是同一张专辑。
+    key_owner: Dict[Tuple[str, str, str], int] = {}
+    # 非音乐强 ID 先按编号找已有组，再检查媒体类型；不能因为某条记录缺少类型就漏掉合并。
+    id_owners: Dict[Tuple[str, str], List[int]] = {}
+    for index, item in enumerate(items):
+        kind = kinds[index]
+        mapping = group_ids[index]
+        if kind.startswith("music:"):
+            source = _clean_text(item.get("media_source")).casefold()
+            media_id = _clean_text(item.get("media_id"))
+            mapping = {source: media_id} if source and media_id and media_id != "0" else {}
+            for field, value in list(mapping.items()):
+                key = (kind, field, value)
+                left, right = find(key_owner.setdefault(key, index)), find(index)
+                if left != right and compatible(left, right):
+                    union(left, right)
+            continue
+
+        for field, value in list(mapping.items()):
+            key = (field, value)
+            candidates = []
+            for owner in id_owners.get(key, []):
+                root = find(owner)
+                if root != find(index) and root not in candidates:
+                    candidates.append(root)
+            compatible_candidates = [root for root in candidates if compatible(root, find(index))]
+            if compatible_candidates:
+                # 未知类型可以补进唯一的已知类型，但不能同时连接同编号的电影和剧集。
+                merged_kinds = {group_kinds[find(index)]} | {
+                    group_kinds[root] for root in compatible_candidates
+                }
+                merged_kinds.discard("")
+                if len(merged_kinds) <= 1:
+                    for candidate in compatible_candidates:
+                        left, right = find(index), find(candidate)
+                        # 前一次合并可能为当前组补上与下一候选项冲突的编号。
+                        if left != right and compatible(left, right):
+                            union(left, right)
+            owners = id_owners.setdefault(key, [])
+            root = find(index)
+            if not any(find(owner) == root for owner in owners):
+                owners.append(index)
+
+    # 先排除类型、年份、强 ID 冲突，再做相对昂贵的别名和模糊标题比较。
+    title_infos = [_title_infos(item) if not kind.startswith("music:") else [] for item, kind in zip(items, kinds)]
+    titles = [{info["norm"] for info in infos} for infos in title_infos]
     record_years = [_record_year(item) for item in items]
-    for left_index in range(len(items)):
-        left_infos = title_infos[left_index]
+    marker_fields = ("numbers", "parts")
+    group_markers = [{field: set() for field in marker_fields} for _ in items]
+    for index, infos in enumerate(title_infos):
+        if not infos:
+            continue
+        markers = group_markers[find(index)]
+        for field in marker_fields:
+            if infos[0][field]:
+                markers[field].add(infos[0][field])
+
+    for i, left_infos in enumerate(title_infos):
         if not left_infos:
             continue
-        left_type = type_norms[left_index]
-        left_year = record_years[left_index]
-        for right_index in range(left_index + 1, len(items)):
-            if find(left_index) == find(right_index):
+        for j in range(i + 1, len(items)):
+            right_infos = title_infos[j]
+            if not right_infos:
                 continue
-            right_infos = title_infos[right_index]
-            if not right_infos or not _title_types_compatible(left_type, type_norms[right_index]):
+            left, right = find(i), find(j)
+            if left == right or not compatible(left, right):
                 continue
-            right_year = record_years[right_index]
-            exact_match = any(
-                left_info["norm"] == right_info["norm"]
-                for left_info in left_infos
-                for right_info in right_infos
-            )
-            if not _years_compatible(left_year, right_year, exact_match):
+            exact = not titles[i].isdisjoint(titles[j])
+            if not _years_compatible(record_years[i], record_years[j], exact):
                 continue
-            if exact_match:
-                union(left_index, right_index)
+            # 按组保留明确分部，避免无编号的共同别名把两个冲突组串起来。
+            left_markers, right_markers = group_markers[left], group_markers[right]
+            if any(
+                left_markers[field] and right_markers[field] and left_markers[field] != right_markers[field]
+                for field in marker_fields
+            ):
                 continue
-            # 近似标题只用于电影/电视剧，避免误合并音乐等条目
-            if left_type not in ("movie", "tv") or type_norms[right_index] not in ("movie", "tv"):
-                continue
-            if _fuzzy_title_match(left_infos, right_infos):
-                union(left_index, right_index)
+            if exact or (kinds[i] in ("movie", "tv") and kinds[j] == kinds[i] and _fuzzy_title_match(left_infos, right_infos)):
+                union(left, right)
+                for field in marker_fields:
+                    left_markers[field].update(right_markers[field])
 
     grouped: Dict[int, List[Tuple[int, Dict[str, Any]]]] = {}
     for index, item in enumerate(items):
         grouped.setdefault(find(index), []).append((index, item))
 
     groups: List[Tuple[int, UnifiedSearchGroup]] = []
-    for members in grouped.values():
+    used_keys = set()
+    for root, members in grouped.items():
         members.sort(
             key=lambda pair: (
                 0 if _clean_text(pair[1].get("poster_path")) else 1,
@@ -479,10 +544,9 @@ def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             )
         )
         primary_index, primary = members[0]
-        type_norm = _normalize_type(primary.get("type")) or next(
-            (_normalize_type(item.get("type")) for _, item in members if _normalize_type(item.get("type"))),
-            "",
-        )
+        kind = group_kinds[root]
+        type_norm, _, music_type = kind.partition(":")
+        is_music = type_norm == "music"
 
         def first_value(field: str) -> Any:
             for _, item in members:
@@ -496,15 +560,18 @@ def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         for _, item in members:
             source = _clean_text(item.get("media_source")).casefold()
             media_id = _clean_text(item.get("media_id"))
-            identity = (source, media_id)
+            identity = (source, kind, media_id)
             if identity in seen_sources:
                 continue
             seen_sources.add(identity)
+            # 同一音乐实体的重复记录可能分别带封面和艺人等字段。
+            value_for = first_value if is_music and len(members) > 1 else item.get
             media_payload = {
-                field: item.get(field)
-                for field in _MEDIA_FIELDS
-                if item.get(field) not in (None, "", [])
+                field: value for field in _MEDIA_FIELDS
+                if (value := value_for(field)) not in (None, "", [])
             }
+            if music_type:
+                media_payload["music_type"] = music_type
             sources.append(
                 UnifiedSearchSource(
                     media_source=source,
@@ -529,7 +596,10 @@ def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         )
         primary_source = _clean_text(primary.get("media_source")).casefold()
         primary_id = _clean_text(primary.get("media_id"))
-        group_key = f"{primary_source}:{primary_id}" if primary_id else f"idx:{primary_index}"
+        group_key = f"{primary_source}:{kind}:{primary_id}" if primary_id else f"idx:{primary_index}"
+        if group_key in used_keys:
+            group_key = f"idx:{primary_index}"
+        used_keys.add(group_key)
         genre_ids, genre_names = _collect_genres(members)
         languages: List[str] = []
         raw_languages = first_value("languages")
@@ -537,9 +607,12 @@ def group_search_results(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             languages = [str(item).strip() for item in raw_languages if str(item).strip()]
         groups.append(
             (
-                members[0][0] if not members else min(index for index, _ in members),
+                min(index for index, _ in members),
                 UnifiedSearchGroup(
                     key=group_key,
+                    is_music=is_music,
+                    music_type=music_type or None,
+                    total_tracks=_to_int(first_value("total_tracks")) if is_music else None,
                     title=_clean_text(first_value("title")),
                     original_title=_clean_text(first_value("original_title")) or None,
                     year=_normalize_year(first_value("year")),

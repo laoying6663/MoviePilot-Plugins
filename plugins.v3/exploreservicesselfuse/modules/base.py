@@ -1,8 +1,104 @@
 import copy
-from typing import Any, Dict, Optional, Union
+import threading
+import time
+from typing import Any, Callable, Dict, Optional, Union
 
 from app.schemas import MediaInfo as SchemaMediaInfo
 from app.schemas.types import MediaSource, MediaType
+from app.sdk.logging import logger
+
+_WARN_LOCK = threading.Lock()
+_WARN_UNTIL: Dict[str, float] = {}
+
+
+def warn_limited(key: str, message: str, error: Exception | None = None) -> None:
+    """同一操作每分钟最多告警一次。调用方只传固定键和静态说明。"""
+    with _WARN_LOCK:
+        now = time.monotonic()
+        if now < _WARN_UNTIL.get(key, 0.0):
+            return
+        _WARN_UNTIL.pop(key, None)
+        if len(_WARN_UNTIL) >= 128:
+            _WARN_UNTIL.pop(next(iter(_WARN_UNTIL)))
+        _WARN_UNTIL[key] = now + 60.0
+    if error is not None:
+        message = f"{message}（{type(error).__name__}）"
+    logger.warning(message)
+
+
+class FilterUICache:
+    """每个来源只启动一个后台构建线程，失败后由下一次访问触发重试。"""
+
+    def __init__(self, label: str) -> None:
+        self._label = label
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._data: list = []
+        self._retry_at = 0.0
+
+    def get(self, builder: Callable[[], list], timeout: float = 0.0) -> list:
+        with self._lock:
+            if self._thread is None:
+                if time.monotonic() < self._retry_at:
+                    return self._data or []
+                self._retry_at = float("inf")
+                self._thread = threading.Thread(
+                    target=self._build,
+                    args=(builder,),
+                    daemon=True,
+                    name=f"{self._label}-filter-ui",
+                )
+                self._thread.start()
+            thread = self._thread
+        if timeout > 0:
+            thread.join(min(timeout, 0.25))
+        return self._data or []
+
+    def failed(self, error: Exception) -> None:
+        """允许部分频道先返回，缺失的配置在冷却后重试。"""
+        with self._lock:
+            self._retry_at = time.monotonic() + 60.0
+        warn_limited(f"filter:{self._label}", f"{self._label}筛选配置获取失败", error)
+
+    def _build(self, builder: Callable[[], list]) -> None:
+        try:
+            data = builder()
+            if not isinstance(data, list) or not data:
+                raise ValueError("筛选配置为空")
+            with self._lock:
+                self._data = data
+        except Exception as err:
+            self.failed(err)
+        finally:
+            with self._lock:
+                self._thread = None
+
+
+def read_json_response(response: Any) -> Any:
+    """统一处理 RequestUtils 的连接失败、HTTP 错误及明确的业务失败。"""
+    if response is None or not response.ok:
+        raise ConnectionError("上游请求失败")
+    payload = response.json()
+    if not isinstance(payload, dict):
+        return payload
+    if payload.get("success") is False:
+        raise ValueError("上游返回业务错误")
+    raw_code = payload.get("code")
+    if raw_code not in (None, ""):
+        try:
+            code = int(str(raw_code).strip())
+        except (TypeError, ValueError):
+            raise ValueError("上游返回业务错误") from None
+        if code not in (0, 200):
+            raise ValueError("上游返回业务错误")
+    return payload
+
+
+def require_items(value: Any) -> list[dict]:
+    """只有明确的列表才是有效片单，缺字段、错误对象等不能缓存为空页。"""
+    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+        raise ValueError("上游列表格式异常")
+    return value
 
 
 def build_discover_media_info(
@@ -111,6 +207,7 @@ class SourceModule:
 
     plugin_name: str = ""
     _enabled: bool = False
+    _identity_cache_key = "media_identity"
 
     def __init__(self, owner: Any, module_key: str) -> None:
         """
@@ -122,6 +219,40 @@ class SourceModule:
         self._owner = owner
         self.module_key = module_key
         self._enabled = False
+        self._identity_lock = threading.Lock()
+
+    @staticmethod
+    def _identity_from(identities: Any, media_id: str) -> Dict[str, Any]:
+        item = identities.get(str(media_id)) if isinstance(identities, dict) else None
+        return item if isinstance(item, dict) else {}
+
+    def _get_media_identity(self, media_id: str) -> Dict[str, Any]:
+        return self._identity_from(self.get_data(self._identity_cache_key), media_id)
+
+    async def _async_get_media_identity(self, media_id: str) -> Dict[str, Any]:
+        data = await self.async_get_data(self._identity_cache_key)
+        return self._identity_from(data, media_id)
+
+    def merge_identities(self, key: str, updates: Dict[str, Any]) -> None:
+        """仅合并本次变更，锁内重新读取以免并发请求写回旧快照。"""
+        if not updates:
+            return
+        with self._identity_lock:
+            current = self.get_data(key)
+            if not isinstance(current, dict):
+                current = {}
+            if len(current) <= 2000 and all(
+                k in current and current[k] == v for k, v in updates.items()
+            ):
+                return
+            merged = current.copy()
+            for media_id in updates:
+                merged.pop(media_id, None)
+            merged.update(updates)
+            if len(merged) > 2000:
+                merged = dict(list(merged.items())[-2000:])
+            if merged != current:
+                self.save_data(key, merged)
 
     @property
     def plugin_id(self) -> str:

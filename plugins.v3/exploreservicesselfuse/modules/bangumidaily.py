@@ -12,10 +12,15 @@ from app.schemas.types import MediaSource, MediaType
 from app.sdk.cache import cached
 from app.sdk.config import settings
 from app.sdk.events import Event
-from app.sdk.logging import logger
 from app.sdk.network import RequestUtils
 
-from .base import SourceModule, build_discover_media_info
+from .base import (
+    SourceModule,
+    build_discover_media_info,
+    read_json_response,
+    require_items,
+    warn_limited,
+)
 
 WEEKDAY_ALL = "0"
 
@@ -167,15 +172,9 @@ class BangumiDailyDiscover(SourceModule):
                 headers=BANGUMI_HEADERS,
                 proxies=settings.PROXY,
             ).get_res(BANGUMI_API_URL)
-            if res is None:
-                logger.error("无法连接Bangumi每日放送，请检查网络连接！")
-                return None
-            if not res.ok:
-                logger.error("请求Bangumi每日放送 API失败：%s", res.text)
-                return None
-            return res.json()
-        except Exception as e:
-            logger.error("请求Bangumi数据时发生异常: %s", e, exc_info=True)
+            return require_items(read_json_response(res))
+        except Exception as err:
+            warn_limited("bangumidaily:list", "获取Bangumi每日放送数据失败", err)
             return None
 
     @cached(region="bangumi_daily_discover_v3", ttl=1800, skip_none=True)
@@ -188,7 +187,7 @@ class BangumiDailyDiscover(SourceModule):
         :return: 按星期 ID 分组的 MediaInfo 列表，失败时为 None
         """
         raw_data = self._fetch_raw_bangumi_data()
-        if not raw_data:
+        if raw_data is None:
             return None
 
         processed_data: Dict[str, List[SchemaMediaInfo]] = {
@@ -248,8 +247,8 @@ class BangumiDailyDiscover(SourceModule):
             end_idx = start_idx + count
             return Response(success=True, data=results[start_idx:end_idx])
 
-        except Exception as e:
-            logger.error("获取Bangumi每日放送数据失败: %s", e, exc_info=True)
+        except Exception as err:
+            warn_limited("bangumidaily:list", "获取Bangumi每日放送数据失败", err)
             return Response(success=False, message="获取Bangumi每日放送数据失败")
 
     @staticmethod

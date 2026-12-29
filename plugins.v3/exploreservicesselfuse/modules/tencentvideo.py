@@ -2,6 +2,7 @@
 import asyncio
 import re
 import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -16,15 +17,18 @@ from app.schemas.types import MediaSource, MediaType
 from app.sdk.cache import cached
 from app.sdk.config import settings
 from app.sdk.events import Event
-from app.sdk.logging import logger
 from app.sdk.media import MediaInfo, MetaInfo
 
-from .base import SourceModule, build_discover_media_info, clone_recognized_media
+from .base import (
+    FilterUICache,
+    SourceModule,
+    build_discover_media_info,
+    clone_recognized_media,
+    require_items,
+    warn_limited,
+)
 
-BASE_UI: Optional[List[Dict[str, Any]]] = None
-_UI_BUILD_LOCK = threading.Lock()
-_UI_BUILDING = False
-_UI_THREAD: Optional[threading.Thread] = None
+_FILTER_UI = FilterUICache("腾讯视频")
 TENCENT_VIDEO_MEDIA_SOURCE = MediaSource("tencentvideo")
 
 CHANNEL_PARAMS = {
@@ -49,82 +53,59 @@ HEADERS = {
 }
 
 
+def _request_page(channel_id: str, filters: str = "", context: dict | None = None) -> dict:
+    page_params = {
+        "channel_id": channel_id,
+        "page_type": "channel_operation",
+        "page_id": "channel_list_second_page",
+    }
+    if filters:
+        page_params["filter_params"] = filters
+    body = {"page_params": page_params}
+    if context:
+        body["page_context"] = context
+    response = requests.post(
+        "https://pbaccess.video.qq.com/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData",
+        params=PARAMS,
+        json=body,
+        headers=HEADERS,
+        timeout=15,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("腾讯视频返回业务错误")
+    raw_ret = payload.get("ret")
+    raw_code = payload.get("code")
+    if (
+        payload.get("success") is False
+        or (raw_ret not in (None, "") and str(raw_ret).strip() not in ("0", "200"))
+        or (raw_code not in (None, "") and str(raw_code).strip() not in ("0", "200"))
+    ):
+        raise ValueError("腾讯视频返回业务错误")
+    data = payload.get("data")
+    if not isinstance(data, dict) or not data:
+        raise ValueError("腾讯视频返回数据异常")
+    return data
+
+
 def init_base_ui() -> List[Dict[str, Any]]:
-    """
-    获取腾讯视频动态筛选 UI
-
-    :return List: 筛选 UI 配置列表
-    """
-
-    def get_page_data(channel_id):
-        """
-        获取指定频道页面的数据
-
-        :param channel_id: 频道 ID
-        :return: 频道条目数据列表
-        """
-        body = {
-            "page_params": {
-                "channel_id": channel_id,
-                "page_type": "channel_operation",
-                "page_id": "channel_list_second_page",
-            }
-        }
-        url = "https://pbaccess.video.qq.com/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData"
-        try:
-            response = requests.post(
-                url,
-                params=PARAMS,
-                json=body,
-                headers=HEADERS,
-                timeout=15,
-            )
-            response.raise_for_status()
-            data = response.json().get("data")
-            if not data:
-                logger.error(f"No data returned for channel_id {channel_id}")
-                return []
-
-            module_list_datas = data.get("module_list_datas", [])
-            if len(module_list_datas) < 2:
-                logger.error(
-                    f"module_list_datas has insufficient length for channel_id {channel_id}: {module_list_datas}"
-                )
-                return []
-
-            module_datas = module_list_datas[1].get("module_datas", [])
-            if not module_datas:
-                logger.error(f"No module_datas for channel_id {channel_id}")
-                return []
-
-            item_data_lists = module_datas[0].get("item_data_lists", {})
-            item_datas = item_data_lists.get("item_datas", [])
-            if not item_datas:
-                logger.warning(f"No item_datas for channel_id {channel_id}")
-
-            return item_datas
-        except requests.RequestException as e:
-            logger.error(f"Failed to fetch data for channel_id {channel_id}: {str(e)}")
-            return []
-        except (KeyError, IndexError) as e:
-            logger.error(
-                f"Invalid response structure for channel_id {channel_id}: {str(e)}"
-            )
-            return []
-
+    """获取腾讯视频动态筛选 UI。"""
     ui = []
-    for _key, _ in CHANNEL_PARAMS.items():
-        data = []
+    for _key, channel in CHANNEL_PARAMS.items():
+        try:
+            page = _request_page(channel["Id"])
+            module = page["module_list_datas"][1]["module_datas"][0]
+            items = require_items(module["item_data_lists"]["item_datas"])
+        except Exception as err:
+            _FILTER_UI.failed(err)
+            continue
         all_index = {}
-        for item in get_page_data(CHANNEL_PARAMS[_key]["Id"]):
+        for item in items:
             if str(item.get("item_type")) == "11":
-                if item.get("item_params", {}).get("index_name") not in all_index:
-                    all_index[item["item_params"]["index_name"]] = []
-                    all_index[item["item_params"]["index_name"]].append(item)
-                else:
-                    all_index[item["item_params"]["index_name"]].append(item)
+                all_index.setdefault(item["item_params"]["index_name"], []).append(item)
 
-        for _, value in all_index.items():
+        for value in all_index.values():
             data = [
                 {
                     "component": "VChip",
@@ -174,47 +155,8 @@ def init_base_ui() -> List[Dict[str, Any]]:
     return ui
 
 
-def _build_base_ui() -> None:
-    """
-    后台构建腾讯视频动态筛选 UI
-    """
-    global BASE_UI, _UI_BUILDING
-    try:
-        BASE_UI = init_base_ui()
-    except Exception as err:
-        logger.warning(f"构建腾讯视频筛选 UI 失败：{err}")
-        BASE_UI = []
-    finally:
-        _UI_BUILDING = False
-
-
 def ensure_base_ui(timeout: float = 0.0) -> List[Dict[str, Any]]:
-    """
-    返回腾讯视频动态筛选 UI
-
-    缓存缺失时在后台构建，探索页请求不等待网络，只有插件初始化阶段允许短时等待
-
-    :param timeout (float): 初始化阶段等待构建完成的最长秒数
-
-    :return List: 筛选 UI 配置列表
-    """
-    global BASE_UI, _UI_BUILDING, _UI_THREAD
-    if BASE_UI is not None:
-        return BASE_UI
-    with _UI_BUILD_LOCK:
-        if BASE_UI is not None:
-            return BASE_UI
-        if not _UI_BUILDING:
-            _UI_BUILDING = True
-            _UI_THREAD = threading.Thread(
-                target=_build_base_ui,
-                daemon=True,
-                name="tencentvideo-filter-ui",
-            )
-            _UI_THREAD.start()
-    if timeout > 0 and _UI_THREAD is not None:
-        _UI_THREAD.join(timeout)
-    return BASE_UI or []
+    return _FILTER_UI.get(init_base_ui, timeout)
 
 
 class TencentVideoDiscover(SourceModule):
@@ -243,7 +185,11 @@ class TencentVideoDiscover(SourceModule):
 
     # 私有属性
     _enabled = False
-    _identity_cache_key = "media_identity"
+
+    def __init__(self, owner: Any, module_key: str) -> None:
+        super().__init__(owner, module_key)
+        self._page_keys: dict[tuple[str, str], tuple[str, float]] = {}
+        self._page_lock = threading.Lock()
 
     def init_plugin(self, config: dict = None):
         """
@@ -251,13 +197,12 @@ class TencentVideoDiscover(SourceModule):
 
         :param config: 插件配置字典
         """
-        global BASE_UI
         if config:
             self._enabled = config.get("enabled")
         if "puui.qpic.cn" not in settings.SECURITY_IMAGE_DOMAINS:
             settings.SECURITY_IMAGE_DOMAINS.append("puui.qpic.cn")
-        if self._enabled and BASE_UI is None:
-            ensure_base_ui(timeout=2.0)
+        if self._enabled:
+            ensure_base_ui()
 
     def get_state(self) -> bool:
         """
@@ -294,28 +239,20 @@ class TencentVideoDiscover(SourceModule):
         ]
 
     def _save_media_identities(self, items: List[Dict[str, Any]]) -> None:
-        identities = self.get_data(self._identity_cache_key) or {}
-        for item in items:
-            media_id = str(item.get("cid") or "")
-            title = item.get("title")
-            if not media_id or not title:
-                continue
-            identities[media_id] = {
-                "title": title,
+        updates = {
+            str(item["cid"]): {
+                "title": item["title"],
                 "year": str(item.get("year") or "").strip() or None,
             }
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
-
-    def _get_media_identity(self, media_id: str) -> Dict[str, Any]:
-        identities = self.get_data(self._identity_cache_key) or {}
-        return identities.get(str(media_id)) or {}
+            for item in items if item.get("cid") and item.get("title")
+        }
+        self.merge_identities(self._identity_cache_key, updates)
 
     def _remember_media_identity(
         self, media_id: str, title: str, year: Optional[str]
     ) -> None:
-        identities = self.get_data(self._identity_cache_key) or {}
-        identities[str(media_id)] = {"title": title, "year": year}
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
+        updates = {str(media_id): {"title": title, "year": year}}
+        self.merge_identities(self._identity_cache_key, updates)
 
     @staticmethod
     def _normalize_media_type(mtype: Any) -> Optional[MediaType]:
@@ -344,8 +281,8 @@ class TencentVideoDiscover(SourceModule):
                 "year": str(data.get("year") or "").strip() or None,
                 "overview": data.get("description"),
             }
-        except (requests.RequestException, ValueError) as err:
-            logger.warning(f"腾讯视频媒体详情查询失败：{media_id} - {err}")
+        except Exception as err:
+            warn_limited("tencentvideo:detail", "腾讯视频媒体详情查询失败", err)
             return None
 
     def recognize_media(
@@ -444,19 +381,13 @@ class TencentVideoDiscover(SourceModule):
             return None
         media_type = self._normalize_media_type(mtype or getattr(meta, "type", None))
         source_media = await asyncio.to_thread(self._fetch_tencent_media, str(media_id))
-        source_media = source_media or self._get_media_identity(str(media_id))
+        source_media = source_media or await self._async_get_media_identity(media_id)
         title = source_media.get("title") or getattr(meta, "title", None)
         year = source_media.get("year") or getattr(meta, "year", None)
         if not title:
             return None
-        identities = await self.async_get_data(self._identity_cache_key) or {}
-        identities[str(media_id)] = {
-            "title": title,
-            "year": str(year) if year else None,
-        }
-        await self.async_save_data(
-            self._identity_cache_key, dict(list(identities.items())[-2000:])
-        )
+        updates = {str(media_id): {"title": title, "year": str(year) if year else None}}
+        await asyncio.to_thread(self.merge_identities, self._identity_cache_key, updates)
         recognize_meta = MetaInfo(title=title)
         recognize_meta.year = str(year) if year else None
         recognize_meta.type = media_type
@@ -542,83 +473,73 @@ class TencentVideoDiscover(SourceModule):
         """
         pass
 
+    @staticmethod
+    def _page_key(data: dict) -> str | None:
+        context = data.get("next_page_context") or {}
+        if not isinstance(context, dict):
+            raise ValueError("腾讯视频分页信息异常")
+        return next(
+            (k for k in context if k.startswith("_ds_cli_") and k.endswith("_page")),
+            None,
+        )
+
+    @staticmethod
+    def _media_items(data: dict) -> List[Dict]:
+        for group in require_items(data.get("module_list_datas")):
+            for module in require_items(group.get("module_datas", [])):
+                items = require_items(
+                    module.get("item_data_lists", {}).get("item_datas", [])
+                )
+                media = [
+                    item.get("item_params", {})
+                    for item in items
+                    if str(item.get("item_type")) == "2"
+                ]
+                if require_items(media):
+                    return items
+        return []
+
     @cached(region="tencentvideo_discover", ttl=1800, skip_none=True)
     def __request(self, page: int, mtype: str, **kwargs: Any) -> List[Dict]:
-        """
-        请求腾讯视频 API
-        """
+        """只复用相同频道、相同实际筛选串的分页键，页码仍按原接口计算。"""
         page = max(int(page), 1)
-        body = {
-            "page_params": {
-                "channel_id": CHANNEL_PARAMS[mtype]["Id"],
-                "page_type": "channel_operation",
-                "page_id": "channel_list_second_page",
-            }
-        }
-        if kwargs:
-            body["page_params"]["filter_params"] = "&".join(
-                [f"{k}={v}" for k, v in kwargs.items()]
-            )
-        url = "https://pbaccess.video.qq.com/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData"
+        filters = "&".join(f"{k}={v}" for k, v in kwargs.items())
+        query = (CHANNEL_PARAMS[mtype]["Id"], filters)
+        offset = str(page - 1)
+        if page > 1:
+            with self._page_lock:
+                cached_key = self._page_keys.get(query)
+            if cached_key and time.monotonic() < cached_key[1]:
+                key = cached_key[0]
+                try:
+                    data = _request_page(*query, {key: offset})
+                    if self._page_key(data) in (None, key):
+                        return self._media_items(data)
+                except ValueError:
+                    # 业务拒绝或返回结构失效才尝试刷新，网络异常由外层统一处理。
+                    pass
+                # 避免移除并发请求刚写入的新键。
+                with self._page_lock:
+                    if self._page_keys.get(query) == cached_key:
+                        self._page_keys.pop(query, None)
 
-        def request_data() -> Dict[str, Any]:
-            response = requests.post(
-                url,
-                params=PARAMS,
-                json=body,
-                headers=HEADERS,
-                timeout=15,
-            )
-            response.raise_for_status()
-            return response.json().get("data") or {}
-
-        try:
-            data = request_data()
-            if not data:
-                logger.error(f"No data returned for mtype {mtype}, page {page}")
-                return []
-
-            if page > 1:
-                next_page_context = data.get("next_page_context", {})
-                page_context_key = next(
-                    (
-                        key
-                        for key in next_page_context
-                        if key.startswith("_ds_cli_") and key.endswith("_page")
-                    ),
-                    None,
-                )
-                if not page_context_key:
-                    logger.error(
-                        f"No page context returned for mtype {mtype}, page {page}"
-                    )
-                    return []
-                body["page_context"] = {page_context_key: str(page - 1)}
-                data = request_data()
-                if not data:
-                    logger.error(f"No data returned for mtype {mtype}, page {page}")
-                    return []
-
-            for module_list_data in data.get("module_list_datas", []):
-                for module_data in module_list_data.get("module_datas", []):
-                    item_datas = module_data.get("item_data_lists", {}).get(
-                        "item_datas", []
-                    )
-                    if any(str(item.get("item_type")) == "2" for item in item_datas):
-                        return item_datas
-
-            logger.warning(f"No media item data for mtype {mtype}, page {page}")
-            return []
-        except requests.RequestException as e:
-            logger.error(
-                f"Failed to fetch data for mtype {mtype}, page {page}: {str(e)}"
-            )
-            raise
-        except (KeyError, IndexError) as e:
-            logger.error(
-                f"Invalid response structure for mtype {mtype}, page {page}: {str(e)}"
-            )
-            raise
+        first = _request_page(*query)
+        key = self._page_key(first)
+        if page == 1:
+            items = self._media_items(first)
+        elif key:
+            items = self._media_items(_request_page(*query, {key: offset}))
+        else:
+            if first.get("next_page_context") or not isinstance(first.get("module_list_datas"), list):
+                raise ValueError("腾讯视频分页信息异常")
+            items = []
+        with self._page_lock:
+            self._page_keys.pop(query, None)
+            if key:
+                if len(self._page_keys) >= 128:
+                    self._page_keys.pop(next(iter(self._page_keys)))
+                self._page_keys[query] = (key, time.monotonic() + 120.0)
+        return items
 
     def tencentvideo_discover(
         self,
@@ -748,7 +669,7 @@ class TencentVideoDiscover(SourceModule):
                 params.update({"gender": gender})
             result = self.__request(page, mtype, **params)
         except Exception as err:
-            logger.error(f"Error fetching Tencent Video data: {str(err)}")
+            warn_limited("tencentvideo:list", "获取腾讯视频探索数据失败", err)
             return Response(success=False, message="获取腾讯视频探索数据失败")
         if not result:
             return Response(success=True, data=[])

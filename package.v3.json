@@ -92,7 +92,7 @@
     "name": "探索服务聚合（自用版）",
     "description": "统一管理和配置所有探索数据源插件。",
     "labels": "探索",
-    "version": "3.4.11",
+    "version": "3.5.0",
     "icon": "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/ExploreServices.png",
     "author": "laoying6663, KoWming",
     "plugin_readme": "https://github.com/laoying6663/MoviePilot-Plugins/blob/main/plugins.v3/exploreservicesselfuse/README.md",
@@ -100,6 +100,7 @@
     "release": true,
     "system_version": ">=3.0.0",
     "history": {
+      "v3.5.0": "修复搜索误合并、B 站编号和音乐专辑识别，优化分页重试、爱奇艺回退、缓存与日志。",
       "v3.4.11": "修复 B 站搜索 Unix 时间戳被误当成年份的问题，避免《万圣节的新娘》等影片因年份错误拆成两张卡片。",
       "v3.4.10": "联合搜索修复豆瓣签名封面地址失效导致部分卡片无封面；状态记忆改为仅页面内返回时恢复，刷新网页会回到默认热门片单。",
       "v3.4.9": "修复爱奇艺探索源空数据：更新客户端版本与有效默认设备 ID，依次尝试 Cookie 中的设备 ID，风控时自动回退旧版片单接口，Cookie 自动获取支持识别 QC005。",

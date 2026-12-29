@@ -13,11 +13,17 @@ from app.schemas.types import MediaSource, MediaType
 from app.sdk.cache import cached
 from app.sdk.config import settings
 from app.sdk.events import Event
-from app.sdk.logging import logger
 from app.sdk.media import MediaInfo, MetaInfo
 from app.sdk.network import RequestUtils
 
-from .base import SourceModule, build_discover_media_info, clone_recognized_media
+from .base import (
+    SourceModule,
+    build_discover_media_info,
+    clone_recognized_media,
+    read_json_response,
+    require_items,
+    warn_limited,
+)
 from .bilibili_ui import (
     bangumi_ui,
     documentary_ui,
@@ -106,7 +112,6 @@ class BilibiliDiscover(SourceModule):
 
     # 私有属性
     _enabled = False
-    _identity_cache_key = "media_identity"
 
     def init_plugin(self, config: dict = None):
         """
@@ -152,23 +157,14 @@ class BilibiliDiscover(SourceModule):
         ]
 
     def _save_media_identities(self, items: List[Dict[str, Any]]) -> None:
-        identities = self.get_data(self._identity_cache_key) or {}
-        for item in items:
-            media_id = str(item.get("media_id") or "")
-            title = item.get("title")
-            if not media_id or not title:
-                continue
-            identities[media_id] = {"title": title}
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
-
-    def _get_media_identity(self, media_id: str) -> Dict[str, Any]:
-        identities = self.get_data(self._identity_cache_key) or {}
-        return identities.get(str(media_id)) or {}
+        updates = {
+            str(item["media_id"]): {"title": item["title"]}
+            for item in items if item.get("media_id") and item.get("title")
+        }
+        self.merge_identities(self._identity_cache_key, updates)
 
     def _remember_media_identity(self, media_id: str, title: str) -> None:
-        identities = self.get_data(self._identity_cache_key) or {}
-        identities[str(media_id)] = {"title": title}
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
+        self.merge_identities(self._identity_cache_key, {str(media_id): {"title": title}})
 
     @staticmethod
     def _normalize_media_type(mtype: Any) -> Optional[MediaType]:
@@ -192,8 +188,8 @@ class BilibiliDiscover(SourceModule):
             if not media.get("title"):
                 return None
             return {"title": media.get("title")}
-        except (AttributeError, TypeError, ValueError) as err:
-            logger.warning(f"哔哩哔哩媒体详情查询失败：{media_id} - {err}")
+        except Exception as err:
+            warn_limited("bilibili:detail", "哔哩哔哩媒体详情查询失败", err)
             return None
 
     def recognize_media(
@@ -291,15 +287,12 @@ class BilibiliDiscover(SourceModule):
         source_media = await asyncio.to_thread(
             self._fetch_bilibili_media, str(media_id)
         )
-        source_media = source_media or self._get_media_identity(str(media_id))
+        source_media = source_media or await self._async_get_media_identity(media_id)
         title = source_media.get("title") or getattr(meta, "title", None)
         if not title:
             return None
-        identities = await self.async_get_data(self._identity_cache_key) or {}
-        identities[str(media_id)] = {"title": title}
-        await self.async_save_data(
-            self._identity_cache_key, dict(list(identities.items())[-2000:])
-        )
+        updates = {str(media_id): {"title": title}}
+        await asyncio.to_thread(self.merge_identities, self._identity_cache_key, updates)
         media_type = self._normalize_media_type(mtype or getattr(meta, "type", None))
         recognize_meta = MetaInfo(title=title)
         recognize_meta.year = source_media.get("year") or getattr(meta, "year", None)
@@ -401,19 +394,11 @@ class BilibiliDiscover(SourceModule):
         }
         if kwargs:
             params.update(kwargs)
-        try:
-            res = RequestUtils(headers=BANGUMI_HEADERS).get_res(
-                BILIBILI_API_URL,
-                params=params,
-            )
-            if res is None:
-                raise ConnectionError("无法连接哔哩哔哩，请检查网络连接！")
-            if not res.ok:
-                raise ValueError(f"请求哔哩哔哩 API失败：{res.text}")
-            return ((res.json() or {}).get("data") or {}).get("list") or []
-        except Exception as e:
-            logger.error(f"获取哔哩哔哩数据失败: {str(e)}")
-            raise
+        res = RequestUtils(headers=BANGUMI_HEADERS).get_res(
+            BILIBILI_API_URL,
+            params=params,
+        )
+        return require_items(read_json_response(res)["data"]["list"])
 
     def bilibili_discover(
         self,
@@ -502,7 +487,7 @@ class BilibiliDiscover(SourceModule):
                 params.update({"producer_id": producer_id})
             result = self.__request_bilibili_api(**params)
         except Exception as err:
-            logger.error(str(err))
+            warn_limited("bilibili:list", "获取哔哩哔哩探索数据失败", err)
             return Response(success=False, message="获取哔哩哔哩探索数据失败")
         if not result:
             return Response(success=True, data=[])

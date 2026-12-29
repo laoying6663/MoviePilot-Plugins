@@ -1,7 +1,6 @@
 # 适配自 DDSRem-Dev/MoviePilot-Plugins 的 plugins.v3/mangguodiscover，保留原生媒体身份与筛选参数
 import asyncio
 import re
-import threading
 from html import unescape
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -15,11 +14,18 @@ from app.schemas.types import MediaSource, MediaType
 from app.sdk.cache import cached
 from app.sdk.config import settings
 from app.sdk.events import Event
-from app.sdk.logging import logger
 from app.sdk.media import MediaInfo, MetaInfo
 from app.sdk.network import RequestUtils
 
-from .base import SourceModule, build_discover_media_info, clone_recognized_media
+from .base import (
+    FilterUICache,
+    SourceModule,
+    build_discover_media_info,
+    clone_recognized_media,
+    read_json_response,
+    require_items,
+    warn_limited,
+)
 
 CHANNEL_PARAMS = {
     "电视剧": "2",
@@ -36,10 +42,7 @@ HEADERS = {
     "Referer": "https://www.mgtv.com",
 }
 
-BASE_UI: Optional[List[Dict[str, Any]]] = None
-_UI_BUILD_LOCK = threading.Lock()
-_UI_BUILDING = False
-_UI_THREAD: Optional[threading.Thread] = None
+_FILTER_UI = FilterUICache("芒果TV")
 MANGGUO_MEDIA_SOURCE = MediaSource("mangguo")
 
 
@@ -62,11 +65,9 @@ def init_base_ui() -> List[Dict[str, Any]]:
                 "https://pianku.api.mgtv.com/rider/config/channel/v1",
                 params=params_ui,
             )
-            if res is None or not res.ok:
-                continue
-            items = (res.json().get("data") or {}).get("listItems") or []
+            items = require_items(read_json_response(res)["data"]["listItems"])
         except Exception as err:
-            logger.warning(f"芒果 TV 筛选配置获取失败：{key} - {err}", exc_info=True)
+            _FILTER_UI.failed(err)
             continue
         for item in items:
             data = [
@@ -108,47 +109,8 @@ def init_base_ui() -> List[Dict[str, Any]]:
     return ui
 
 
-def _build_base_ui() -> None:
-    """
-    后台构建芒果 TV 动态筛选 UI
-    """
-    global BASE_UI, _UI_BUILDING
-    try:
-        BASE_UI = init_base_ui()
-    except Exception as err:
-        logger.warning(f"构建芒果 TV 筛选 UI 失败：{err}")
-        BASE_UI = []
-    finally:
-        _UI_BUILDING = False
-
-
 def ensure_base_ui(timeout: float = 0.0) -> List[Dict[str, Any]]:
-    """
-    返回芒果 TV 动态筛选 UI
-
-    缓存缺失时在后台构建，探索页请求不等待网络，只有插件初始化阶段允许短时等待
-
-    :param timeout (float): 初始化阶段等待构建完成的最长秒数
-
-    :return List: 筛选 UI 配置列表
-    """
-    global BASE_UI, _UI_BUILDING, _UI_THREAD
-    if BASE_UI is not None:
-        return BASE_UI
-    with _UI_BUILD_LOCK:
-        if BASE_UI is not None:
-            return BASE_UI
-        if not _UI_BUILDING:
-            _UI_BUILDING = True
-            _UI_THREAD = threading.Thread(
-                target=_build_base_ui,
-                daemon=True,
-                name="mangguo-filter-ui",
-            )
-            _UI_THREAD.start()
-    if timeout > 0 and _UI_THREAD is not None:
-        _UI_THREAD.join(timeout)
-    return BASE_UI or []
+    return _FILTER_UI.get(init_base_ui, timeout)
 
 
 class MangGuoDiscover(SourceModule):
@@ -177,7 +139,6 @@ class MangGuoDiscover(SourceModule):
 
     # 私有属性
     _enabled = False
-    _identity_cache_key = "media_identity"
 
     def init_plugin(self, config: dict = None):
         """
@@ -185,13 +146,12 @@ class MangGuoDiscover(SourceModule):
 
         :param config: 插件配置字典
         """
-        global BASE_UI
         if config:
             self._enabled = config.get("enabled")
         if "hitv.com" not in settings.SECURITY_IMAGE_DOMAINS:
             settings.SECURITY_IMAGE_DOMAINS.append("hitv.com")
-        if self._enabled and BASE_UI is None:
-            ensure_base_ui(timeout=2.0)
+        if self._enabled:
+            ensure_base_ui()
 
     def get_state(self) -> bool:
         """
@@ -237,17 +197,14 @@ class MangGuoDiscover(SourceModule):
             return None
 
     def _save_media_identities(self, items: List[Dict[str, Any]]) -> None:
-        identities = self.get_data(self._identity_cache_key) or {}
-        for item in items:
-            media_id = str(item.get("clipId") or "")
-            title = item.get("title")
-            if not media_id or not title:
-                continue
-            identities[media_id] = {
-                "title": title,
+        updates = {
+            str(item["clipId"]): {
+                "title": item["title"],
                 "year": str(item.get("year") or "").strip() or None,
             }
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
+            for item in items if item.get("clipId") and item.get("title")
+        }
+        self.merge_identities(self._identity_cache_key, updates)
 
     @staticmethod
     def _fetch_mangguo_media(media_id: str) -> Optional[Dict[str, Any]]:
@@ -263,8 +220,8 @@ class MangGuoDiscover(SourceModule):
             if not match:
                 return None
             return {"title": unescape(match.group(1)).strip()}
-        except (AttributeError, TypeError, ValueError) as err:
-            logger.warning(f"芒果 TV 媒体详情查询失败：{media_id} - {err}")
+        except Exception as err:
+            warn_limited("mangguo:detail", "芒果 TV 媒体详情查询失败", err)
             return None
 
     def recognize_media(
@@ -299,21 +256,15 @@ class MangGuoDiscover(SourceModule):
             or not media_id
         ):
             return None
-        identities = self.get_data(self._identity_cache_key) or {}
-        source_media = (
-            self._fetch_mangguo_media(str(media_id))
-            or identities.get(str(media_id))
-            or {}
-        )
+        source_media = self._fetch_mangguo_media(
+            str(media_id)
+        ) or self._get_media_identity(media_id)
         title = source_media.get("title") or getattr(meta, "title", None)
         year = source_media.get("year") or getattr(meta, "year", None)
         if not title:
             return None
-        identities[str(media_id)] = {
-            "title": title,
-            "year": str(year) if year else None,
-        }
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
+        updates = {str(media_id): {"title": title, "year": str(year) if year else None}}
+        self.merge_identities(self._identity_cache_key, updates)
         media_type = self._normalize_media_type(mtype or getattr(meta, "type", None))
         recognize_meta = MetaInfo(title=title)
         recognize_meta.year = str(year) if year else None
@@ -367,20 +318,14 @@ class MangGuoDiscover(SourceModule):
             or not media_id
         ):
             return None
-        identities = await self.async_get_data(self._identity_cache_key) or {}
         source_media = await asyncio.to_thread(self._fetch_mangguo_media, str(media_id))
-        source_media = source_media or identities.get(str(media_id)) or {}
+        source_media = source_media or await self._async_get_media_identity(media_id)
         title = source_media.get("title") or getattr(meta, "title", None)
         year = source_media.get("year") or getattr(meta, "year", None)
         if not title:
             return None
-        identities[str(media_id)] = {
-            "title": title,
-            "year": str(year) if year else None,
-        }
-        await self.async_save_data(
-            self._identity_cache_key, dict(list(identities.items())[-2000:])
-        )
+        updates = {str(media_id): {"title": title, "year": str(year) if year else None}}
+        await asyncio.to_thread(self.merge_identities, self._identity_cache_key, updates)
         media_type = self._normalize_media_type(mtype or getattr(meta, "type", None))
         recognize_meta = MetaInfo(title=title)
         recognize_meta.year = str(year) if year else None
@@ -467,17 +412,13 @@ class MangGuoDiscover(SourceModule):
         pass
 
     @cached(region="mangguo_discover", ttl=1800, skip_none=True)
-    def __request(self, **kwargs) -> Dict:
+    def __request(self, **kwargs) -> List[Dict]:
         """
         请求芒果TV API
         """
         api_url = "https://pianku.api.mgtv.com/rider/list/pcweb/v3"
         res = RequestUtils(headers=HEADERS).get_res(api_url, params=kwargs)
-        if res is None:
-            raise ConnectionError("无法连接芒果TV，请检查网络连接！")
-        if not res.ok:
-            raise ValueError(f"请求芒果TV API失败：{res.text}")
-        return ((res.json() or {}).get("data") or {}).get("hitDocs") or []
+        return require_items(read_json_response(res)["data"]["hitDocs"])
 
     def mangguo_discover(
         self,
@@ -553,7 +494,7 @@ class MangGuoDiscover(SourceModule):
                 params.update({"feature": feature})
             result = self.__request(**params)
         except Exception as err:
-            logger.error(str(err))
+            warn_limited("mangguo:list", "获取芒果TV探索数据失败", err)
             return Response(success=False, message="获取芒果TV探索数据失败")
         if not result:
             return Response(success=True, data=[])

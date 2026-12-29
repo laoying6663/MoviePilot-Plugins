@@ -15,11 +15,17 @@ from app.schemas.types import MediaSource, MediaType
 from app.sdk.cache import cached
 from app.sdk.config import settings
 from app.sdk.events import Event
-from app.sdk.logging import logger
 from app.sdk.media import MediaInfo, MetaInfo
 from app.sdk.network import RequestUtils
 
-from .base import SourceModule, build_discover_media_info, clone_recognized_media
+from .base import (
+    SourceModule,
+    build_discover_media_info,
+    clone_recognized_media,
+    read_json_response,
+    require_items,
+    warn_limited,
+)
 
 
 @dataclass
@@ -86,7 +92,6 @@ class CCTVDiscover(SourceModule):
     # 私有属性
     _base_api = "https://api.cntv.cn/newVideoset/getCboxVideoAlbumList"
     _enabled = False
-    _identity_cache_key = "media_identity"
 
     def init_plugin(self, config: dict = None):
         """
@@ -141,17 +146,17 @@ class CCTVDiscover(SourceModule):
             return None
 
     def _save_media_identities(self, items: List[VideoAlbum]) -> None:
-        identities = self.get_data(self._identity_cache_key) or {}
+        updates = {}
         for item in items:
             media_id = str(item.vsetid or item.id or "")
             title = re.sub("[《》]", "", item.title or "")
             if not media_id or not title:
                 continue
             identity = {"title": title}
-            identities[media_id] = identity
+            updates[media_id] = identity
             if item.id:
-                identities[str(item.id)] = identity
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
+                updates[str(item.id)] = identity
+        self.merge_identities(self._identity_cache_key, updates)
 
     @classmethod
     def _fetch_cctv_media(cls, media_id: str) -> Optional[Dict[str, Any]]:
@@ -183,7 +188,7 @@ class CCTVDiscover(SourceModule):
                         "title": re.sub("[《》]", "", item.get("title") or ""),
                     }
         except Exception as err:
-            logger.warning(f"CCTV 媒体详情查询失败：{media_id} - {err}")
+            warn_limited("cctv:detail", "CCTV 媒体详情查询失败", err)
         return None
 
     def recognize_media(
@@ -214,15 +219,13 @@ class CCTVDiscover(SourceModule):
             or not media_id
         ):
             return None
-        identities = self.get_data(self._identity_cache_key) or {}
-        source_media = (
-            identities.get(str(media_id)) or self._fetch_cctv_media(str(media_id)) or {}
-        )
+        identity = self._get_media_identity(media_id)
+        source_media = identity or self._fetch_cctv_media(str(media_id)) or {}
         title = source_media.get("title") or getattr(meta, "title", None)
         if not title:
             return None
-        identities[str(media_id)] = {"title": title}
-        self.save_data(self._identity_cache_key, dict(list(identities.items())[-2000:]))
+        if not identity.get("title"):
+            self.merge_identities(self._identity_cache_key, {str(media_id): {"title": title}})
         media_type = self._normalize_media_type(mtype or getattr(meta, "type", None))
         recognize_meta = MetaInfo(title=title)
         recognize_meta.year = getattr(meta, "year", None)
@@ -272,19 +275,16 @@ class CCTVDiscover(SourceModule):
             or not media_id
         ):
             return None
-        identities = await self.async_get_data(self._identity_cache_key) or {}
+        identity = await self._async_get_media_identity(media_id)
         source_media = (
-            identities.get(str(media_id))
-            or await asyncio.to_thread(self._fetch_cctv_media, str(media_id))
-            or {}
+            identity or await asyncio.to_thread(self._fetch_cctv_media, str(media_id)) or {}
         )
         title = source_media.get("title") or getattr(meta, "title", None)
         if not title:
             return None
-        identities[str(media_id)] = {"title": title}
-        await self.async_save_data(
-            self._identity_cache_key, dict(list(identities.items())[-2000:])
-        )
+        if not identity.get("title"):
+            updates = {str(media_id): {"title": title}}
+            await asyncio.to_thread(self.merge_identities, self._identity_cache_key, updates)
         media_type = self._normalize_media_type(mtype or getattr(meta, "type", None))
         recognize_meta = MetaInfo(title=title)
         recognize_meta.year = getattr(meta, "year", None)
@@ -418,11 +418,9 @@ class CCTVDiscover(SourceModule):
             api_url,
             params=params,
         )
-        if res is None:
-            raise ConnectionError("无法连接CCTV，请检查网络连接！")
-        if not res.ok:
-            raise ValueError(f"请求CCTV API失败：{res.text}")
-        return res.json()
+        payload = read_json_response(res)
+        require_items(payload["data"]["list"])
+        return payload
 
     def cctv_discover(
         self,
@@ -479,9 +477,9 @@ class CCTVDiscover(SourceModule):
                 params.update({"channel": channel})
             result = self._parse_response(self.__request(**params))
         except Exception as err:
-            logger.error(str(err))
+            warn_limited("cctv:list", "获取CCTV探索数据失败", err)
             return Response(success=False, message="获取CCTV探索数据失败")
-        if not result:
+        if not result or not result.data.list:
             return Response(success=True, data=[])
         self._save_media_identities(result.data.list)
         if fc == "电影":

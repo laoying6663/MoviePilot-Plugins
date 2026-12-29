@@ -1,8 +1,7 @@
 """
 探索源的关键词搜索适配：统一返回联合搜索使用的媒体字典记录。
 
-各函数只负责请求对应平台的公开搜索接口并规范化字段，网络异常时记录日志并返回空列表，
-由聚合器与宿主内置来源结果一起按作品合并。
+正常无结果返回空列表，网络错误和无效响应交给聚合器统一处理。
 """
 
 from __future__ import annotations
@@ -17,17 +16,45 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
-from app.sdk.logging import logger
-
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-TIMEOUT = 15
+TIMEOUT = 8
 
 # 芒果 TV 搜索接口前端签名密钥（公开网页 JS 常量）
 _MANGO_SEARCH_SIGN_SECRET = "xHAa3YZflWLogZUOzl"
 _MANGO_URI_SAFE = ";,/?:@&=+$#-_.!~*'()"
+
+
+def _result_list(payload: Any, field: str) -> List[Dict[str, Any]]:
+    """区分正常空列表与格式异常的结果，保留混合列表里的有效对象。"""
+    if not isinstance(payload, dict) or not isinstance(payload.get(field), list):
+        raise ValueError("搜索响应缺少列表")
+    items = payload[field]
+    rows = [row for row in items if isinstance(row, dict)]
+    if items and not rows:
+        raise ValueError("搜索结果条目格式异常")
+    return rows
+
+
+def _require_success(payload: Any, success_codes: tuple[str, ...] = ("0", "200")) -> None:
+    """明确失败的业务状态不能当作空搜索；缺省状态交给列表结构校验。"""
+    if not isinstance(payload, dict):
+        raise ValueError("搜索响应格式异常")
+    if payload.get("success") is False:
+        raise ValueError("搜索请求被拒绝")
+    numeric_codes = {int(code) for code in success_codes if code.isdigit()}
+    for field in ("code", "ret"):
+        value = payload.get(field)
+        if value in (None, ""):
+            continue
+        text = str(value).strip()
+        if text in success_codes:
+            continue
+        if text.isdigit() and int(text) in numeric_codes:
+            continue
+        raise ValueError("搜索返回业务错误")
 
 
 def _strip_html(value: Any) -> str:
@@ -47,10 +74,10 @@ def _normalize_year(value: Any) -> Optional[str]:
         except (TypeError, ValueError):
             timestamp = 0.0
         if timestamp > 0:
-            if timestamp > 1e12:
+            if len(text) >= 12:
                 timestamp /= 1000.0
             try:
-                return str(_dt.datetime.utcfromtimestamp(timestamp).year)
+                return str(_dt.datetime.fromtimestamp(timestamp, _dt.timezone.utc).year)
             except (OverflowError, OSError, ValueError):
                 pass
     match = re.search(r"(19|20)\d{2}", text)
@@ -158,65 +185,70 @@ def search_tencentvideo(keyword: str) -> List[Dict[str, Any]]:
         "Origin": "https://v.qq.com",
         "Referer": "https://v.qq.com/",
     }
-    try:
-        response = requests.post(url, json=payload, headers=headers, timeout=TIMEOUT)
-        response.raise_for_status()
-        data = response.json() or {}
-        if data.get("ret") != 0:
-            return []
-        result_data = data.get("data") or {}
-        items: List[Dict[str, Any]] = []
-        for box in result_data.get("areaBoxList") or []:
-            if box.get("boxId") == "MainNeed":
-                items = box.get("itemList") or []
-                break
-        if not items:
-            items = ((result_data.get("normalList") or {}).get("itemList")) or []
-        results: List[Dict[str, Any]] = []
-        seen = set()
-        allowed_types = {
-            "电视剧",
-            "电影",
-            "动漫",
-            "纪录片",
-            "综艺",
-            "综艺节目",
-            "少儿",
-        }
-        for item in items[:30]:
-            video = item.get("videoInfo") or {}
-            cid = str((item.get("doc") or {}).get("id") or "").strip()
-            if not cid or cid in seen:
-                continue
-            type_name = str(video.get("typeName") or "")
-            if type_name not in allowed_types:
-                continue
-            if not _normalize_year(video.get("year")) or str(video.get("year")) == "0":
-                continue
-            sites = (video.get("playSites") or []) + (video.get("episodeSites") or [])
-            if sites and not any(
-                str(site.get("enName") or "").lower() == "qq"
-                or "腾讯" in str(site.get("showName") or "")
-                for site in sites
-                if isinstance(site, dict)
-            ):
-                continue
-            record = _record(
-                "tencentvideo",
-                cid,
-                video.get("title"),
-                year=video.get("year"),
-                media_type=_media_type(type_name),
-                poster_path=video.get("imgUrl"),
-                overview=video.get("description"),
-            )
-            if record:
-                seen.add(cid)
-                results.append(record)
-        return results[:20]
-    except Exception as err:
-        logger.warning(f"腾讯视频搜索失败：{err}")
-        return []
+    response = requests.post(url, json=payload, headers=headers, timeout=TIMEOUT)
+    response.raise_for_status()
+    data = response.json()
+    _require_success(data)
+    result_data = data.get("data")
+    if str(data.get("ret")) != "0" or not isinstance(result_data, dict):
+        raise ValueError("腾讯视频搜索失败")
+    items = None
+    if "areaBoxList" in result_data:
+        try:
+            boxes = _result_list(result_data, "areaBoxList")
+            if boxes and not any(box.get("boxId") for box in boxes):
+                raise ValueError("腾讯视频搜索结果分区格式异常")
+            main_box = next((box for box in boxes if box.get("boxId") == "MainNeed"), None)
+            items = _result_list(main_box, "itemList") if main_box is not None else []
+        except ValueError:
+            # 主结果有问题时仍尝试普通列表，两个路径均无效才报告失败。
+            pass
+    if not items and "normalList" in result_data:
+        items = _result_list(result_data["normalList"], "itemList")
+    if items is None:
+        raise ValueError("腾讯视频搜索响应缺少有效列表")
+    results: List[Dict[str, Any]] = []
+    seen = set()
+    allowed_types = {
+        "电视剧",
+        "电影",
+        "动漫",
+        "纪录片",
+        "综艺",
+        "综艺节目",
+        "少儿",
+    }
+    for item in items[:30]:
+        video = item.get("videoInfo") or {}
+        cid = str((item.get("doc") or {}).get("id") or "").strip()
+        if not cid or cid in seen:
+            continue
+        type_name = str(video.get("typeName") or "")
+        if type_name not in allowed_types:
+            continue
+        if not _normalize_year(video.get("year")) or str(video.get("year")) == "0":
+            continue
+        sites = (video.get("playSites") or []) + (video.get("episodeSites") or [])
+        if sites and not any(
+            str(site.get("enName") or "").lower() == "qq"
+            or "腾讯" in str(site.get("showName") or "")
+            for site in sites
+            if isinstance(site, dict)
+        ):
+            continue
+        record = _record(
+            "tencentvideo",
+            cid,
+            video.get("title"),
+            year=video.get("year"),
+            media_type=_media_type(type_name),
+            poster_path=video.get("imgUrl"),
+            overview=video.get("description"),
+        )
+        if record:
+            seen.add(cid)
+            results.append(record)
+    return results[:20]
 
 
 def search_bilibili(keyword: str) -> List[Dict[str, Any]]:
@@ -226,8 +258,8 @@ def search_bilibili(keyword: str) -> List[Dict[str, Any]]:
         return []
     results: List[Dict[str, Any]] = []
     seen = set()
-    try:
-        session = requests.Session()
+    successful = 0
+    with requests.Session() as session:
         session.headers.update(
             {
                 "User-Agent": USER_AGENT,
@@ -236,30 +268,29 @@ def search_bilibili(keyword: str) -> List[Dict[str, Any]]:
             }
         )
         try:
-            session.get("https://www.bilibili.com/", timeout=TIMEOUT)
-        except Exception:
+            session.get("https://www.bilibili.com/", timeout=1.5)
+        except requests.RequestException:
             pass
         for search_type in ("media_bangumi", "media_ft"):
-            response = session.get(
-                "https://api.bilibili.com/x/web-interface/search/type",
-                params={
-                    "search_type": search_type,
-                    "keyword": keyword,
-                    "page": 1,
-                },
-                timeout=TIMEOUT,
-            )
-            response.raise_for_status()
-            data = response.json() or {}
-            if data.get("code") != 0:
-                continue
-            rows = (data.get("data") or {}).get("result") or []
-            for row in rows[:15]:
-                season_id = row.get("season_id") or row.get("media_id")
-                if not season_id:
+            try:
+                response = session.get(
+                    "https://api.bilibili.com/x/web-interface/search/type",
+                    params={"search_type": search_type, "keyword": keyword, "page": 1},
+                    timeout=3.5,
+                )
+                response.raise_for_status()
+                data = response.json() or {}
+                _require_success(data, ("0",))
+                if str(data.get("code")) != "0":
                     continue
-                media_id = str(season_id).strip()
-                if media_id in seen:
+                rows = _result_list(data.get("data"), "result")
+            except (requests.RequestException, ValueError, AttributeError):
+                continue
+            successful += 1
+            for row in rows[:15]:
+                # 详情接口只接受 media_id，不能把 season_id 当成同一个编号。
+                media_id = str(row.get("media_id") or "").strip()
+                if not media_id or media_id == "0" or media_id in seen:
                     continue
                 season_type_name = str(row.get("season_type_name") or "")
                 score_info = row.get("media_score") or {}
@@ -277,10 +308,9 @@ def search_bilibili(keyword: str) -> List[Dict[str, Any]]:
                 if record:
                     seen.add(media_id)
                     results.append(record)
-        return results[:20]
-    except Exception as err:
-        logger.warning(f"哔哩哔哩搜索失败：{err}")
-        return results
+    if not successful:
+        raise ValueError("哔哩哔哩搜索失败")
+    return results[:20]
 
 
 def search_iqiyi(keyword: str) -> List[Dict[str, Any]]:
@@ -288,59 +318,56 @@ def search_iqiyi(keyword: str) -> List[Dict[str, Any]]:
     keyword = (keyword or "").strip()
     if not keyword:
         return []
-    try:
-        response = requests.get(
-            "https://mesh.if.iqiyi.com/portal/lw/search/homePageV3",
-            params={
-                "key": keyword,
-                "pageNum": 1,
-                "pageSize": 15,
-                "source": "default",
-                "version": "17.084.26143",
-                "device_id": "4b0c3e7cb568d5e6ccc4bf823293e709",
-            },
-            headers={
-                "User-Agent": USER_AGENT,
-                "Referer": "https://www.iqiyi.com/",
-            },
-            timeout=TIMEOUT,
+    response = requests.get(
+        "https://mesh.if.iqiyi.com/portal/lw/search/homePageV3",
+        params={
+            "key": keyword,
+            "pageNum": 1,
+            "pageSize": 15,
+            "source": "default",
+            "version": "17.084.26143",
+            "device_id": "4b0c3e7cb568d5e6ccc4bf823293e709",
+        },
+        headers={
+            "User-Agent": USER_AGENT,
+            "Referer": "https://www.iqiyi.com/",
+        },
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json() or {}
+    _require_success(payload, ("0", "200", "A00000"))
+    templates = _result_list(payload.get("data"), "templates")
+    results: List[Dict[str, Any]] = []
+    seen = set()
+    for template in templates:
+        if template.get("template") != 101:
+            continue
+        album = template.get("albumInfo") or {}
+        album_id = album.get("qipuId") or album.get("playQipuId")
+        if not album_id:
+            continue
+        media_id = str(album_id).strip()
+        if media_id in seen:
+            continue
+        channel = str(album.get("channel") or "")
+        year_info = album.get("year")
+        year = year_info.get("value") if isinstance(year_info, dict) else year_info
+        record = _record(
+            "iqiyi",
+            media_id,
+            album.get("title"),
+            year=year,
+            media_type=_media_type(channel),
+            poster_path=album.get("img") or album.get("imgH"),
+            overview=album.get("introduction") or album.get("brief"),
         )
-        response.raise_for_status()
-        payload = response.json() or {}
-        templates = ((payload.get("data") or {}).get("templates")) or []
-        results: List[Dict[str, Any]] = []
-        seen = set()
-        for template in templates:
-            if template.get("template") != 101:
-                continue
-            album = template.get("albumInfo") or {}
-            album_id = album.get("qipuId") or album.get("playQipuId")
-            if not album_id:
-                continue
-            media_id = str(album_id).strip()
-            if media_id in seen:
-                continue
-            channel = str(album.get("channel") or "")
-            year_info = album.get("year")
-            year = year_info.get("value") if isinstance(year_info, dict) else year_info
-            record = _record(
-                "iqiyi",
-                media_id,
-                album.get("title"),
-                year=year,
-                media_type=_media_type(channel),
-                poster_path=album.get("img") or album.get("imgH"),
-                overview=album.get("introduction") or album.get("brief"),
-            )
-            if record:
-                seen.add(media_id)
-                results.append(record)
-            if len(results) >= 15:
-                break
-        return results
-    except Exception as err:
-        logger.warning(f"爱奇艺搜索失败：{err}")
-        return []
+        if record:
+            seen.add(media_id)
+            results.append(record)
+        if len(results) >= 15:
+            break
+    return results
 
 
 def search_cctv(keyword: str) -> List[Dict[str, Any]]:
@@ -351,48 +378,46 @@ def search_cctv(keyword: str) -> List[Dict[str, Any]]:
     normalized_keyword = _normalize_title(keyword)
     if not normalized_keyword:
         return []
-    try:
-        response = requests.get(
-            "https://search.cctv.com/ifsearch.php",
-            params={
-                "qtext": keyword,
-                "type": "video",
-                "page": 1,
-                "sort": "relevance",
-                "pageSize": 20,
-            },
-            headers={
-                "User-Agent": USER_AGENT,
-                "Referer": "https://search.cctv.com/",
-            },
-            timeout=TIMEOUT,
+    response = requests.get(
+        "https://search.cctv.com/ifsearch.php",
+        params={
+            "qtext": keyword,
+            "type": "video",
+            "page": 1,
+            "sort": "relevance",
+            "pageSize": 20,
+        },
+        headers={
+            "User-Agent": USER_AGENT,
+            "Referer": "https://search.cctv.com/",
+        },
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json() or {}
+    _require_success(payload)
+    rows = _result_list(payload, "list")
+    results: List[Dict[str, Any]] = []
+    seen = set()
+    for row in rows:
+        title = _strip_html(row.get("all_title") or row.get("title"))
+        if _normalize_title(title) != normalized_keyword:
+            continue
+        media_id = str(row.get("id") or "").strip()
+        if not media_id or media_id in seen:
+            continue
+        record = _record(
+            "cctv",
+            media_id,
+            title,
+            year=row.get("uploadtime"),
+            media_type="电视剧",
+            poster_path=row.get("imglink"),
         )
-        response.raise_for_status()
-        rows = (response.json() or {}).get("list") or []
-        results: List[Dict[str, Any]] = []
-        seen = set()
-        for row in rows:
-            title = _strip_html(row.get("all_title") or row.get("title"))
-            if _normalize_title(title) != normalized_keyword:
-                continue
-            media_id = str(row.get("id") or "").strip()
-            if not media_id or media_id in seen:
-                continue
-            record = _record(
-                "cctv",
-                media_id,
-                title,
-                year=row.get("uploadtime"),
-                media_type="电视剧",
-                poster_path=row.get("imglink"),
-            )
-            if record:
-                seen.add(media_id)
-                results.append(record)
-        return results[:10]
-    except Exception as err:
-        logger.warning(f"CCTV搜索失败：{err}")
-        return []
+        if record:
+            seen.add(media_id)
+            results.append(record)
+    return results[:10]
 
 
 def search_mangguo(keyword: str) -> List[Dict[str, Any]]:
@@ -400,107 +425,104 @@ def search_mangguo(keyword: str) -> List[Dict[str, Any]]:
     keyword = (keyword or "").strip()
     if not keyword:
         return []
-    try:
-        params: Dict[str, str] = {
-            "allowedRC": "1",
-            "src": "mgtv",
-            "did": str(uuid.uuid4()),
-            "timestamp": _dt.datetime.now(_dt.timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
-            ),
-            "signVersion": "1",
-            "signNonce": uuid.uuid4().hex,
-            "q": keyword,
-            "pn": "1",
-            "pc": "15",
-            "uid": "",
-            "corr": "0",
-            "_support": "10000000",
-        }
-        sign_query = "&".join(
-            f"{urllib.parse.quote(key, safe=_MANGO_URI_SAFE)}="
-            f"{urllib.parse.quote(value, safe=_MANGO_URI_SAFE)}"
-            for key, value in sorted(params.items())
-            if value
+    params: Dict[str, str] = {
+        "allowedRC": "1",
+        "src": "mgtv",
+        "did": str(uuid.uuid4()),
+        "timestamp": _dt.datetime.now(_dt.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
+        "signVersion": "1",
+        "signNonce": uuid.uuid4().hex,
+        "q": keyword,
+        "pn": "1",
+        "pc": "15",
+        "uid": "",
+        "corr": "0",
+        "_support": "10000000",
+    }
+    sign_query = "&".join(
+        f"{urllib.parse.quote(key, safe=_MANGO_URI_SAFE)}="
+        f"{urllib.parse.quote(value, safe=_MANGO_URI_SAFE)}"
+        for key, value in sorted(params.items())
+        if value
+    )
+    signature = hashlib.md5(
+        (_MANGO_SEARCH_SIGN_SECRET + sign_query + _MANGO_SEARCH_SIGN_SECRET).encode(
+            "utf-8"
         )
-        signature = hashlib.md5(
-            (_MANGO_SEARCH_SIGN_SECRET + sign_query + _MANGO_SEARCH_SIGN_SECRET).encode(
-                "utf-8"
-            )
-        ).hexdigest()
-        url = (
-            "https://mobileso.bz.mgtv.com/pc/search/v2?"
-            + urllib.parse.urlencode(params)
-            + "&signature="
-            + signature
+    ).hexdigest()
+    url = (
+        "https://mobileso.bz.mgtv.com/pc/search/v2?"
+        + urllib.parse.urlencode(params)
+        + "&signature="
+        + signature
+    )
+    response = requests.get(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Referer": "https://www.mgtv.com/",
+        },
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json() or {}
+    _require_success(payload)
+    contents = _result_list(payload.get("data"), "contents")
+    results: List[Dict[str, Any]] = []
+    seen = set()
+    for content in contents:
+        data = content.get("data") or {}
+        source_list = data.get("sourceList") or []
+        # 搜索接口聚合了其它站点，只有芒果自有源才计入芒果 TV 标签
+        if not any(
+            str(site.get("source") or "").lower() == "imgo"
+            or "芒果" in str(site.get("name") or "")
+            for site in source_list
+            if isinstance(site, dict)
+        ):
+            continue
+        title = (
+            data.get("hitTitle")
+            or content.get("title")
+            or content.get("name")
+            or data.get("title")
         )
-        response = requests.get(
-            url,
-            headers={
-                "User-Agent": USER_AGENT,
-                "Referer": "https://www.mgtv.com/",
-            },
-            timeout=TIMEOUT,
+        rpt = str(data.get("rpt") or "")
+        id_match = re.search(r"[?&]id=([^&]+)", rpt)
+        media_id = (
+            (id_match.group(1) if id_match else None)
+            or data.get("id")
+            or data.get("clipId")
+            or content.get("id")
         )
-        response.raise_for_status()
-        payload = response.json() or {}
-        contents = ((payload.get("data") or {}).get("contents")) or []
-        results: List[Dict[str, Any]] = []
-        seen = set()
-        for content in contents:
-            data = content.get("data") or {}
-            source_list = data.get("sourceList") or []
-            # 搜索接口聚合了其它站点，只有芒果自有源才计入芒果 TV 标签
-            if not any(
-                str(site.get("source") or "").lower() == "imgo"
-                or "芒果" in str(site.get("name") or "")
-                for site in source_list
-                if isinstance(site, dict)
-            ):
-                continue
-            title = (
-                data.get("hitTitle")
-                or content.get("title")
-                or content.get("name")
-                or data.get("title")
-            )
-            rpt = str(data.get("rpt") or "")
-            id_match = re.search(r"[?&]id=([^&]+)", rpt)
-            media_id = (
-                (id_match.group(1) if id_match else None)
-                or data.get("id")
-                or data.get("clipId")
-                or content.get("id")
-            )
-            if not media_id:
-                continue
-            media_id = str(media_id).strip()
-            if media_id in seen:
-                continue
-            type_label = ""
-            for desc in data.get("desc") or []:
-                if isinstance(desc, dict) and desc.get("label") == "类型":
-                    type_label = desc.get("text") or ""
-                    break
-            if not type_label:
-                type_label = content.get("type") or ""
-            record = _record(
-                "mangguo",
-                media_id,
-                title,
-                year=data.get("playTime"),
-                media_type=_media_type(type_label),
-                poster_path=data.get("pic"),
-                overview=data.get("story"),
-                vote_average=data.get("score"),
-            )
-            if record:
-                seen.add(media_id)
-                results.append(record)
-        return results[:15]
-    except Exception as err:
-        logger.warning(f"芒果TV搜索失败：{err}")
-        return []
+        if not media_id:
+            continue
+        media_id = str(media_id).strip()
+        if media_id in seen:
+            continue
+        type_label = ""
+        for desc in data.get("desc") or []:
+            if isinstance(desc, dict) and desc.get("label") == "类型":
+                type_label = desc.get("text") or ""
+                break
+        if not type_label:
+            type_label = content.get("type") or ""
+        record = _record(
+            "mangguo",
+            media_id,
+            title,
+            year=data.get("playTime"),
+            media_type=_media_type(type_label),
+            poster_path=data.get("pic"),
+            overview=data.get("story"),
+            vote_average=data.get("score"),
+        )
+        if record:
+            seen.add(media_id)
+            results.append(record)
+    return results[:15]
 
 
 def search_migu(keyword: str) -> List[Dict[str, Any]]:
@@ -531,56 +553,53 @@ def search_migu(keyword: str) -> List[Dict[str, Any]]:
         "searchScene": 2,
         "uiVersion": "A3.26.0",
     }
-    try:
-        response = requests.post(
-            "https://jadeite.migu.cn/search/v3/open-search",
-            json=payload,
-            headers={
-                "User-Agent": USER_AGENT,
-                "Content-Type": "application/json",
-                "Origin": "https://www.miguvideo.com",
-                "Referer": "https://www.miguvideo.com/",
-                "appId": "miguvideo",
-                "terminalId": "www",
-            },
-            timeout=TIMEOUT,
+    response = requests.post(
+        "https://jadeite.migu.cn/search/v3/open-search",
+        json=payload,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Content-Type": "application/json",
+            "Origin": "https://www.miguvideo.com",
+            "Referer": "https://www.miguvideo.com/",
+            "appId": "miguvideo",
+            "terminalId": "www",
+        },
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    payload_data = response.json() or {}
+    _require_success(payload_data)
+    rows = _result_list(payload_data.get("body"), "contentInfoList")
+    results: List[Dict[str, Any]] = []
+    seen = set()
+    for row in rows:
+        asset = row.get("shortMediaAsset") or {}
+        if not asset.get("isLong"):
+            continue
+        media_id = str(asset.get("pID") or "").strip()
+        if not media_id or media_id in seen:
+            continue
+        h5_pics = asset.get("h5pics") or {}
+        pics = asset.get("pics") or {}
+        poster = (
+            (h5_pics.get("highResolutionV") if isinstance(h5_pics, dict) else None)
+            or (h5_pics.get("lowResolutionV") if isinstance(h5_pics, dict) else None)
+            or (pics.get("highResolutionV") if isinstance(pics, dict) else None)
+            or (pics.get("lowResolutionV") if isinstance(pics, dict) else None)
         )
-        response.raise_for_status()
-        payload_data = response.json() or {}
-        rows = ((payload_data.get("body") or {}).get("contentInfoList")) or []
-        results: List[Dict[str, Any]] = []
-        seen = set()
-        for row in rows:
-            asset = row.get("shortMediaAsset") or {}
-            if not asset.get("isLong"):
-                continue
-            media_id = str(asset.get("pID") or "").strip()
-            if not media_id or media_id in seen:
-                continue
-            h5_pics = asset.get("h5pics") or {}
-            pics = asset.get("pics") or {}
-            poster = (
-                (h5_pics.get("highResolutionV") if isinstance(h5_pics, dict) else None)
-                or (h5_pics.get("lowResolutionV") if isinstance(h5_pics, dict) else None)
-                or (pics.get("highResolutionV") if isinstance(pics, dict) else None)
-                or (pics.get("lowResolutionV") if isinstance(pics, dict) else None)
-            )
-            record = _record(
-                "migu",
-                media_id,
-                asset.get("name"),
-                year=asset.get("year"),
-                media_type=_media_type(asset.get("contDisplayName")),
-                poster_path=poster,
-                overview=asset.get("subTitle"),
-            )
-            if record:
-                seen.add(media_id)
-                results.append(record)
-        return results[:15]
-    except Exception as err:
-        logger.warning(f"咪咕视频搜索失败：{err}")
-        return []
+        record = _record(
+            "migu",
+            media_id,
+            asset.get("name"),
+            year=asset.get("year"),
+            media_type=_media_type(asset.get("contDisplayName")),
+            poster_path=poster,
+            overview=asset.get("subTitle"),
+        )
+        if record:
+            seen.add(media_id)
+            results.append(record)
+    return results[:15]
 
 
 def _normalize_title(value: Any) -> str:
