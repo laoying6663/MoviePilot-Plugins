@@ -119,6 +119,10 @@ class ScraperService:
             transport=self._http_transport,
         )
 
+    def http_client(self, settings: Optional[Dict[str, Any]] = None) -> HttpClient:
+        """供落盘/整理复用同一代理、限流与白名单配置的 HTTP 客户端。"""
+        return self._http_client(settings if settings is not None else self.settings())
+
     def _aggregator(self, settings: Dict[str, Any]) -> MetadataAggregator:
         client = self._http_client(settings)
         return MetadataAggregator(self.repository, self._adapters(), client, now=self._now, logger=logger)

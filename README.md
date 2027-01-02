@@ -19,7 +19,7 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 | 2 | <img src="./icons/MtCardManager.png" width="18" height="18" align="absmiddle" /> **MTeam卡片管家（自用版）** | `MtCardManager` | `v1.2.12` | 管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录 | 卡片,PT,魔力争霸 |
 | 3 | <a href="./plugins.v3/exploreservicesselfuse/README.md"><img src="./icons/ExploreServices.png" width="18" height="18" align="absmiddle" /> <b>探索服务聚合（自用版）</b></a> | `ExploreServicesSelfUse` | `v3.4.7` | 统一管理和配置探索数据源，并提供多来源联合搜索、来源筛选、站点选择搜索与订阅增强 | 探索 |
 | 4 | <a href="./plugins.v3/mihomopanelselfuse/README.md"><img src="./icons/MihomoPanel.png" width="18" height="18" align="absmiddle" /> <b>Mihomo 控制面板（自用版）</b></a> | `MihomoPanelSelfUse` | `v1.1.0` | 在 MoviePilot 中管理容器部署的 mihomo：状态总览、策略组切换与测速、访问检查、重载配置/重启内核/清缓存、日志与仪表盘 | 网络代理 |
-| 5 | <a href="./plugins.v3/avhelper/README.md"><img src="./icons/AVHelper.png" width="18" height="18" align="absmiddle" /> <b>AV 资源助手（自用版）</b></a> | `AVHelper` | `v1.3.2` | JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知（Vue 联邦界面，需要 MoviePilot ≥ 3.1.0） | 发现 |
+| 5 | <a href="./plugins.v3/avhelper/README.md"><img src="./icons/AVHelper.png" width="18" height="18" align="absmiddle" /> <b>AV 资源助手（自用版）</b></a> | `AVHelper` | `v1.3.3` | JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知（Vue 联邦界面，需要 MoviePilot ≥ 3.1.0） | 发现 |
 
 ## 🧩 功能详情与更新日志
 
@@ -150,12 +150,13 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 <summary><b>🎞️ AV 资源</b>（共 1 个插件，点击展开详情与更新日志）</summary>
 
 > <details>
-> <summary><img src="./icons/AVHelper.png" width="16" height="16" align="absmiddle" /> <b>AV 资源助手（自用版）</b> <code>AVHelper</code> — <code>v1.3.2</code> · <i>JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知</i></summary>
+> <summary><img src="./icons/AVHelper.png" width="16" height="16" align="absmiddle" /> <b>AV 资源助手（自用版）</b> <code>AVHelper</code> — <code>v1.3.3</code> · <i>JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知</i></summary>
 >
 > - **核心特点**：📊 榜单与演员浏览 · 🎞️ 番号/演员订阅与 PT 选种下载 · 📝 字幕搜索、补全与已入库批量补字幕 · 📺 Emby/Jellyfin 入库核对 · 🔔 通知与缓存治理 · 🖥️ Vue 联邦界面（需要 MoviePilot ≥ 3.1.0）
 > - **来源与许可**：复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper` v1.2.7，保留原作者 **ssmengyan** 署名与 [GPL-3.0](./plugins.v3/avhelper/LICENSE) 许可；自用版在原版基础上调整显示名与作者署名顺序，并继续在本仓库进行二次改进（v1.2.9 新增老师/PT时间站点适配器）。仅供学习研究使用，请遵守当地法律法规。
 > - **使用教程**：[📖 查看《AV 资源助手（自用版）使用教程》](./plugins.v3/avhelper/README.md)
 > - **更新记录**：
+>   - v1.3.3: 阶段 3：新增本地整理队列与 /organize/* API——命名模板保留番号、按特征分流、默认硬链接（复制/移动显式开关）、未完成目录隔离与稳定性/宽限期完成判定、持久化队列与中断恢复、冲突不覆盖；自动整理默认关闭，洗版条目跳过，不写/不删字幕文件。
 >   - v1.3.2: 阶段 2：新增 /scrape/write 落盘——Emby/Jellyfin 兼容 NFO、2:3 封面裁切、中文字幕角标（随附 SIL OFL 1.1 的 Fusion Pixel Font）与 extrafanart 剧照；图片下载复用代理/限流/域名白名单，原子写与归属清单防覆盖未知文件。
 >   - v1.3.1: 阶段 1：新增干净室自研多源刮削核心后端（JavDB 复用现有链路 + R18.dev/JavBus/DMM 公开源适配），字段级合并、单源/聚合缓存、源健康统计、冷却与失败降级，提供 /scrape/settings、/scrape/meta、/scrape/status、/scrape/source/test API；前端页面待 Node 构建环境就绪后接入。
 >   - v1.3.0: 阶段 0：完成干净室自研刮削整理核心设计方案（多源聚合、缓存与源健康、NFO/封面/角标/剧照落盘、本地整理队列与恢复、配置接口及洗版/字幕边界），代码将在后续阶段分步落地。

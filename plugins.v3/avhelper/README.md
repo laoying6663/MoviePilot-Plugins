@@ -1,6 +1,6 @@
 # AV 资源助手（自用版）
 
-当前版本：v1.3.2，插件 ID：`AVHelper`。
+当前版本：v1.3.3，插件 ID：`AVHelper`。
 
 在 MoviePilot v3 中按演员或番号找片，比较各站版本，查找字幕，跟踪订阅、下载和入库进度。
 
@@ -59,7 +59,7 @@ SubtitleCat 每批检查 8 条来源。没有找到符合偏好语言的可下�
 
 ## 刮削整理核心（v1.3，后端阶段）
 
-v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已交付多源元数据聚合、缓存、源健康统计与配置/状态 API；阶段 2 交付 Emby/Jellyfin 兼容 NFO、2:3 封面裁切、中文角标与 extrafanart 剧照落盘；本地整理队列将在阶段 3 补齐。
+v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已交付多源元数据聚合、缓存、源健康统计与配置/状态 API；阶段 2 交付 Emby/Jellyfin 兼容 NFO、2:3 封面裁切、中文角标与 extrafanart 剧照落盘；阶段 3 交付本地整理队列、完成判定、命名模板/分流、硬链接/复制/移动、失败恢复及与洗版/字幕的边界。前端设置页与状态页仍待 Node ≥ 20 构建环境就绪后接入，本期未修改 `frontend/dist`。
 
 **刮削来源**：按 `javdb → r18 → javbus → dmm` 默认优先级，可在设置中调整顺序与启停。JavDB 完全复用插件现有详情链路（登录态、代理、冷却不变）；R18.dev 使用公开 JSON 接口；JavBus 与 DMM/FANZA 解析公开页面。每个来源的请求都经过插件代理与现有登录限流器，被拦/限流后进入冷却；单个来源失败只降级，不污染缓存；全部来源失败时回退上次成功缓存（标记 `stale`）。
 
@@ -72,8 +72,22 @@ v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已
 | `GET /scrape/status` | 不发起网络请求，返回设置、各源健康统计（成功/无结果/失败/被拦计数、冷却）、缓存条数与落盘能力（字体/Pillow 状态）。 |
 | `POST /scrape/source/test` | `{source, number?}` 单源低频探测，受冷却与限流约束。 |
 | `POST /scrape/write` | `{number, fresh?, options?}`：聚合后写到 `output_dir/<番号>/`；`options` 支持 `write_nfo`、`write_poster`、`write_extrafanart`、`badge_enabled`、`poster_anchor`、`max_stills`、`conflict_policy`。 |
+| `GET/POST /organize/settings` | 读取/合并保存整理设置：`enabled`、`auto_from_downloads`（默认关）、`incoming_dirs`、`incomplete_dirs`、`library_dir`、`folder_template`、`file_template`、`mode`（默认 `hardlink`）、`move_enabled`（默认关）、`cross_device_policy`、`conflict_policy`、`settle_seconds`、`grace_seconds`、`routing_rules`、`write_nfo`、`write_poster`、`write_extrafanart`、`max_attempts`、`scan_interval_minutes`。 |
+| `GET /organize/status` | 返回设置、队列计数、最近 50 条任务、台账条数与完成判定观察数，不触发文件操作。 |
+| `POST /organize/scan` | `{enqueue?}`：扫描收件目录，跳过未完成目录/临时文件/旁车，按两次稳定性观察筛选；稳定候选可选入队（默认是）。 |
+| `POST /organize/enqueue` | `{path, number?}`：path 必须是已配置 `incoming_dirs` 内的绝对路径且不在 `incomplete_dirs` 中。 |
+| `POST /organize/run` | `{limit?}`：立即处理到期队列（与定时 worker 互斥）。 |
+| `POST /organize/cancel` / `POST /organize/retry` | `{id}`：取消任务 / 重试失败、跳过或已取消任务。 |
 
 **落盘规则**：输出 `<番号>.nfo`（Emby/Jellyfin 通用 movie NFO：标题/原名/简介/演员/片商/厂牌/系列/导演/日期/时长/标签/封面与剧照引用）、`poster.jpg` 与 `<番号>-poster.jpg`（严格 2:3；默认 `smart` 锚点会把 DMM 宽幅包装图裁到右侧正面，其余居中）、`extrafanart/fanartN.jpg`。中文字幕标记命中时在封面左上角绘制「中字」角标；字体使用随插件分发的 **Fusion Pixel Font 12px 简体（SIL OFL 1.1，来源与许可见 `resources/fonts/README.md`）**，字体缺失/不可用时仍输出封面但跳过文字角标并标记 `badge_skipped`。落盘采用原子写，只覆盖本插件登记在目标目录 `.avhelper-writer.json` 中的文件，未知同名文件默认跳过（`conflict_policy=fail` 可预检拒绝且不写任何文件）；失败/警告通过返回体 `errors/warnings/conflicts/partial` 透出。
+
+**本地整理规则**：
+
+- **默认安全**：`mode=hardlink`（保做种）、`move_enabled=false`、`cross_device_policy=fail`、`conflict_policy=skip`、`auto_from_downloads=false`；`mode=move` 或 `cross_device_policy=move` 必须同时显式开启 `move_enabled`。跨盘硬链接失败不会静默转移动；只有显式设置 `copy`/`move` 才按策略执行。
+- **完成判定**：不只看 mtime；必须位于 `incoming_dirs`、不在 `incomplete_dirs`、非临时后缀/符号链接、可读且非空，并且文件身份（dev/ino/大小/mtime/ctime）连续两次观察保持不变超过 `settle_seconds`。带下载完成信号的自动入队还会等待 `grace_seconds` 宽限期；等待/隔离期间不发起刮削请求、不消耗重试次数。
+- **模板与分流**：目录/文件模板必须包含 `{number}`（渲染后再次校验）；支持 `{title}`、`{year}`、`{date}`、`{studio}`、`{series}`、`{actors}`、`{tags}`、`{version}`。`routing_rules` 按顺序匹配 `zhsub`、`uncensored`、`resolution`、`tags_any`、`size_min_mb`、`size_max_mb`，把影片放入相对子目录。
+- **队列与恢复**：任务与文件归属台账持久化在插件 SQLite；租约过期自动恢复；硬链接/复制/移动先记录意图并记录视频身份，移动中断后按台账续作，不重复搬运；目标同名未知文件绝不覆盖，冲突停在 `failed/skipped` 等人处理；失败按退避重试至 `max_attempts`，可手动重试/取消。
+- **与洗版/字幕边界**：下载完成钩子排在现有洗版收尾之后、字幕补全之前；带 `wash_mode` 的洗版条目在自动整理侧直接跳过；整理器不搜索、不写、不删、不覆盖任何字幕文件，已有字幕旁车留在源目录，由现有字幕补全按入库后的目标文件处理；整理完成后仅尽力调用现有 Emby 刷新入口，不直接改媒体库数据库。
 
 前端设置页/状态页待具备 Node ≥ 20 的构建环境后再接入；当前不修改 `frontend/dist`。完整设计见[刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)。
 

@@ -2447,8 +2447,21 @@ class TaskEngine:
                 self._wash_after_done(entry)
             except Exception as error:
                 logger.error(f"AVHelper 洗版收尾失败（{entry.get('number')}）：{error}")
+            # 整理钩子排在洗版之后、字幕之前；洗版条目在 Organizer 侧直接跳过，
+            # 字幕补全仍按原流程等待入库，整理器不写/不删字幕文件。
+            self._schedule_organize(entry)
             self._schedule_subtitles(entry)
         return remaining
+
+    def _schedule_organize(self, entry: Dict[str, Any]) -> None:
+        """下载完成后自动整理入口：未开启或异常都不影响台账/洗版/字幕流程。"""
+        scheduler = getattr(self.plugin, "schedule_organize", None)
+        if not callable(scheduler):
+            return
+        try:
+            scheduler(entry)
+        except Exception as error:
+            logger.warning(f"AVHelper 自动整理排期失败（{entry.get('number')}）：{type(error).__name__}")
 
     def _schedule_subtitles(self, entry: Dict[str, Any]) -> None:
         try:

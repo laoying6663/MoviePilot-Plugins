@@ -42,6 +42,7 @@ from .client import (JavdbClient, PreviewWebModeError, clear_auth_expired as cle
 from .notify import CHANNELS, DEFAULT_SUBCHECK_CRON, PUSH_KINDS, Notifier, parse_cron
 from .ratelimit import RateLimiter
 from .schedule import host_kwargs
+from .scraper.organizer import Organizer
 from .scraper.service import ScraperService
 from .store import Store
 from .tasks import DEFAULT_MEDIA_ROOTS, TaskEngine, merge_rule, wash_mode_of
@@ -225,7 +226,7 @@ class AVHelper(_PluginBase):
     <path d="m10 23 3.3-6.1 3.1 6.1Z" fill="#baa1ff"/>
   </g>
 </svg>""".encode("utf-8")
-    plugin_version = "1.3.2"
+    plugin_version = "1.3.3"
     plugin_label = "发现"
     plugin_author = "laoying6663, ssmengyan"
     plugin_config_prefix = "avhelper_"
@@ -261,6 +262,7 @@ class AVHelper(_PluginBase):
     _notifier: Optional[Notifier] = None
     _engine: Optional[TaskEngine] = None
     _scrape_service: Optional[ScraperService] = None
+    _organizer: Optional[Organizer] = None
     _emby_host = ""
     _emby_apikey = ""
     #: 媒体服务器协议：`auto` / `emby` / `jellyfin`（`auto` = 存量行为：先按 Emby 说，探测失败再换）
@@ -338,7 +340,13 @@ class AVHelper(_PluginBase):
         self._notifier = Notifier(self, self._store)
         self._engine = TaskEngine(self, self._store, self._limiter, self._notifier)
         self._scrape_service = None
+        self._organizer = None
         self._recover_stale_submitting()
+        if self._enabled:
+            try:
+                self.organizer().recover_stale(force=True)
+            except Exception as error:
+                logger.warning(f"AVHelper 恢复整理队列中断任务失败（下次任务会再试）：{type(error).__name__}")
 
         self._emby_lib = None
         self._emby_sig = None
@@ -453,6 +461,13 @@ class AVHelper(_PluginBase):
                 "trigger": "cron",
                 "kwargs": {"hour": 4, "minute": 0},
                 "func": self.job_cacheclean,
+            },
+            {
+                "id": "organize_worker",
+                "name": "AV 本地整理队列",
+                "trigger": "cron",
+                "kwargs": host_kwargs("*/10 * * * *"),
+                "func": self.job_organize,
             },
         ]
 
@@ -746,8 +761,9 @@ class AVHelper(_PluginBase):
                         "props": {"type": "info", "variant": "tonal", "class": "mt-2"},
                         "text": (
                             "刮削整理核心（v1.3）以 API 驱动：/scrape/settings、/scrape/meta、/scrape/status、"
-                            "/scrape/source/test、/scrape/write；设置保存在插件数据库，不修改现有代理配置。"
-                            "设置页与状态页待前端构建环境就绪后再接入。"
+                            "/scrape/source/test、/scrape/write 与 /organize/settings、/organize/status、/organize/scan、"
+                            "/organize/enqueue、/organize/run、/organize/cancel、/organize/retry；"
+                            "设置保存在插件数据库，不修改现有代理配置；设置页与状态页待前端构建环境就绪后再接入。"
                         ),
                     },
                     {
@@ -1013,6 +1029,61 @@ class AVHelper(_PluginBase):
                     "POST {number, fresh?, options?}：先按 /scrape/meta 聚合，再写到刮削设置 output_dir/<番号>/；"
                     "输出 NFO、2:3 封面（可选中字角标）与 extrafanart 剧照。"
                 ),
+            },
+            {
+                "path": "/organize/settings",
+                "endpoint": self.api_organize_settings,
+                "methods": ["GET", "POST"],
+                "auth": "bear",
+                "summary": "本地整理设置",
+                "description": "GET 读取；POST 合并保存收件/隔离/整理库目录、命名模板、分流规则、硬链接/复制/移动与完成判定参数。",
+            },
+            {
+                "path": "/organize/status",
+                "endpoint": self.api_organize_status,
+                "methods": ["GET"],
+                "auth": "bear",
+                "summary": "本地整理队列状态",
+            },
+            {
+                "path": "/organize/scan",
+                "endpoint": self.api_organize_scan,
+                "methods": ["POST"],
+                "auth": "bear",
+                "summary": "扫描收件目录并可选入队",
+                "description": "POST {enqueue?}：按未完成隔离与两次稳定性观察筛选；默认把已稳定视频入队。",
+            },
+            {
+                "path": "/organize/enqueue",
+                "endpoint": self.api_organize_enqueue,
+                "methods": ["POST"],
+                "auth": "bear",
+                "summary": "手工入队收件目录内的视频",
+                "description": "POST {path, number?}：path 必须位于已配置的 incoming_dirs 且不在 incomplete_dirs。",
+            },
+            {
+                "path": "/organize/run",
+                "endpoint": self.api_organize_run,
+                "methods": ["POST"],
+                "auth": "bear",
+                "summary": "立即处理整理队列",
+                "description": "POST {limit?}：按队列顺序处理到期任务（与定时 worker 互斥）。",
+            },
+            {
+                "path": "/organize/cancel",
+                "endpoint": self.api_organize_cancel,
+                "methods": ["POST"],
+                "auth": "bear",
+                "summary": "取消整理任务",
+                "description": "POST {id}",
+            },
+            {
+                "path": "/organize/retry",
+                "endpoint": self.api_organize_retry,
+                "methods": ["POST"],
+                "auth": "bear",
+                "summary": "重试失败/跳过/取消的整理任务",
+                "description": "POST {id}",
             },
             {
                 "path": "/subtitles/options",
@@ -1340,6 +1411,51 @@ class AVHelper(_PluginBase):
                 javdb_error=lambda number: self.cli().last_error(f"detail:{number}"),
             )
         return self._scrape_service
+
+    def organizer(self) -> Organizer:
+        """本地整理队列门面（懒加载；复用 store 与刮削门面）。"""
+        if self._organizer is None:
+            self._organizer = Organizer(
+                self.store,
+                self.scrape_service(),
+                emby_refresh=self._refresh_emby_after_organize,
+            )
+        return self._organizer
+
+    def _refresh_emby_after_organize(self) -> bool:
+        """整理完成后尽力通知媒体库刷新；失败只记日志，不影响任务完成状态。"""
+        try:
+            client = self.emby_client()
+            if client is None or not client.ready():
+                return False
+            return bool(client.refresh_library())
+        except Exception as error:
+            logger.warning(f"AVHelper 整理后通知媒体库刷新失败：{type(error).__name__}")
+            return False
+
+    def schedule_organize(self, entry: Dict[str, Any]) -> bool:
+        """下载完成钩子：自动整理开关开启时把收件目录内的完成文件入队；不触碰洗版/字幕文件。"""
+        try:
+            result = self.organizer().enqueue_from_download_entry(entry)
+            queued = bool(result.get("queued"))
+            if queued:
+                number = entry.get("number") or ""
+                logger.info(f"AVHelper 下载完成自动整理已入队：{number}")
+            return queued
+        except Exception as error:
+            logger.warning(f"AVHelper 自动整理入队失败（不影响下载/字幕流程）：{type(error).__name__}")
+            return False
+
+    def job_organize(self) -> bool:
+        """定时处理整理队列：先恢复租约过期的运行任务，再按上限处理到期任务。"""
+        try:
+            organizer = self.organizer()
+            organizer.recover_stale()
+            summary = organizer.run_pending(limit=5)
+            return bool(summary.get("processed"))
+        except Exception as error:
+            logger.warning(f"AVHelper 整理队列处理失败（下轮再试）：{type(error).__name__}")
+            return False
 
     @property
     def proxy_kwargs(self) -> Dict[str, str]:
@@ -3656,6 +3772,74 @@ class AVHelper(_PluginBase):
         return await asyncio.to_thread(
             self.scrape_service().write_metadata, number, fresh=fresh, options=options,
         )
+
+    async def api_organize_settings(self, request: Request) -> Dict[str, Any]:
+        """整理设置：GET 读取，POST 合并保存；路径/模板/规则在服务端校验。"""
+        organizer = self.organizer()
+        if str(getattr(request, "method", "GET") or "GET").upper() == "POST":
+            payload = await self._json_body(request)
+            patch = payload.get("settings") if isinstance(payload.get("settings"), dict) else payload
+            try:
+                await asyncio.to_thread(organizer.save_settings, patch)
+            except ValueError as error:
+                result = await asyncio.to_thread(organizer.status)
+                result["success"] = False
+                result["message"] = str(error)
+                return result
+            except Exception as error:
+                logger.warning(f"AVHelper 保存整理设置失败：{type(error).__name__}")
+                return {"success": False, "message": "保存整理设置失败，请查看日志", "settings": organizer.settings()}
+            result = await asyncio.to_thread(organizer.status)
+            result["message"] = "整理设置已保存"
+            return result
+        return await asyncio.to_thread(organizer.status)
+
+    def api_organize_status(self) -> Dict[str, Any]:
+        """整理队列状态：设置、队列计数、最近 50 条任务与观察数（不触发文件操作）。"""
+        return self.organizer().status()
+
+    async def api_organize_scan(self, request: Request) -> Dict[str, Any]:
+        """扫描收件目录：POST {enqueue?}（默认 true）。"""
+        payload = await self._json_body(request)
+        enqueue = pick_bool(payload.get("enqueue"), True)
+        return await asyncio.to_thread(self.organizer().scan, enqueue=bool(enqueue))
+
+    async def api_organize_enqueue(self, request: Request) -> Dict[str, Any]:
+        """手工入队：POST {path, number?}；只接受收件目录内的绝对路径。"""
+        payload = await self._json_body(request)
+        path = str(payload.get("path") or payload.get("sourcePath") or "").strip()
+        if not path:
+            return {"queued": False, "error": "missing_path", "message": "缺少源文件路径"}
+        return await asyncio.to_thread(
+            self.organizer().enqueue_path, path,
+            number=payload.get("number") or None, origin="api",
+        )
+
+    async def api_organize_run(self, request: Request) -> Dict[str, Any]:
+        """立即处理整理队列：POST {limit?}（1–50）。"""
+        payload = await self._json_body(request)
+        raw_limit = payload.get("limit", 5)
+        try:
+            limit = max(1, min(int(raw_limit), 50))
+        except (TypeError, ValueError):
+            limit = 5
+        return await asyncio.to_thread(self.organizer().run_pending, limit=limit)
+
+    async def api_organize_cancel(self, request: Request) -> Dict[str, Any]:
+        """取消整理任务：POST {id}。"""
+        payload = await self._json_body(request)
+        job_id = str(payload.get("id") or "").strip()
+        if not job_id:
+            return {"success": False, "error": "missing_id", "message": "缺少任务 id"}
+        return await asyncio.to_thread(self.organizer().cancel_job, job_id)
+
+    async def api_organize_retry(self, request: Request) -> Dict[str, Any]:
+        """重试整理任务：POST {id}（仅失败/跳过/已取消）。"""
+        payload = await self._json_body(request)
+        job_id = str(payload.get("id") or "").strip()
+        if not job_id:
+            return {"success": False, "error": "missing_id", "message": "缺少任务 id"}
+        return await asyncio.to_thread(self.organizer().retry_job, job_id)
 
     def api_cache_clean(self) -> Dict[str, Any]:
         """手动清理缓存：清空图片缓存与 JSON 缓存（保留 SQLite 库与备份）。"""

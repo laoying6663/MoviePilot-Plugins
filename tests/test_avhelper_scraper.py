@@ -1,7 +1,10 @@
 """阶段 1：AVHelper 刮削核心离线单测（全部使用合成 fixture / 进程内假传输，不访问网络）。"""
 from __future__ import annotations
 
+import errno
 import importlib
+import os
+import re
 import sys
 import types
 from pathlib import Path
@@ -24,7 +27,8 @@ def avh():
     for name in (
         "store", "scraper.numbers", "scraper.config", "scraper.models", "scraper.http",
         "scraper.sources", "scraper.repository", "scraper.aggregator", "scraper.service",
-        "scraper.writer",
+        "scraper.writer", "scraper.organize_config", "scraper.planner", "scraper.detect",
+        "scraper.organizer",
     ):
         modules[name.split(".")[-1]] = importlib.import_module(f"{pkg_name}.{name}")
     modules["Store"] = modules["store"].Store
@@ -1005,3 +1009,637 @@ def test_service_write_metadata_and_status(avh, store, tmp_path):
     assert status["writer"]["fontLicense"] == "OFL-1.1"
     assert status["settings"]["poster_anchor"] == "smart"
     assert status["settings"]["badge_enabled"] is True
+
+
+# ---------------------------------------------------------------- stage 3: detect / planner / config
+
+
+def test_organize_config_validation_and_templates(avh, tmp_path):
+    cfg = avh.organize_config
+    inc = str(tmp_path / "incoming")
+    inc_sub = str(tmp_path / "incoming" / "incomplete")
+    lib = str(tmp_path / "library")
+    defaults = cfg.normalize_organize_settings({})
+    assert defaults["mode"] == "hardlink" and defaults["move_enabled"] is False
+    assert defaults["cross_device_policy"] == "fail" and defaults["conflict_policy"] == "skip"
+    assert defaults["auto_from_downloads"] is False
+    assert defaults["folder_template"] == "{number} {title}"
+
+    ok = cfg.normalize_organize_settings({
+        "incoming_dirs": [inc], "incomplete_dirs": [inc_sub], "library_dir": lib,
+        "folder_template": "{number}/{year}", "mode": "hardlink",
+        "routing_rules": [
+            {"when": {"zhsub": True}, "to": "中文字幕"},
+            {"when": {"resolution": ["4K", "2160P"], "size_min_mb": 1, "size_max_mb": 200}, "to": "高清/4K"},
+            {"when": {"tags_any": ["剧情"]}, "to": "剧情"},
+            {"enabled": False, "when": {"uncensored": True}, "to": "无码"},
+        ],
+    })
+    assert ok["incoming_dirs"] == [inc] and ok["library_dir"] == lib
+    assert ok["routing_rules"][1]["when"]["resolution"] == ["4K", "2160P"]
+    assert ok["routing_rules"][2]["when"]["tags_any"] == ["剧情"]
+
+    bad_cases = [
+        {"folder_template": "{title}"},                 # 缺 {number}
+        {"file_template": "{number} {unknown}"},        # 未知占位符
+        {"folder_template": "{number"},                 # 花括号不配对
+        {"incoming_dirs": [inc], "library_dir": inc},   # 同目录
+        {"incoming_dirs": [inc], "library_dir": str(tmp_path / "incoming" / "lib")},  # 嵌套
+        {"incomplete_dirs": [inc], "library_dir": inc}, # 重叠
+        {"incoming_dirs": [inc_sub], "incomplete_dirs": [inc]},  # incoming 在 incomplete 下
+        {"incoming_dirs": ["relative/path"]},
+        {"library_dir": "/etc"},
+        {"mode": "move"},                                # 未开 move_enabled
+        {"cross_device_policy": "move"},                 # 未开 move_enabled
+        {"routing_rules": [{"when": {"unknown": True}, "to": "x"}]},
+        {"routing_rules": [{"when": {"zhsub": True}, "to": "../escape"}]},
+        {"routing_rules": [{"when": {"zhsub": True}, "to": "/abs"}]},
+        {"routing_rules": [{"when": {"size_min_mb": 10, "size_max_mb": 1}, "to": "x"}]},
+        {"settle_seconds": 0},
+    ]
+    for bad in bad_cases:
+        with pytest.raises(cfg.ConfigError):
+            cfg.normalize_organize_settings(bad)
+    move_cfg = cfg.normalize_organize_settings({"mode": "move", "move_enabled": True,
+                                                "cross_device_policy": "move"})
+    assert move_cfg["mode"] == "move" and move_cfg["move_enabled"] is True
+
+
+def test_planner_templates_routing_and_safety(avh):
+    p = avh.planner
+    meta = {
+        "number": "SSIS-001", "key": "SSIS1", "title": "中文标题: 第一/二章?", "title_ja": "日本語",
+        "actors": ["葵つかさ", "乙白さやか"], "studio": "S1", "series": "测试系列",
+        "release_date": "2021-02-19", "tags": ["剧情", "美少女"], "badge": {"is_zh_sub": True},
+    }
+    settings = avh.organize_config.normalize_organize_settings({
+        "folder_template": "{number} {title}",
+        "file_template": "{number} [{date}] {actors} {version}",
+        "routing_rules": [
+            {"when": {"resolution": ["4K"]}, "to": "4K"},
+            {"when": {"zhsub": True}, "to": "中文字幕"},
+            {"when": {"tags_any": ["剧情"]}, "to": "剧情"},
+        ],
+    })
+    plan = p.plan_target(meta, {"is_zh_sub": True, "resolution": "1080P"}, settings,
+                         "SSIS-001-C.mp4", size_bytes=2 * 1024 * 1024)
+    assert plan["number"] == "SSIS-001"
+    assert plan["folder"].startswith("SSIS-001 ") and "SSIS-001" in plan["folder"]
+    assert "/" not in plan["folder"] and "?" not in plan["folder"] and ":" not in plan["folder"]
+    assert plan["subdir"] == "中文字幕" and plan["route_index"] == 1
+    assert "SSIS-001" in plan["file_stem"] and "[2021-02-19]" in plan["file_stem"]
+    assert "葵つかさ" in plan["file_stem"] and plan["file_stem"].endswith("中字")
+    assert plan["file_name"] == plan["file_stem"] + ".mp4"
+    assert plan["relative_video"] == f"{plan['folder']}/中文字幕/{plan['file_name']}"
+
+    plan4k = p.plan_target(meta, {"uncensored": True, "resolution": "4K"}, settings, "MIDV-946-UC_4K.mkv")
+    assert plan4k["subdir"] == "4K" and plan4k["route_index"] == 0
+    assert plan4k["file_stem"].endswith("4K 无码")
+    # 空标题时仍保留番号；非法字符被清理
+    plan_empty = p.plan_target({"number": "SSIS-001", "title": ""}, {}, settings, "SSIS-001.mp4")
+    assert plan_empty["folder"] == "SSIS-001"
+    assert plan_empty["file_stem"].startswith("SSIS-001")
+    # 大小条件未知（0）时不命中 size 规则
+    size_rules = avh.organize_config.normalize_organize_settings({
+        "routing_rules": [{"when": {"size_min_mb": 100}, "to": "大文件"}]
+    })["routing_rules"]
+    assert p.choose_route(size_rules, {"zhsub": False, "uncensored": False, "resolution": "", "tags": []}, 0)[0] == ""
+    assert p.choose_route(size_rules, {"zhsub": False, "uncensored": False, "resolution": "", "tags": []},
+                          101 * 1024 * 1024)[0] == "大文件"
+    with pytest.raises(p.PlanError):
+        p.plan_target({"number": "bad"}, {}, settings, "video.mp4")
+    with pytest.raises(p.PlanError):
+        p.plan_target(meta, {}, settings, "SSIS-001.srt")
+
+
+def test_detect_completion_isolation_stability_and_grace(avh, tmp_path):
+    d = avh.detect
+    incoming = tmp_path / "incoming"
+    incomplete = incoming / "incomplete"
+    incoming.mkdir()
+    incomplete.mkdir()
+    inc, inc_sub = str(incoming), str(incomplete)
+    video = incoming / "SSIS-001.mp4"
+    video.write_bytes(b"video-content")
+    # 即使 mtime 很旧，首次看到仍未稳定（不能只看 mtime）
+    old = 1_600_000_000
+    os.utime(video, (old, old))
+    t0 = 1_800_000_000.0
+    first = d.detect_completion(video, incoming_dirs=[inc], incomplete_dirs=[inc_sub],
+                                now=t0, settle_seconds=60)
+    assert first["state"] == "waiting" and first["reason"] == "settling"
+    assert first["observation"]["since"] == t0 and first["retry_at"] == t0 + 60
+    second = d.detect_completion(video, incoming_dirs=[inc], incomplete_dirs=[inc_sub],
+                                 observation=first["observation"], now=t0 + 60, settle_seconds=60)
+    assert second["state"] == "stable" and second["reason"] == "stable"
+    # 中途变化：身份变化重置观察并等待新的稳定窗口
+    video.write_bytes(b"video-content-growing")
+    changed = d.detect_completion(video, incoming_dirs=[inc], incomplete_dirs=[inc_sub],
+                                  observation=first["observation"], now=t0 + 61, settle_seconds=60)
+    assert changed["state"] == "waiting" and changed["reason"] == "file_changed"
+    assert changed["observation"]["since"] == t0 + 61
+    # 完成时间宽限期：即使稳定也要等 grace 结束
+    g0 = t0 + 10
+    g_first = d.detect_completion(video, incoming_dirs=[inc], incomplete_dirs=[inc_sub],
+                                  now=g0, settle_seconds=10, grace_seconds=60, finished_at=g0)
+    assert g_first["state"] == "waiting" and g_first["reason"] == "grace_period"
+    assert g_first["retry_at"] == g0 + 60
+    g_obs = g_first["observation"]
+    g_mid = d.detect_completion(video, incoming_dirs=[inc], incomplete_dirs=[inc_sub],
+                                observation=g_obs, now=g0 + 30, settle_seconds=10, grace_seconds=60, finished_at=g0)
+    assert g_mid["state"] == "waiting" and g_mid["reason"] == "grace_period"
+    g_done = d.detect_completion(video, incoming_dirs=[inc], incomplete_dirs=[inc_sub],
+                                 observation=g_obs, now=g0 + 60, settle_seconds=10, grace_seconds=60, finished_at=g0)
+    assert g_done["state"] == "stable"
+    active = d.detect_completion(video, incoming_dirs=[inc], incomplete_dirs=[inc_sub],
+                                 observation=g_obs, now=g0 + 60, settle_seconds=10, grace_seconds=60,
+                                 finished_at=g0, download_active=True)
+    assert active["state"] == "waiting" and active["reason"] == "download_active"
+
+    # 未完成目录隔离、临时后缀、符号链接、非视频与收件目录之外
+    in_incomplete = incomplete / "SSIS-002.mp4"
+    in_incomplete.write_bytes(b"x")
+    q1 = d.detect_completion(in_incomplete, incoming_dirs=[inc], incomplete_dirs=[inc_sub], now=t0)
+    assert q1["state"] == "quarantine" and q1["reason"] == "incomplete_dir"
+    temp = incoming / "SSIS-003.mp4.part"
+    temp.write_bytes(b"x")
+    q2 = d.detect_completion(temp, incoming_dirs=[inc], incomplete_dirs=[inc_sub], now=t0)
+    assert q2["state"] == "quarantine" and q2["reason"] == "temporary_name"
+    assert d.is_temporary_name("a.mp4.!qB") and d.is_temporary_name("a.mp4.aria2")
+    assert d.is_video_name("SSIS-001.mkv") and not d.is_video_name("SSIS-001.mp4.part")
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(b"x")
+    q3 = d.detect_completion(outside, incoming_dirs=[inc], incomplete_dirs=[inc_sub], now=t0)
+    assert q3["state"] == "outside" and q3["reason"] == "not_in_incoming"
+    empty = incoming / "SSIS-004.mp4"
+    empty.write_bytes(b"")
+    q4 = d.detect_completion(empty, incoming_dirs=[inc], incomplete_dirs=[inc_sub], now=t0)
+    assert q4["state"] == "waiting" and q4["reason"] == "empty_file"
+    side = incoming / "SSIS-001.srt"
+    side.write_text("sub", encoding="utf-8")
+    q5 = d.detect_completion(side, incoming_dirs=[inc], incomplete_dirs=[inc_sub], now=t0)
+    assert q5["state"] == "outside" and q5["reason"] == "sidecar_file"
+
+    # 扫描：跳过未完成目录/临时文件/非视频
+    (incoming / "SSIS-005.mkv").write_bytes(b"y")
+    (incoming / "notes.txt").write_text("n", encoding="utf-8")
+    found = d.scan_video_files([inc], [inc_sub])
+    names = sorted(p.name for p in found["files"])
+    assert names == ["SSIS-001.mp4", "SSIS-004.mp4", "SSIS-005.mkv"]
+    assert found["errors"] == []
+
+
+# ---------------------------------------------------------------- stage 3: organizer end-to-end
+
+
+def _organizer_env(avh, store, tmp_path, *, org=None, link_func=None, clock=None, title="中文标题",
+                   tags=None, emby_refresh=None):
+    incoming = tmp_path / "incoming"
+    incomplete = incoming / "incomplete"
+    library = tmp_path / "library"
+    incoming.mkdir(parents=True, exist_ok=True)
+    incomplete.mkdir(parents=True, exist_ok=True)
+    library.mkdir(parents=True, exist_ok=True)
+    clock = clock if clock is not None else [1_800_000_000.0]
+    cover = _jpeg_solid(600, 900, (30, 120, 200))
+    still = _jpeg_solid(640, 360, (120, 60, 180))
+    image_calls = []
+
+    def javdb_detail(number):
+        return {
+            "number": number, "id": "id" + re.sub(r"[^A-Za-z0-9]", "", number),
+            "title": title, "origin_title": "日本語タイトル", "maker_name": "S1",
+            "release_date": "2021-02-19", "duration": 147,
+            "actors": [{"name": "葵つかさ"}],
+            "tags": tags if tags is not None else ["中文字幕", "剧情"],
+            "cover_url": "https://c0.jdbstatic.com/covers/ssis-001.jpg",
+            "preview_images": [{"large_url": "https://c0.jdbstatic.com/previews/1.jpg"}],
+        }
+
+    scraper = avh.service.ScraperService(
+        store, javdb_detail=javdb_detail, javdb_error=lambda number: "",
+        http_transport=_bytes_transport({
+            "covers/ssis-001.jpg": cover,
+            "previews/1.jpg": still,
+        }, image_calls), now=lambda: clock[0],
+    )
+    scraper.save_settings({"sources": ["javdb"], "max_stills": 2})
+    refresh_calls = []
+
+    def refresh():
+        refresh_calls.append(True)
+        return True
+
+    org_obj = avh.organizer.Organizer(
+        store, scraper, emby_refresh=emby_refresh or refresh, link_func=link_func,
+        now=lambda: clock[0],
+    )
+    settings = {
+        "enabled": True, "auto_from_downloads": False,
+        "incoming_dirs": [str(incoming)], "incomplete_dirs": [str(incomplete)],
+        "library_dir": str(library),
+        "folder_template": "{number} {title}", "file_template": "{number} {title}",
+        "mode": "hardlink", "move_enabled": False, "cross_device_policy": "fail",
+        "conflict_policy": "skip", "settle_seconds": 1, "grace_seconds": 60,
+        "routing_rules": [], "write_nfo": True, "write_poster": True, "write_extrafanart": True,
+        "max_attempts": 3, "scan_interval_minutes": 10,
+    }
+    if org:
+        settings.update(org)
+    org_obj.save_settings(settings)
+    return SimpleNamespace(
+        org=org_obj, scraper=scraper, incoming=incoming, incomplete=incomplete, library=library,
+        clock=clock, image_calls=image_calls, refresh_calls=refresh_calls,
+    )
+
+
+def _make_video(path, data=b"fake-video-bytes-1234567890"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def test_organizer_scan_hardlink_full_flow_and_boundaries(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path)
+    org = env.org
+    # 收件目录里的候选：正常视频、临时文件、未完成目录文件、字幕旁车
+    video = _make_video(env.incoming / "SSIS-001-C.mp4")
+    srt = env.incoming / "SSIS-001-C.srt"
+    srt.write_text("subtitle-must-stay", encoding="utf-8")
+    temp = _make_video(env.incoming / "SSIS-009.mp4.part")
+    incomplete_video = _make_video(env.incomplete / "SSIS-008.mp4")
+
+    # 第一次扫描：尚未稳定，不入队
+    first = org.scan(now=env.clock[0])
+    assert first["success"] is True and first["scanned"] == 1
+    assert first["waitingCount"] == 1 and first["enqueuedCount"] == 0
+    assert "SSIS-001-C.mp4" in first["waiting"][0]["path"]
+    assert org.repository.job_counts()["queued"] == 0
+
+    # 手工入队未完成/临时/越界/非视频都被拒绝
+    assert org.enqueue_path(incomplete_video, now=env.clock[0])["error"] == "incomplete_dir"
+    assert org.enqueue_path(temp, now=env.clock[0])["error"] == "unsupported_file"
+    assert org.enqueue_path(tmp_path / "outside.mp4", now=env.clock[0])["error"] in ("outside_incoming", "missing_or_not_file")
+    assert org.enqueue_path("relative/SSIS-001.mp4", now=env.clock[0])["error"] == "path_must_be_absolute"
+
+    # settle 之后第二次扫描：稳定并入队
+    env.clock[0] += 1
+    second = org.scan(now=env.clock[0])
+    assert second["stableCount"] == 1 and second["enqueuedCount"] == 1
+    job_id = second["enqueued"][0]["jobId"]
+    assert job_id and org.repository.job_counts()["queued"] == 1
+
+    # 重复扫描：稳定但已入队（dedupe）
+    third = org.scan(now=env.clock[0] + 2)
+    assert third["enqueuedCount"] == 0 and third["enqueued"][0]["dedupe"] is True
+
+    # 处理队列：默认硬链接，源文件保留
+    env.clock[0] += 1
+    summary = org.run_pending(limit=5, now=env.clock[0])
+    assert summary["processed"] == 1 and summary["counts"] == {"done": 1}
+    job = org.repository.job_get(job_id)
+    assert job["state"] == "done" and job["reason"] == ""
+    target_video = Path(job["target_path"])
+    target_dir = Path(job["target_dir"])
+    assert target_video.is_file()
+    assert target_video.parent == env.library / "SSIS-001 中文标题"
+    assert target_video.name == "SSIS-001 中文标题.mp4"
+    assert os.path.samefile(video, target_video)  # 硬链接同一 inode
+    assert video.exists() and srt.read_text(encoding="utf-8") == "subtitle-must-stay"
+    # 整理器不搬运/删除字幕旁车；目标目录没有 .srt
+    assert not list(target_dir.rglob("*.srt"))
+    assert (target_dir / "SSIS-001 中文标题.nfo").is_file()
+    assert (target_dir / "poster.jpg").is_file()
+    assert (target_dir / "extrafanart" / "fanart1.jpg").is_file()
+    # 封面 2:3 + 中字角标
+    from PIL import Image
+    with Image.open(target_dir / "poster.jpg") as img:
+        assert img.size[0] * 3 == img.size[1] * 2
+    result = job["result"]
+    assert result["badge"]["applied"] is True
+    assert result["files"]["extrafanart"] == ["extrafanart/fanart1.jpg"]
+    assert result["embyRefresh"] is True
+    assert env.refresh_calls == [True]
+    ledger = org.repository.ledger_get_by_job(job_id)
+    assert ledger["state"] == "done" and ledger["video_path"] == str(target_video)
+    assert ledger["nfo_path"] == str(target_dir / "SSIS-001 中文标题.nfo")
+    # 已完成后再次扫描/入队不重复处理
+    env.clock[0] += 2
+    rescan = org.scan(now=env.clock[0])
+    assert rescan["enqueuedCount"] == 0 and rescan["enqueued"][0]["dedupe"] is True
+    dup = org.enqueue_path(video, now=env.clock[0])
+    assert dup["queued"] is False and dup["reason"] == "already_done"
+    assert org.repository.job_counts()["done"] == 1 and org.repository.ledger_count() == 1
+
+    # 状态接口
+    status = org.status()
+    assert status["success"] is True and status["counts"]["done"] == 1
+    assert status["ledgerCount"] == 1 and status["pending"] == 0
+    assert status["settings"]["mode"] == "hardlink"
+    assert len(status["jobs"]) == 1
+
+
+def test_organizer_routing_copy_move_and_recovery(avh, store, tmp_path):
+    # 分流规则 + copy 模式：源保留，目标不同 inode 且内容一致
+    env = _organizer_env(avh, store, tmp_path, org={
+        "mode": "copy", "routing_rules": [
+            {"when": {"zhsub": True}, "to": "中文字幕"},
+            {"when": {"resolution": ["4K"]}, "to": "4K"},
+        ],
+    })
+    org = env.org
+    video = _make_video(env.incoming / "SSIS-001-C_4K.mp4")
+    org.scan(now=env.clock[0])
+    env.clock[0] += 1
+    org.scan(now=env.clock[0])
+    summary = org.run_pending(limit=5, now=env.clock[0])
+    assert summary["counts"] == {"done": 1}
+    done_job = org.repository.job_list(limit=1)[0]
+    target = Path(done_job["target_path"])
+    assert target.parent == env.library / "SSIS-001 中文标题" / "中文字幕"
+    assert target.is_file() and video.is_file()
+    assert not os.path.samefile(video, target)
+    assert target.read_bytes() == video.read_bytes()
+    assert done_job["mode"] == "copy"
+
+    # 默认组合下 move 被配置校验拒绝
+    with pytest.raises(avh.config.ConfigError):
+        org.save_settings({"mode": "move"})
+
+
+def test_organizer_move_crash_recovery_and_retry(avh, store, tmp_path, monkeypatch):
+    env = _organizer_env(avh, store, tmp_path, org={
+        "mode": "move", "move_enabled": True, "cross_device_policy": "fail", "max_attempts": 3,
+    })
+    org = env.org
+    video = _make_video(env.incoming / "SSIS-001.mp4")
+    res = org.enqueue_path(video, now=env.clock[0])
+    assert res["queued"] is True
+    job_id = res["job"]["id"]
+    # 第一次运行：首次观察未稳定 -> waiting，不消耗重试次数
+    first = org.run_pending(limit=5, now=env.clock[0])
+    assert first["counts"] == {"waiting": 1}
+    job = org.repository.job_get(job_id)
+    assert job["state"] == "waiting" and job["reason"] == "settling" and job["attempts"] == 0
+
+    # 稳定后执行：移动视频成功，但模拟 NFO 写入失败 -> 进入重试队列，源已移到目标
+    env.clock[0] += 1
+    real_writer = avh.writer.MetadataWriter
+
+    class FailingWriter:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def write(self, *args, **kwargs):
+            return {"success": False, "error": "nfo_write_failed", "message": "磁盘只读模拟",
+                    "files": {}, "written": [], "conflicts": [], "errors": ["nfo:write_failed:OSError"],
+                    "warnings": [], "badge": {}, "stills": {}}
+
+    monkeypatch.setattr(avh.writer, "MetadataWriter", FailingWriter)
+    second = org.run_pending(limit=5, now=env.clock[0])
+    assert second["counts"] == {"queued": 1}
+    job = org.repository.job_get(job_id)
+    assert job["state"] == "queued" and "writer:nfo_write_failed" in job["reason"]
+    assert job["attempts"] == 1 and job["next_retry_at"] > env.clock[0]
+    ledger = org.repository.ledger_get_by_job(job_id)
+    target = Path(ledger["video_path"])
+    assert ledger["state"] == "video_placed"
+    assert target.is_file() and not video.exists()  # 移动已发生，恢复时不得重复搬运
+    target_identity_before = target.stat()
+
+    # 模拟进程在重试前被中断：租约过期的 running 被恢复为 queued
+    org.repository.update_job(job_id, {"state": "running", "lease_until": env.clock[0] - 1})
+    assert org.recover_stale(now=env.clock[0]) == 1
+    assert org.repository.job_get(job_id)["state"] == "queued"
+
+    # 恢复 writer 后推进时钟重试：通过台账识别已移动的目标，跳过搬运直接补元数据
+    monkeypatch.setattr(avh.writer, "MetadataWriter", real_writer)
+    env.clock[0] += 3600
+    third = org.run_pending(limit=5, now=env.clock[0])
+    assert third["counts"] == {"done": 1}
+    job = org.repository.job_get(job_id)
+    assert job["state"] == "done" and job["finished_at"] == env.clock[0]
+    target_after = Path(job["target_path"])
+    assert target_after == target and target_after.is_file() and not video.exists()
+    stat_after = target_after.stat()
+    assert (stat_after.st_dev, stat_after.st_ino, stat_after.st_size) == (
+        target_identity_before.st_dev, target_identity_before.st_ino, target_identity_before.st_size)
+    assert (target.parent / "SSIS-001 中文标题.nfo").is_file()
+    assert org.repository.ledger_get_by_job(job_id)["state"] == "done"
+    # 重试次数与取消/重试接口
+    cancel = org.cancel_job(job_id)
+    assert cancel["success"] is False  # 已完成不能取消
+    retry = org.retry_job(job_id)
+    assert retry["success"] is False
+
+
+def test_organizer_wash_boundary_auto_grace_and_cancel_retry(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path, org={"auto_from_downloads": True})
+    org = env.org
+    video = _make_video(env.incoming / "SSIS-001.mp4")
+    # 自动整理关闭时无操作
+    org.save_settings({"auto_from_downloads": False})
+    off = org.enqueue_from_download_entry({"number": "SSIS-001", "savePath": str(video),
+                                           "finished_at": "2027-01-02 10:00:00"})
+    assert off["queued"] is False and off["reason"] == "auto_disabled"
+    # 洗版条目（merge/replace）一律跳过，不重复处理
+    org.save_settings({"auto_from_downloads": True})
+    for mode in ("merge", "replace"):
+        wash = org.enqueue_from_download_entry({"number": "SSIS-001", "savePath": str(video),
+                                                "wash_mode": mode, "finished_at": "2027-01-02 10:00:00"})
+        assert wash["queued"] is False and wash["reason"] == "wash_delegated"
+    assert org.repository.job_counts()["queued"] == 0
+    # 正常完成条目：入队并受 grace 宽限期约束
+    env.clock[0] = 1_800_000_000.0
+    queued = org.enqueue_from_download_entry({
+        "number": "SSIS-001", "savePath": str(video), "finished_at": time_text(env.clock[0]),
+    })
+    assert queued["queued"] is True
+    job_id = queued["results"][0]["job"]["id"]
+    run1 = org.run_pending(limit=5, now=env.clock[0])
+    assert run1["counts"] == {"waiting": 1}
+    job = org.repository.job_get(job_id)
+    assert job["state"] == "waiting" and job["reason"] == "grace_period"
+    assert job["attempts"] == 0 and job["next_retry_at"] == env.clock[0] + 60
+    # 宽限期中间不领取
+    assert org.run_pending(limit=5, now=env.clock[0] + 30)["processed"] == 0
+    # 宽限期满且保持稳定 -> 完成
+    env.clock[0] += 60
+    run2 = org.run_pending(limit=5, now=env.clock[0])
+    assert run2["counts"] == {"done": 1}
+    assert org.repository.job_get(job_id)["state"] == "done"
+
+    # 取消与重试：新建一个等待任务，取消后不能处理，retry 重新入队
+    video2 = _make_video(env.incoming / "MIDV-946.mp4")
+    queued2 = org.enqueue_path(video2, now=env.clock[0])
+    job2 = queued2["job"]["id"]
+    canceled = org.cancel_job(job2, now=env.clock[0])
+    assert canceled["success"] is True and canceled["job"]["state"] == "canceled"
+    assert org.run_pending(limit=5, now=env.clock[0])["processed"] == 0
+    retried = org.retry_job(job2, now=env.clock[0])
+    assert retried["success"] is True and retried["job"]["state"] == "queued"
+    assert retried["job"]["attempts"] == 0
+    assert org.repository.job_counts()["canceled"] == 0
+
+
+def time_text(stamp):
+    return __import__("time").strftime("%Y-%m-%d %H:%M:%S", __import__("time").localtime(stamp))
+
+
+def test_organizer_recovery_finishes_cross_device_move_copying_state(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path, org={
+        "mode": "move", "move_enabled": True, "cross_device_policy": "move",
+    })
+    org = env.org
+    video = _make_video(env.incoming / "SSIS-010.mp4", b"recover-move-content")
+    enqueued = org.enqueue_path(video, now=env.clock[0])
+    job_id = enqueued["job"]["id"]
+    src_id = avh.detect.file_identity(video)
+    target_dir = env.library / "SSIS-010 中文标题"
+    target_dir.mkdir(parents=True)
+    target = target_dir / "SSIS-010 中文标题.mp4"
+    target.write_bytes(video.read_bytes())
+    tgt_id = avh.detect.file_identity(target)
+    org.repository.ledger_create(
+        job_id, number_key="SSIS10", number="SSIS-010", source_path=str(video),
+        source_identity=src_id, target_dir=str(target_dir), video_path=str(target),
+        mode="move", state="copying", now=env.clock[0],
+    )
+    org.repository.ledger_update(job_id, state="copying", video_identity=tgt_id, now=env.clock[0])
+    org.repository.update_job(job_id, {"source_identity_json": avh.organizer._json(src_id)})
+    # 模拟「目标已复制、台账已记 copying、源尚未删除」时进程中断后恢复
+    res = org.run_pending(limit=5, now=env.clock[0])
+    assert res["counts"] == {"done": 1}
+    job = org.repository.job_get(job_id)
+    assert job["state"] == "done"
+    assert not video.exists() and target.read_bytes() == b"recover-move-content"
+    ledger = org.repository.ledger_get_by_job(job_id)
+    assert ledger["state"] == "done" and ledger["video_path"] == str(target)
+    assert (target_dir / "SSIS-010 中文标题.nfo").is_file()
+
+
+def test_organizer_target_conflict_and_metadata_conflict(avh, store, tmp_path):
+    # 目标同名视频已存在且不是本任务拥有的文件：默认 skip -> skipped，绝不覆盖
+    env = _organizer_env(avh, store, tmp_path, org={"conflict_policy": "skip"})
+    org = env.org
+    video = _make_video(env.incoming / "SSIS-001.mp4")
+    target_dir = env.library / "SSIS-001 中文标题"
+    target_dir.mkdir(parents=True)
+    existing = target_dir / "SSIS-001 中文标题.mp4"
+    existing.write_bytes(b"USER EXISTING VIDEO")
+    org.scan(now=env.clock[0])
+    env.clock[0] += 1
+    org.scan(now=env.clock[0])
+    env.clock[0] += 1
+    summary = org.run_pending(limit=5, now=env.clock[0])
+    assert summary["counts"] == {"skipped": 1}
+    job = org.repository.job_by_source(str(video))
+    assert job["reason"] == "target_conflict"
+    assert existing.read_bytes() == b"USER EXISTING VIDEO"
+    assert video.exists()
+    # 同一冲突在 conflict_policy=fail 下为 failed
+    env.org.save_settings({"conflict_policy": "fail"})
+    retried = org.retry_job(job["id"], now=env.clock[0])
+    assert retried["success"] is True
+    env.clock[0] += 1
+    summary2 = org.run_pending(limit=5, now=env.clock[0])
+    assert summary2["counts"] == {"failed": 1}
+    assert org.repository.job_get(job["id"])["reason"] == "target_conflict"
+    assert existing.read_bytes() == b"USER EXISTING VIDEO"
+
+    # 元数据冲突：目标目录存在未知同名 NFO，视频已链接/放置但任务停在 metadata_conflict
+    env2 = _organizer_env(avh, store, tmp_path / "second", org={"conflict_policy": "fail"})
+    org2 = env2.org
+    video2 = _make_video(env2.incoming / "SSIS-002.mp4")
+    meta_dir = env2.library / "SSIS-002 中文标题"
+    meta_dir.mkdir(parents=True)
+    user_nfo = meta_dir / "SSIS-002 中文标题.nfo"
+    user_nfo.write_text("USER NFO", encoding="utf-8")
+    org2.scan(now=env2.clock[0])
+    env2.clock[0] += 1
+    org2.scan(now=env2.clock[0])
+    env2.clock[0] += 1
+    result = org2.run_pending(limit=5, now=env2.clock[0])
+    assert result["counts"] == {"failed": 1}
+    job2 = org2.repository.job_by_source(str(video2))
+    assert job2["reason"] == "metadata_conflict"
+    assert user_nfo.read_text(encoding="utf-8") == "USER NFO"
+    assert video2.exists()  # 硬链接模式源未被删除
+    ledger2 = org2.repository.ledger_get_by_job(job2["id"])
+    assert ledger2["state"] == "video_placed" and Path(ledger2["video_path"]).is_file()
+    assert not (meta_dir / "poster.jpg").exists()  # conflict_policy=fail 预检后不写任何元数据
+
+
+def test_organizer_cross_device_policy(avh, store, tmp_path):
+    # 跨盘硬链接失败（EXDEV）：默认 fail，不静默移动
+    def exdev_link(src, dst):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    env = _organizer_env(avh, store, tmp_path / "fail", link_func=exdev_link, org={
+        "mode": "hardlink", "cross_device_policy": "fail",
+    })
+    org = env.org
+    video = _make_video(env.incoming / "SSIS-001.mp4")
+    org.scan(now=env.clock[0]); env.clock[0] += 1; org.scan(now=env.clock[0]); env.clock[0] += 1
+    res = org.run_pending(limit=5, now=env.clock[0])
+    assert res["counts"] == {"failed": 1}
+    job = org.repository.job_by_source(str(video))
+    assert job["reason"] == "cross_device"
+    target = env.library / "SSIS-001 中文标题" / "SSIS-001 中文标题.mp4"
+    assert not target.exists() and video.exists()
+
+    # cross_device_policy=copy：保留源文件、复制到目标并完成
+    env2 = _organizer_env(avh, store, tmp_path / "copy", link_func=exdev_link, org={
+        "mode": "hardlink", "cross_device_policy": "copy",
+    })
+    org2 = env2.org
+    video2 = _make_video(env2.incoming / "SSIS-002.mp4")
+    org2.scan(now=env2.clock[0]); env2.clock[0] += 1; org2.scan(now=env2.clock[0]); env2.clock[0] += 1
+    res2 = org2.run_pending(limit=5, now=env2.clock[0])
+    assert res2["counts"] == {"done": 1}
+    job2 = org2.repository.job_by_source(str(video2))
+    assert job2["mode"] == "copy"
+    assert video2.exists() and Path(job2["target_path"]).read_bytes() == video2.read_bytes()
+
+    # move + move_enabled + cross_device_policy=move：显式跨盘移动（复制后删除源）
+    env3 = _organizer_env(avh, store, tmp_path / "move", link_func=exdev_link, org={
+        "mode": "move", "move_enabled": True, "cross_device_policy": "move",
+    })
+    org3 = env3.org
+    video3 = _make_video(env3.incoming / "SSIS-003.mp4")
+    org3.scan(now=env3.clock[0]); env3.clock[0] += 1; org3.scan(now=env3.clock[0]); env3.clock[0] += 1
+    res3 = org3.run_pending(limit=5, now=env3.clock[0])
+    assert res3["counts"] == {"done": 1}
+    job3 = org3.repository.job_by_source(str(video3))
+    assert not video3.exists()
+    assert Path(job3["target_path"]).is_file()
+    assert org3.repository.ledger_get_by_job(job3["id"])["state"] == "done"
+
+
+def test_organizer_no_scrape_while_waiting_and_state_api(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path)
+    org = env.org
+    calls = []
+    original_detail = env.scraper._javdb_detail
+
+    def counting_detail(number):
+        calls.append(number)
+        return original_detail(number)
+
+    env.scraper._javdb_detail = counting_detail
+    video = _make_video(env.incoming / "SSIS-001.mp4")
+    job_id = org.enqueue_path(video, now=env.clock[0])["job"]["id"]
+    # 等待 settle 期间不发起刮削请求
+    res = org.run_pending(limit=5, now=env.clock[0])
+    assert res["counts"] == {"waiting": 1} and calls == []
+    env.clock[0] += 1
+    res2 = org.run_pending(limit=5, now=env.clock[0])
+    assert res2["counts"] == {"done": 1} and calls == ["SSIS-001"]
+    status = org.status()
+    assert status["success"] is True and status["counts"]["done"] == 1
+    assert status["settings"]["auto_from_downloads"] is False
+    with pytest.raises(avh.config.ConfigError):
+        org.save_settings({"folder_template": "{title}"})
+    # 未知 job 的取消/重试返回明确错误
+    assert org.cancel_job("missing")["error"] == "not_found"
+    assert org.retry_job("missing")["error"] == "not_found"

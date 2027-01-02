@@ -407,6 +407,51 @@ CREATE TABLE IF NOT EXISTS scrape_meta_cache(
 );
 """
 
+# 本地整理核心（v1.3.3）：持久化队列与文件归属台账（全部 IF NOT EXISTS）。
+_SCHEMA_ORGANIZER = """
+CREATE TABLE IF NOT EXISTS organize_job(
+  id TEXT PRIMARY KEY,
+  number_key TEXT DEFAULT '',
+  number TEXT DEFAULT '',
+  source_path TEXT UNIQUE NOT NULL,
+  source_identity_json TEXT DEFAULT '{}',
+  target_dir TEXT DEFAULT '',
+  target_path TEXT DEFAULT '',
+  state TEXT DEFAULT 'queued',
+  reason TEXT DEFAULT '',
+  attempts INTEGER DEFAULT 0,
+  lease_until REAL DEFAULT 0,
+  next_retry_at REAL DEFAULT 0,
+  mode TEXT DEFAULT '',
+  config_snapshot_json TEXT DEFAULT '{}',
+  result_json TEXT DEFAULT '{}',
+  created_at REAL DEFAULT 0,
+  updated_at REAL DEFAULT 0,
+  finished_at REAL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_organize_job_state ON organize_job(state, next_retry_at, created_at);
+CREATE TABLE IF NOT EXISTS organize_ledger(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id TEXT UNIQUE,
+  number_key TEXT DEFAULT '',
+  number TEXT DEFAULT '',
+  source_path TEXT DEFAULT '',
+  source_identity_json TEXT DEFAULT '{}',
+  target_dir TEXT DEFAULT '',
+  video_path TEXT DEFAULT '',
+  video_identity_json TEXT DEFAULT '{}',
+  nfo_path TEXT DEFAULT '',
+  poster_path TEXT DEFAULT '',
+  extrafanart_dir TEXT DEFAULT '',
+  mode TEXT DEFAULT '',
+  state TEXT DEFAULT 'placing',
+  created_at REAL DEFAULT 0,
+  updated_at REAL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_organize_ledger_source ON organize_ledger(source_path, updated_at);
+CREATE INDEX IF NOT EXISTS idx_organize_ledger_video ON organize_ledger(video_path, updated_at);
+"""
+
 # 老库动态补列（SQLite 的 ALTER TABLE ADD COLUMN 没有 IF NOT EXISTS，先看 PRAGMA table_info 再补）。
 # `hidden` 是 0.3.4 加的墓碑列，后三条是 v4 刮削线加的，声明与 `_SCHEMA` 里的逐字一致。
 _DL_ADD_COLUMNS = (
@@ -864,6 +909,7 @@ class Store:
         conn.executescript(_SCHEMA_FILM_MEMORY)
         # 刮削整理核心：只新增独立表，老库自愈（表被手工 DROP 也会补回）。
         conn.executescript(_SCHEMA_SCRAPER)
+        conn.executescript(_SCHEMA_ORGANIZER)
         for version, name, apply in _MIGRATIONS:
             if version <= current:
                 continue
