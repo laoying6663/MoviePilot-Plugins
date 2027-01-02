@@ -1,17 +1,17 @@
 # 🎬 MoviePilot-Plugins
 
 ![MoviePilot](https://img.shields.io/badge/MoviePilot-%3E%3D3.0.0-007ec6?logo=python&logoColor=white)
-![Active Plugins](https://img.shields.io/badge/%E5%9C%A8%E7%BB%B4%E6%8A%A4%E6%8F%92%E4%BB%B6-4-2ea44f)
+![Active Plugins](https://img.shields.io/badge/%E5%9C%A8%E7%BB%B4%E6%8A%A4%E6%8F%92%E4%BB%B6-5-2ea44f)
 ![Archived Plugins](https://img.shields.io/badge/%E5%B7%B2%E5%BA%9F%E5%BC%83%E5%BD%92%E6%A1%A3-1-9e9e9e)
 
-MoviePilot 第三方个人维护插件库（自用版），主要维护个人自用与二次开发插件，覆盖企业微信可信 IP / Cookie 保活、M-Team 收藏卡管理、探索服务聚合与联合搜索增强，以及容器部署 mihomo 控制面板。部分代码来自开源社区项目，日常使用推荐优先选择 [MoviePilot 官方插件库](https://github.com/jxxghp/MoviePilot-Plugins)。
+MoviePilot 第三方个人维护插件库（自用版），主要维护个人自用与二次开发插件，覆盖企业微信可信 IP / Cookie 保活、M-Team 收藏卡管理、探索服务聚合与联合搜索增强、容器部署 mihomo 控制面板，以及 AV 资源助手（自用版）。部分代码来自开源社区项目，日常使用推荐优先选择 [MoviePilot 官方插件库](https://github.com/jxxghp/MoviePilot-Plugins)。
 
 > [!IMPORTANT]
 > **版本维护说明**：本仓库在维护的插件均已适配 **MoviePilot V3**；`plugins.v2/` 仅保留动态企微插件旧实现作为 V2 兼容存档，V2 版本及以前版本不再继续维护。
 >
 > **插件区分说明**：自用版插件名称带有「（自用版）」字样，用于和官方或上游插件区分；`探索服务聚合（自用版）` 使用独立插件 ID `ExploreServicesSelfUse`，下载量从零开始单独统计，不再沿用原 `ExploreServices` 的统计。
 
-## 📦 插件列表（V3 在维护 · 4）
+## 📦 插件列表（V3 在维护 · 5）
 
 | # | 插件名称 | 插件 ID | 最新版本 | 功能简介 | 标签 |
 |:---:|---|---|:---:|---|---|
@@ -19,6 +19,7 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 | 2 | <img src="./icons/MtCardManager.png" width="18" height="18" align="absmiddle" /> **MTeam卡片管家（自用版）** | `MtCardManager` | `v1.2.12` | 管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录 | 卡片,PT,魔力争霸 |
 | 3 | <a href="./plugins.v3/exploreservicesselfuse/README.md"><img src="./icons/ExploreServices.png" width="18" height="18" align="absmiddle" /> <b>探索服务聚合（自用版）</b></a> | `ExploreServicesSelfUse` | `v3.4.7` | 统一管理和配置探索数据源，并提供多来源联合搜索、来源筛选、站点选择搜索与订阅增强 | 探索 |
 | 4 | <a href="./plugins.v3/mihomopanelselfuse/README.md"><img src="./icons/MihomoPanel.png" width="18" height="18" align="absmiddle" /> <b>Mihomo 控制面板（自用版）</b></a> | `MihomoPanelSelfUse` | `v1.1.0` | 在 MoviePilot 中管理容器部署的 mihomo：状态总览、策略组切换与测速、访问检查、重载配置/重启内核/清缓存、日志与仪表盘 | 网络代理 |
+| 5 | <a href="./plugins.v3/avhelper/README.md"><img src="./icons/AVHelper.png" width="18" height="18" align="absmiddle" /> <b>AV 资源助手（自用版）</b></a> | `AVHelper` | `v1.2.8` | JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知（Vue 联邦界面，需要 MoviePilot ≥ 3.1.0） | 发现 |
 
 ## 🧩 功能详情与更新日志
 
@@ -145,6 +146,25 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 
 </details>
 
+<details>
+<summary><b>🎞️ AV 资源</b>（共 1 个插件，点击展开详情与更新日志）</summary>
+
+> <details>
+> <summary><img src="./icons/AVHelper.png" width="16" height="16" align="absmiddle" /> <b>AV 资源助手（自用版）</b> <code>AVHelper</code> — <code>v1.2.8</code> · <i>JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知</i></summary>
+>
+> - **核心特点**：📊 榜单与演员浏览 · 🎞️ 番号/演员订阅与 PT 选种下载 · 📝 字幕搜索、补全与已入库批量补字幕 · 📺 Emby/Jellyfin 入库核对 · 🔔 通知与缓存治理 · 🖥️ Vue 联邦界面（需要 MoviePilot ≥ 3.1.0）
+> - **来源与许可**：复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper` v1.2.7，保留原作者 **ssmengyan** 署名与 [GPL-3.0](./plugins.v3/avhelper/LICENSE) 许可；自用版仅改显示名与作者署名顺序，后续在本仓库二次改进。仅供学习研究使用，请遵守当地法律法规。
+> - **使用教程**：[📖 查看《AV 资源助手（自用版）使用教程》](./plugins.v3/avhelper/README.md)
+> - **更新记录**：
+>   - v1.2.8: 导入 AV 资源助手（自用版）：复制自 ssmengyan/MoviePilot-Plugins-AV 的 plugins.v3/avhelper v1.2.7，保留原作者 ssmengyan 署名与 GPL-3.0 许可；显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，功能暂与上游一致。
+>   - v1.2.7: 详情页新增分类标签，App 模式点击实时获取并校验预告片，官网模式展示分类与 JavDB 入口，支持强制刷新绕过旧缓存。
+>   - v1.2.6: 修复馒头字幕区标记导致自动和批量补字幕被跳过的问题。仅有中字标签的影片也可手动补字幕。
+>   - 更早的版本历史见 [package.v3.json](./package.v3.json) 与上游仓库。
+>
+> </details>
+
+</details>
+
 ## 🗄️ 已废弃插件（不再维护 · 1）
 
 | # | 插件名称 | 插件 ID | 归档版本 | 原功能简介 | 标签 |
@@ -183,4 +203,5 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 - **关于探索服务聚合的插件 ID**：`ExploreServicesSelfUse` 为独立的新插件 ID，下载量从 0 单独累计。此前安装过旧 ID `ExploreServices` 的用户需要重新安装并启用新插件，再重新勾选探索源和填写爱奇艺 Cookie；旧插件可停用或卸载，避免侧栏出现重复入口。
 - **关于动态企微可信IP**：通知和扫码二维码均走 MoviePilot 内置微信通知渠道，插件配置页不再维护独立渠道配置；V2 旧实现仅在 `plugins.v2/` 中存档。
 - **关于 Mihomo 控制面板（自用版）**：适配容器部署的 mihomo（不再需要 OpenWrt/LuCI）；插件设置填写 `http://<NAS IP>:9090` 与 `config.yaml` 的 `secret`（未设置可留空）即可，详见 [插件使用教程](./plugins.v3/mihomopanelselfuse/README.md)。
+- **关于 AV 资源助手（自用版）**：复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `AVHelper` v1.2.7，遵循 GPL-3.0 许可并保留原作者 ssmengyan 署名；插件 ID 与上游一致，已装上游版本会直接通过本仓库更新，详见 [插件使用教程](./plugins.v3/avhelper/README.md)。
 - **问题反馈**：本库插件均为个人维护，使用异常请先检查站点登录态 / Cookie / 网络连通性，并附上相关日志再反馈。
