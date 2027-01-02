@@ -33,12 +33,13 @@ from urllib.parse import quote
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
+from app.sdk.config import settings
 from app.sdk.logging import logger
 from app.sdk.plugin import _PluginBase
 from app.sdk.scheduler import add_plugin_once_job, remove_plugin_once_job
 
-from . import (btsources, cache, emby, imgsign, imgproxy, javdbauth, javdbweb, notify, paths, projection,
-               ptsquare, ranking, recipevault, scoring, subtitles, librarysubs)
+from . import (btsources, cache, emby, imgsign, imgproxy, javdbauth, javdbweb, mpdirs, mpsource, notify, paths,
+               projection, ptsquare, ranking, recipevault, scoring, subtitles, librarysubs)
 from .client import (JavdbClient, PreviewWebModeError, clear_auth_expired as clear_javdb_auth_expired, mask,
                      reset as reset_javdb_state)
 from .notify import CHANNELS, DEFAULT_SUBCHECK_CRON, PUSH_KINDS, Notifier, parse_cron
@@ -541,11 +542,119 @@ class AVHelperSelfUse(_PluginBase):
 
     def get_media_source(self) -> Optional[List[Dict[str, Any]]]:
         """注册插件提供的 JAVDB 媒体数据源。"""
-        return [{"name": "JAVDB", "media_source": "javdb", "media_types": ["电影"]}]
+        return [{"name": "JAVDB", "media_source": mpsource.SOURCE_ID, "media_types": ["电影"]}]
 
     def get_module(self) -> Optional[Dict[str, Any]]:
-        """胁持媒体识别：只接手 javdb 来源的番号识别。"""
-        return {"async_recognize_media": self._recognize_media}
+        """注册 MP 媒体模块钩子：只处理 javdb 来源，其它来源一律透传不劫持。"""
+        return {
+            "recognize_media": self._recognize_sync,
+            "async_recognize_media": self._recognize_media,
+            "search_medias": self._search_medias_sync,
+            "async_search_medias": self._search_medias,
+            "metadata_nfo": self._metadata_nfo,
+            "metadata_img": self._metadata_img,
+        }
+
+    @staticmethod
+    def _host_setting(name: str) -> str:
+        """读取宿主运行时配置（识别/搜索来源与插件优先开关）；不可用时返回空串。"""
+        try:
+            return str(getattr(settings, name, "") or "")
+        except Exception:
+            return ""
+
+    def _media_source_enabled(self, media_source: Any, attr: str) -> bool:
+        """请求级来源优先；未指定时看宿主配置是否包含 javdb。"""
+        try:
+            return mpsource.source_selected(media_source, self._host_setting(attr))
+        except Exception:
+            return False
+
+    def _mp_image_absolute(self, path: Any) -> str:
+        """把插件内相对图片地址转成宿主可回源下载的绝对地址。"""
+        url = str(path or "").strip()
+        if not url:
+            return ""
+        if url.startswith("http://") or url.startswith("https://"):
+            return url
+        try:
+            domain = settings.MP_DOMAIN(url)
+            if domain:
+                return str(domain)
+        except Exception:
+            pass
+        try:
+            port = getattr(settings, "NGINX_PORT", None) or getattr(settings, "PORT", None) or 3000
+            return f"http://127.0.0.1:{int(port)}{url if url.startswith('/') else '/' + url}"
+        except Exception:
+            return url
+
+    def _mp_proxy_image(self, raw_url: Any) -> str:
+        """MediaInfo 里的封面/头像走插件图片代理（浏览器同源相对地址）。"""
+        text = str(raw_url or "").strip()
+        if not text:
+            return ""
+        return self.image_url(text)
+
+    def _media_type_movie(self) -> Any:
+        try:
+            from app.schemas.types import MediaType
+            return MediaType.MOVIE
+        except Exception:
+            return None
+
+    def _media_source_javdb(self) -> Any:
+        try:
+            from app.schemas.types import MediaSource
+            return MediaSource(mpsource.SOURCE_ID)
+        except Exception:
+            return mpsource.SOURCE_ID
+
+    def _recognize_sync(
+        self,
+        meta: Any = None,
+        mtype: Any = None,
+        media_source: Any = None,
+        media_id: Any = None,
+        episode_group: Any = None,
+        cache: bool = True,
+        **kwargs: Any,
+    ) -> Any:
+        """JavDB 识别：只在来源选中 javdb 时响应，其它来源返回 None 交给宿主内置源。"""
+        if not self._media_source_enabled(media_source, "RECOGNIZE_SOURCE"):
+            return None
+        requested = str(media_id or "").strip()
+        number = mpsource.number_from_text(requested) or mpsource.number_from_text(mpsource.meta_keyword(meta))
+        lookup = number or requested
+        if not lookup:
+            return None
+        detail = self._cached(f"detail:{lookup}", TTL_DETAIL, lambda: self.cli().detail(lookup))
+        if not detail:
+            return None
+        try:
+            from app.sdk.media import MediaInfo
+
+            info = mpsource.build_mediainfo(
+                detail,
+                media_id=requested or number,
+                info_factory=MediaInfo,
+                movie_type=mtype if mtype is not None else self._media_type_movie(),
+                proxy_url=self._mp_proxy_image,
+                source=self._media_source_javdb(),
+            )
+            if info is None:
+                return None
+            try:
+                self.remember_actor(
+                    [str(getattr(info, "media_id", "") or lookup)],
+                    (getattr(info, "actors", None) or [{}])[0].get("name") or "",
+                )
+            except Exception:
+                pass
+            return info
+        except Exception as error:
+            logger.error(f"AVHelper 识别 {lookup} 失败：{type(error).__name__}")
+            return None
 
     async def _recognize_media(
         self,
@@ -553,44 +662,71 @@ class AVHelperSelfUse(_PluginBase):
         mtype: Any = None,
         media_source: Any = None,
         media_id: Any = None,
+        episode_group: Any = None,
+        cache: bool = True,
         **kwargs: Any,
     ) -> Any:
-        """番号识别钩子：仅处理 media_source == 'javdb' 的请求，其它一律返回 None。"""
-        if str(media_source or "") != "javdb" or not media_id:
-            return None
-        detail = await asyncio.to_thread(
-            self._cached,
-            f"detail:{media_id}",
-            TTL_DETAIL,
-            lambda: self.cli().detail(str(media_id)),
+        """异步识别钩子：转发到同步实现，避免在事件循环里阻塞 CLI。"""
+        return await asyncio.to_thread(
+            self._recognize_sync, meta=meta, mtype=mtype, media_source=media_source,
+            media_id=media_id, episode_group=episode_group, cache=cache, **kwargs,
         )
-        if not detail:
-            return None
+
+    def _search_medias_sync(self, meta: Any = None, media_source: Any = None, **kwargs: Any) -> List[Any]:
+        """JavDB 搜索：仅当来源选中 javdb 时返回候选，否则返回空表不污染内置搜索。"""
+        if not self._media_source_enabled(media_source, "SEARCH_SOURCE"):
+            return []
+        keyword = mpsource.number_from_text(mpsource.meta_keyword(meta)) or mpsource.meta_keyword(meta)
+        keyword = str(keyword or "").strip()
+        if not keyword:
+            return []
+        payload = self._cached(f"search:{keyword}", TTL_DETAIL, lambda: self.cli().search(keyword))
+        if not payload:
+            return []
         try:
             from app.sdk.media import MediaInfo
 
-            info = MediaInfo()
-            info.media_source = "javdb"
-            info.media_id = str(media_id)
-            title = str(detail.get("title") or detail.get("origin_title") or media_id)
-            info.title = title
-            info.original_title = str(detail.get("origin_title") or "")
-            info.year = str(detail.get("release_date") or "")[:4]
-            info.poster = self.image_url(detail.get("cover_url"))
-            info.overview = str(detail.get("summary") or "")
-            info.actors = [
-                {"name": a.get("name"), "avatar": self.image_url(a.get("avatar_url"))}
-                for a in (detail.get("actors") or [])
-                if isinstance(a, dict) and a.get("name")
-            ]
-            director = str(detail.get("director_name") or "").strip()
-            maker = str(detail.get("maker_name") or "").strip()
-            info.directors = [{"name": director}] if director else []
-            info.production_companies = [{"name": maker}] if maker else []
-            self.remember_actor([str(media_id)], (info.actors or [{}])[0].get("name") or "")
-            return info
+            return mpsource.search_results(
+                payload, info_factory=MediaInfo, movie_type=self._media_type_movie(),
+                proxy_url=self._mp_proxy_image, limit=20,
+            )
         except Exception as error:
-            logger.error(f"AVHelper 识别 {media_id} 失败：{error}")
+            logger.warning(f"AVHelper 搜索 {keyword} 结果映射失败：{type(error).__name__}")
+            return []
+
+    async def _search_medias(self, meta: Any = None, media_source: Any = None, **kwargs: Any) -> List[Any]:
+        return await asyncio.to_thread(self._search_medias_sync, meta=meta, media_source=media_source, **kwargs)
+
+    def _metadata_nfo(self, meta: Any = None, mediainfo: Any = None,
+                      season: Any = None, episode: Any = None, **kwargs: Any) -> Optional[str]:
+        """宿主刮削 NFO 钩子：只给 javdb 来源生成 NFO，其它来源返回 None。"""
+        try:
+            return mpsource.nfo_text(mediainfo, season=season, episode=episode)
+        except Exception as error:
+            logger.warning(f"AVHelper 生成 NFO 失败：{type(error).__name__}")
+            return None
+
+    def _metadata_img(self, mediainfo: Any = None, season: Any = None, episode: Any = None,
+                      **kwargs: Any) -> Optional[Dict[str, str]]:
+        """宿主刮削图片钩子：返回 poster.jpg / fanart.jpg 的绝对代理地址。"""
+        if mpsource.source_value(getattr(mediainfo, "media_source", None)) != mpsource.SOURCE_ID:
+            return None
+        try:
+            images = mpsource.image_map_from_info(mediainfo, url_builder=self._mp_image_absolute)
+            if images:
+                return images
+            media_id = str(getattr(mediainfo, "media_id", "") or "").strip()
+            if not media_id:
+                return None
+            detail = self._cached(f"detail:{media_id}", TTL_DETAIL, lambda: self.cli().detail(media_id))
+            if not detail:
+                return None
+            return mpsource.image_map(
+                detail,
+                url_builder=lambda raw: self._mp_image_absolute(self._mp_proxy_image(raw)),
+            )
+        except Exception as error:
+            logger.warning(f"AVHelper 获取图片失败：{type(error).__name__}")
             return None
 
     # ---------- 配置与页面 ----------
@@ -1050,6 +1186,17 @@ class AVHelperSelfUse(_PluginBase):
                 "summary": "全局默认规则",
             },
             {
+                "path": "/storage",
+                "endpoint": self.api_storage,
+                "methods": ["GET", "POST"],
+                "auth": "bear",
+                "summary": "MP 目录与 AV 存储绑定",
+                "description": (
+                    "GET 读取 MP「存储与目录」清单、当前绑定推导与整理设置；"
+                    "POST 保存目录选择、AV 子目录、高级路径覆盖与整理开关（只读宿主目录，不改 MP 配置）。"
+                ),
+            },
+            {
                 "path": "/tasks",
                 "endpoint": self.api_tasks,
                 "methods": ["GET"],
@@ -1480,6 +1627,27 @@ class AVHelperSelfUse(_PluginBase):
             )
         return self._scrape_service
 
+    def _organizer_binding(self) -> Dict[str, Any]:
+        """给整理器的 MP 目录绑定视图（派生值只在运行时叠加，不写回旧配置）。"""
+        rule = self.global_rule()
+        try:
+            org = self._organizer
+            stored = org.raw_settings() if org is not None and hasattr(org, "raw_settings") else {}
+        except Exception:
+            stored = {}
+        hints = self._storage_hints(rule, stored if isinstance(stored, dict) else {})
+        resolved = mpdirs.resolve_for_rule(rule, hint_paths=hints)
+        error = str(resolved.get("error") or "")
+        return {
+            "mode": resolved.get("mode", ""),
+            "error": error,
+            "errorMessage": mpdirs.error_message(error) if error else "",
+            "downloadDir": resolved.get("downloadDir", ""),
+            "libraryDir": resolved.get("libraryDir", ""),
+            "advanced": pick_bool(rule.get("advancedPaths"), False),
+            "public": mpdirs.public_binding(resolved),
+        }
+
     def organizer(self) -> Organizer:
         """本地整理队列门面（懒加载；复用 store 与刮削门面）。"""
         if self._organizer is None:
@@ -1488,6 +1656,7 @@ class AVHelperSelfUse(_PluginBase):
                 self.scrape_service(),
                 emby_refresh=self._refresh_emby_after_organize,
                 file_resolver=self._resolve_organize_download_files,
+                binding_provider=self._organizer_binding,
             )
         return self._organizer
 
@@ -3450,10 +3619,160 @@ class AVHelperSelfUse(_PluginBase):
         if request.method == "POST":
             payload = await self._json_body(request)
             patch = dict(payload.get("rule") or {})
-            rule = merge_rule({**self.global_rule(), **patch})
+            merged_input = {**self.global_rule(), **patch}
+            binding_keys = ("mpDirectory", "avDownloadSubdir", "avLibrarySubdir")
+            if any(key in patch for key in binding_keys):
+                try:
+                    mpdirs.validate_binding(mpdirs.rule_binding(merged_input))
+                except mpdirs.BindingError as error:
+                    return {"success": False, "message": str(error), "rule": self.global_rule()}
+            rule = merge_rule(merged_input)
+            if any(key in patch for key in binding_keys):
+                try:
+                    dirs = mpdirs.load_directories()
+                    hints = self._storage_hints(rule, self.organizer().raw_settings())
+                    resolved = mpdirs.resolve_for_rule(rule, directories=dirs, hint_paths=hints)
+                except Exception:
+                    resolved = {}
+                if resolved.get("mode") == "explicit" and resolved.get("error") and not pick_bool(
+                        rule.get("advancedPaths"), False):
+                    return {
+                        "success": False,
+                        "message": mpdirs.error_message(resolved.get("error")),
+                        "binding": mpdirs.public_binding(resolved),
+                        "rule": self.global_rule(),
+                    }
             await asyncio.to_thread(self.store.kv_set, GLOBAL_RULE_KEY, rule)
             return {"success": True, "rule": self.global_rule(), "message": "默认规则已保存"}
         return {"success": True, "rule": self.global_rule()}
+
+    def _storage_hints(self, rule: Dict[str, Any], stored_org: Dict[str, Any]) -> List[str]:
+        """自动匹配/推荐目录时使用的旧路径线索（不改变旧配置）。"""
+        hints: List[str] = []
+        for item in [rule.get("savePath")]:
+            text = str(item or "").strip()
+            if text and text not in hints:
+                hints.append(text)
+        if isinstance(stored_org, dict):
+            for item in [stored_org.get("library_dir"), *(stored_org.get("incoming_dirs") or [])]:
+                text = str(item or "").strip()
+                if text and text not in hints:
+                    hints.append(text)
+        return hints
+
+    def _storage_payload(self, *, rule: Optional[Dict[str, Any]] = None,
+                         dirs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """存储与目录页/API 的统一返回：MP 目录清单 + 绑定推导 + 整理设置摘要。"""
+        rule = rule if isinstance(rule, dict) else self.global_rule()
+        dirs = dirs if isinstance(dirs, list) else mpdirs.load_directories()
+        organizer = self.organizer()
+        try:
+            stored_org = organizer.raw_settings()
+        except Exception:
+            stored_org = organizer.settings()
+        try:
+            effective_org = organizer.settings()
+        except Exception:
+            effective_org = stored_org
+        hints = self._storage_hints(rule, stored_org)
+        resolved = mpdirs.resolve_for_rule(rule, directories=dirs, hint_paths=hints)
+        recommended = mpdirs.resolve_for_rule(
+            {
+                "mpDirectory": "auto",
+                "avDownloadSubdir": rule.get("avDownloadSubdir"),
+                "avLibrarySubdir": rule.get("avLibrarySubdir"),
+            },
+            directories=dirs,
+            hint_paths=hints,
+        )
+        org_keys = ("enabled", "auto_from_downloads", "library_dir", "incoming_dirs", "incomplete_dirs",
+                    "mode", "move_enabled", "cross_device_policy")
+        return {
+            "success": True,
+            "directories": mpdirs.directory_options(dirs),
+            "binding": mpdirs.public_binding(resolved),
+            "recommended": mpdirs.public_binding(recommended),
+            "rule": {key: rule.get(key) for key in (
+                "savePath", "mpDirectory", "avDownloadSubdir", "avLibrarySubdir", "advancedPaths")},
+            "organizer": {
+                "stored": {key: stored_org.get(key) for key in org_keys},
+                "effective": {key: effective_org.get(key) for key in org_keys},
+            },
+            "mediaSource": {
+                "id": mpsource.SOURCE_ID,
+                "name": "JAVDB",
+                "registered": True,
+                "recognizeSource": self._host_setting("RECOGNIZE_SOURCE"),
+                "searchSource": self._host_setting("SEARCH_SOURCE"),
+                "scrapSource": self._host_setting("SCRAP_SOURCE"),
+                "pluginFirst": pick_bool(self._host_setting("RECOGNIZE_PLUGIN_FIRST"), False),
+            },
+        }
+
+    async def api_storage(self, request: Request) -> Dict[str, Any]:
+        """存储与目录：GET 读取；POST 保存 MP 目录绑定、高级覆盖与整理开关。"""
+        if str(getattr(request, "method", "GET") or "GET").upper() == "POST":
+            payload = await self._json_body(request)
+            current = self.global_rule()
+
+            def pick(camel: str, snake: str, default: Any) -> Any:
+                """只覆盖请求里出现的字段；部分提交不会重置已有绑定。"""
+                if camel in payload:
+                    return payload.get(camel)
+                if snake in payload:
+                    return payload.get(snake)
+                return default
+
+            raw_binding = {
+                "mp_directory": pick("mpDirectory", "mp_directory", current.get("mpDirectory", "auto")),
+                "av_download_subdir": pick(
+                    "avDownloadSubdir", "av_download_subdir",
+                    current.get("avDownloadSubdir", mpdirs.DEFAULT_DOWNLOAD_SUBDIR)),
+                "av_library_subdir": pick(
+                    "avLibrarySubdir", "av_library_subdir",
+                    current.get("avLibrarySubdir", mpdirs.DEFAULT_LIBRARY_SUBDIR)),
+            }
+            try:
+                binding_cfg = mpdirs.validate_binding(raw_binding)
+            except mpdirs.BindingError as error:
+                return {"success": False, "message": str(error)}
+            rule_patch: Dict[str, Any] = {
+                "mpDirectory": binding_cfg["mp_directory"],
+                "avDownloadSubdir": binding_cfg["av_download_subdir"],
+                "avLibrarySubdir": binding_cfg["av_library_subdir"],
+            }
+            if "advancedPaths" in payload or "advanced_paths" in payload:
+                rule_patch["advancedPaths"] = pick_bool(
+                    payload.get("advancedPaths", payload.get("advanced_paths")), False)
+            if "savePath" in payload or "save_path" in payload:
+                rule_patch["savePath"] = str(payload.get("savePath", payload.get("save_path")) or "").strip()
+            dirs = mpdirs.load_directories()
+            candidate = merge_rule({**self.global_rule(), **rule_patch})
+            hints = self._storage_hints(candidate, self.organizer().raw_settings())
+            resolved = mpdirs.resolve_for_rule(candidate, directories=dirs, hint_paths=hints)
+            advanced = pick_bool(candidate.get("advancedPaths"), False)
+            if resolved.get("mode") == "explicit" and resolved.get("error") and not advanced:
+                return {
+                    "success": False,
+                    "message": mpdirs.error_message(resolved.get("error")),
+                    "binding": mpdirs.public_binding(resolved),
+                }
+            organizer_patch = payload.get("organizer") if isinstance(payload.get("organizer"), dict) else {}
+            allowed_org = {"enabled", "auto_from_downloads", "library_dir", "incoming_dirs", "incomplete_dirs"}
+            patch_org = {key: organizer_patch.get(key) for key in allowed_org if key in organizer_patch}
+            try:
+                if patch_org:
+                    await asyncio.to_thread(self.organizer().save_settings, patch_org)
+                await asyncio.to_thread(self.store.kv_set, GLOBAL_RULE_KEY, candidate)
+            except ValueError as error:
+                return {"success": False, "message": str(error)}
+            except Exception as error:
+                logger.warning(f"AVHelper 保存存储设置失败：{type(error).__name__}")
+                return {"success": False, "message": "保存存储设置失败，请查看日志"}
+            result = await asyncio.to_thread(self._storage_payload, rule=candidate, dirs=dirs)
+            result["message"] = "存储与目录设置已保存"
+            return result
+        return await asyncio.to_thread(self._storage_payload)
 
     async def api_subtitles_options(self) -> Dict[str, Any]:
         return {"success": True, "data": await asyncio.to_thread(subtitles.options, self._subtitle_config, chain=self.chain)}
@@ -3920,15 +4239,35 @@ class AVHelperSelfUse(_PluginBase):
         return await asyncio.to_thread(self.scrape_service().probe_source, source, number)
 
     async def api_scrape_write(self, request: Request) -> Dict[str, Any]:
-        """刮削并落盘：POST {number, fresh?, options?}；目标根只取配置的 output_dir。"""
+        """刮削并落盘：POST {number, fresh?, options?}；绑定 MP 目录时写到推导库目录。"""
         payload = await self._json_body(request)
         number = str(payload.get("number") or payload.get("code") or "").strip()
         if not number:
             return {"success": False, "error": "missing_number", "message": "缺少番号"}
         fresh = bool(pick_bool(payload.get("fresh"), False))
         options = payload.get("options") if isinstance(payload.get("options"), dict) else None
+        rule = self.global_rule()
+        try:
+            stored_org = self.organizer().raw_settings()
+        except Exception:
+            stored_org = {}
+        binding = mpdirs.resolve_for_rule(rule, hint_paths=self._storage_hints(rule, stored_org))
+        advanced = pick_bool(rule.get("advancedPaths"), False)
+        override: Optional[str] = None
+        if binding.get("mode") == "explicit" and not advanced:
+            if binding.get("error"):
+                return {"success": False, "error": "mp_directory_invalid",
+                        "message": mpdirs.error_message(binding.get("error"))}
+            override = str(binding.get("libraryDir") or "").strip() or None
+        if override is None:
+            try:
+                scrape_out = str(self.scrape_service().settings().get("output_dir") or "").strip()
+            except Exception:
+                scrape_out = ""
+            if not scrape_out and binding.get("libraryDir") and not binding.get("error"):
+                override = str(binding.get("libraryDir") or "").strip() or None
         return await asyncio.to_thread(
-            self.scrape_service().write_metadata, number, fresh=fresh, options=options,
+            self.scrape_service().write_metadata, number, fresh=fresh, options=options, output_dir=override,
         )
 
     async def api_organize_settings(self, request: Request) -> Dict[str, Any]:

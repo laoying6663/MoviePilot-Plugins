@@ -29,6 +29,7 @@ from app.sdk.network import SitesHelper
 
 from . import btsources
 from . import emby
+from . import mpdirs
 from . import scoring, versioning
 from .client import is_auth_error
 from .projection import pick_bool
@@ -63,6 +64,12 @@ DEFAULT_RULE: Dict[str, Any] = {
     "maxPerDay": 6,
     "minIntervalMin": 240,
     "savePath": "",
+    # MP 目录绑定（v1.5.0）：auto=仅推荐（保持旧路径）；显式目录才切换推导；
+    # 旧 savePath 保留，advancedPaths=true 时旧路径重新覆盖推导。
+    "mpDirectory": "auto",
+    "avDownloadSubdir": "成人",
+    "avLibrarySubdir": "AV",
+    "advancedPaths": False,
     "category": "avi",
     "downloader": "",
 }
@@ -311,6 +318,17 @@ def merge_rule(rule: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                               POLICY_MAX_PER_DAY)
     merged["minIntervalMin"] = max(_int_or(merged.get("minIntervalMin"), POLICY_MIN_INTERVAL_MIN),
                                    POLICY_MIN_INTERVAL_MIN)
+    # MP 目录绑定字段：子目录非法时回退默认（不阻塞保存），advancedPaths 归一成布尔。
+    try:
+        binding = mpdirs.normalize_binding(mpdirs.rule_binding(merged))
+        merged["mpDirectory"] = binding["mp_directory"]
+        merged["avDownloadSubdir"] = binding["av_download_subdir"]
+        merged["avLibrarySubdir"] = binding["av_library_subdir"]
+    except Exception:
+        merged["mpDirectory"] = "auto"
+        merged["avDownloadSubdir"] = mpdirs.DEFAULT_DOWNLOAD_SUBDIR
+        merged["avLibrarySubdir"] = mpdirs.DEFAULT_LIBRARY_SUBDIR
+    merged["advancedPaths"] = pick_bool(merged.get("advancedPaths"), False)
     return merged
 
 
@@ -330,7 +348,8 @@ def _choice_text(value: Any) -> Optional[str]:
 
 
 def resolve_delivery(rule: Optional[Dict[str, Any]] = None,
-                     override: Optional[Dict[str, Any]] = None
+                     override: Optional[Dict[str, Any]] = None,
+                     storage: Optional[Dict[str, Any]] = None
                      ) -> Tuple[Optional[Path], Optional[str], Optional[str], str, str]:
     """算出一次投递真正要交给 `chain.download` 的东西（四条下载链共用这一处）。
 
@@ -357,7 +376,8 @@ def resolve_delivery(rule: Optional[Dict[str, Any]] = None,
 
     save_path_str = _choice_text(over.get("savePath"))
     if save_path_str is None:
-        save_path_str = str(merged.get("savePath") or DEFAULT_SAVE_PATH).strip()
+        # 显式 MP 目录绑定且未开启高级覆盖时用推导目录；绑定失效抛 BindingError 由调用方转成明确失败。
+        save_path_str = mpdirs.resolve_save_path(merged, None, storage)
 
     category_str = _choice_text(over.get("category"))
     if category_str is None:
@@ -1143,6 +1163,27 @@ class TaskEngine:
             tid=tid, wash_mode=wash_mode, image_base=image_base, delivery=delivery,
         )
 
+    def _storage_resolution(self, rule: Dict[str, Any]) -> Dict[str, Any]:
+        """解析 MP 目录绑定（只读宿主目录配置；读取失败按旧路径处理，不抛异常）。"""
+        hints: List[str] = []
+        save_path = str((rule or {}).get("savePath") or "").strip()
+        if save_path:
+            hints.append(save_path)
+        try:
+            stored = self.store.kv_get("organize_settings", {}) or {}
+        except Exception:
+            stored = {}
+        if isinstance(stored, dict):
+            for item in [stored.get("library_dir"), *(stored.get("incoming_dirs") or [])]:
+                text = str(item or "").strip()
+                if text and text not in hints:
+                    hints.append(text)
+        try:
+            return mpdirs.resolve_for_rule(rule, hint_paths=hints)
+        except Exception as error:
+            logger.warning(f"AVHelper 解析 MP 目录绑定失败（按旧路径处理）：{type(error).__name__}")
+            return {"mode": "off", "error": "", "downloadDir": "", "libraryDir": "", "selected": None}
+
     def _send_candidate(self, cand: Dict[str, Any], context: Dict[str, Any], rule: Dict[str, Any],
                         *, tid: str = "", wash_mode: str = "", image_base: str = "",
                         delivery: Optional[Dict[str, Any]] = None, magnet: bool = False
@@ -1169,8 +1210,13 @@ class TaskEngine:
                     continue
                 if row.get("resourceKey") == key or (digest and str(row.get("hash")).lower() == digest):
                     return {"ok": False, "notice": None, "message": "该资源已在下载队列中"}
+            storage = self._storage_resolution(rule)
+            try:
+                resolved = resolve_delivery(rule, delivery, storage)
+            except mpdirs.BindingError as error:
+                return {"ok": False, "notice": None, "message": str(error)}
             wash = {} if magnet else self._prepare_wash(number, wash_mode)
-            pushed = self._resolve_and_download(cand, rule, delivery=delivery)
+            pushed = self._resolve_and_download(cand, rule, delivery=delivery, resolved=resolved)
             if not pushed.get("ok"):
                 if pushed.get("receipt") == "unknown" and tid:
                     self.store.kv_update("unverified_tasks", lambda prev: {**(prev or {}), tid: key})
@@ -1192,7 +1238,7 @@ class TaskEngine:
                     thumb=str(context.get("thumb") or ""), rule=rule,
                     torrent_hash=pushed["hash"], downloader_name=pushed["downloader"],
                     message=pushed["message"], wash=wash, image_base=image_base,
-                    delivery=delivery, resource_key=key, notify=not magnet, task_id=tid,
+                    delivery=delivery, resolved=resolved, resource_key=key, notify=not magnet, task_id=tid,
                 )
             except Exception as error:
                 logger.error(f"AVHelper 下载已受理，记录异常（{number}）：{error}")
@@ -1248,7 +1294,8 @@ class TaskEngine:
         return {**source, "_proxy": str(getattr(self.plugin, "_proxy", "") or "")}
 
     def _resolve_and_download(self, cand: Dict[str, Any], rule: Dict[str, Any],
-                              delivery: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                              delivery: Optional[Dict[str, Any]] = None,
+                              resolved: Optional[Tuple[Any, ...]] = None) -> Dict[str, Any]:
         """换票 + 推给下载器。成功时返回 `{ok, hash, downloader, message}`。
 
         两段式 enclosure（馒头换票 / 肉丝详情）必须先在插件侧换成种子字节：
@@ -1257,8 +1304,10 @@ class TaskEngine:
         `delivery` 是**这一次**的投递覆盖（下载器 / 保存目录 / 分类），优先级高于 `rule`；
         目录与分类的归一全在 `resolve_delivery()` 一处，四条下载链都走它。
         """
-        download_dir, category_arg, downloader_arg, _save, _category = resolve_delivery(
-            rule, delivery)
+        if resolved is None:
+            storage = self._storage_resolution(rule)
+            resolved = resolve_delivery(rule, delivery, storage)
+        download_dir, category_arg, downloader_arg, _save, _category = resolved
         content = str(cand.get("_enclosure") or "")
         if not content and cand.get("src") == "BT" and cand.get("hash"):
             content = f"magnet:?xt=urn:btih:{cand['hash']}"
@@ -1361,14 +1410,18 @@ class TaskEngine:
                          message: str, wash: Dict[str, Any],
                          resource_key: str, notify: bool, task_id: str = "",
                          image_base: str = "",
-                         delivery: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                         delivery: Optional[Dict[str, Any]] = None,
+                         resolved: Optional[Tuple[Any, ...]] = None) -> Dict[str, Any]:
         """下载器已接受之后的收尾：写下载队列、写台账、发开始下载通知。
 
         队列行与台账 `path` 存的是**实际生效的**保存目录与分类（空串就存空串）——
         `_media_roots(entry)` 的洗版删旧白名单直接读 `entry["savePath"]`，存错了就会
         把用户自定义目录里的旧版本当成越界路径跳过。归一仍然只走 `resolve_delivery()`。
         """
-        _dir, _arg, _downloader, save_path, category = resolve_delivery(rule, delivery)
+        if resolved is None:
+            storage = self._storage_resolution(rule)
+            resolved = resolve_delivery(rule, delivery, storage)
+        _dir, _arg, _downloader, save_path, category = resolved
         if number and not thumb:
             try:
                 thumb = self.plugin.thumbs_of([number]).get(number, "")

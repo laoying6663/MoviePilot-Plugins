@@ -362,6 +362,7 @@ class Organizer:
                  link_func: Optional[Callable[[Any, Any], None]] = None,
                  blocked_provider: Optional[Callable[[], Dict[str, Any]]] = None,
                  file_resolver: Optional[Callable[[Dict[str, Any]], Any]] = None,
+                 binding_provider: Optional[Callable[[], Dict[str, Any]]] = None,
                  now: Optional[Callable[[], float]] = None, logger_obj: Any = None):
         self.store = store
         self.scraper = scraper
@@ -370,13 +371,15 @@ class Organizer:
         self._link = link_func or os.link
         self._blocked_provider = blocked_provider
         self._file_resolver = file_resolver
+        self._binding_provider = binding_provider
         self._now = now or time.time
         self._logger = logger_obj or logger
         self._lock = threading.Lock()
 
     # ---------- settings ----------
 
-    def settings(self) -> Dict[str, Any]:
+    def raw_settings(self) -> Dict[str, Any]:
+        """存储在插件 kv 里的原始整理设置（不含 MP 目录派生覆盖）。"""
         raw = None
         try:
             raw = self.store.kv_get(ORGANIZE_SETTINGS_KEY, None)
@@ -388,22 +391,75 @@ class Organizer:
             self._warn("整理设置非法，回退默认值：%s" % scrub_secrets(error)[:160])
             return dict(DEFAULT_ORGANIZE_SETTINGS)
 
+    def _binding_info(self) -> Dict[str, Any]:
+        provider = self._binding_provider
+        if not callable(provider):
+            return {}
+        try:
+            info = provider()
+        except Exception as error:
+            self._warn("读取 MP 目录绑定失败：%s" % scrub_secrets(type(error).__name__))
+            return {}
+        return info if isinstance(info, dict) else {}
+
+    def _binding_error(self) -> str:
+        """显式 MP 目录绑定失效时返回可读原因（高级覆盖且旧路径可用时不阻塞）。"""
+        info = self._binding_info()
+        if str(info.get("mode") or "") != "explicit":
+            return ""
+        error = str(info.get("error") or "")
+        if not error:
+            return ""
+        if info.get("advanced"):
+            stored = self.raw_settings()
+            if stored.get("library_dir") or stored.get("incoming_dirs"):
+                return ""
+        return str(info.get("errorMessage") or error)
+
+    def settings(self) -> Dict[str, Any]:
+        """生效整理设置：显式 MP 目录绑定时用派生下载/整理目录，其余沿用存储设置。
+
+        派生值只在运行时叠加，不写回 kv；save_settings 永远基于 raw_settings 合并。
+        """
+        stored = self.raw_settings()
+        info = self._binding_info()
+        if str(info.get("mode") or "") != "explicit":
+            return stored
+        advanced = bool(info.get("advanced"))
+        error = str(info.get("error") or "")
+        download_dir = str(info.get("downloadDir") or "").strip()
+        library_dir = str(info.get("libraryDir") or "").strip()
+        effective = dict(stored)
+        if advanced:
+            if not effective.get("library_dir") and not error and library_dir:
+                effective["library_dir"] = library_dir
+            if not effective.get("incoming_dirs") and not error and download_dir:
+                effective["incoming_dirs"] = [download_dir]
+            return effective
+        if error:
+            return stored
+        if library_dir:
+            effective["library_dir"] = library_dir
+        if download_dir:
+            effective["incoming_dirs"] = [download_dir]
+        return effective
+
     def save_settings(self, patch: Any) -> Dict[str, Any]:
         if not isinstance(patch, dict):
             raise ConfigError("整理设置必须是 JSON 对象")
-        base = self.settings()
+        base = self.raw_settings()
         merged = dict(base)
         for key in DEFAULT_ORGANIZE_SETTINGS:
             if key in patch:
                 merged[key] = patch[key]
         normalized = normalize_organize_settings(merged)
         self.store.kv_set(ORGANIZE_SETTINGS_KEY, normalized)
-        return normalized
+        return self.settings()
 
     def reset_settings(self) -> Dict[str, Any]:
         normalized = normalize_organize_settings({})
         self.store.kv_set(ORGANIZE_SETTINGS_KEY, normalized)
-        return normalized
+        return self.settings()
 
     # ---------- observations ----------
 
@@ -512,6 +568,9 @@ class Organizer:
         settings = self.settings()
         if not settings["enabled"]:
             return {"success": False, "error": "disabled", "message": "整理核心未启用"}
+        binding_error = self._binding_error()
+        if binding_error:
+            return {"success": False, "error": "mp_directory_invalid", "message": binding_error}
         now = float(now if now is not None else self._now())
         scanned = detect.scan_video_files(settings["incoming_dirs"], settings["incomplete_dirs"])
         observations = self._observations()
@@ -590,6 +649,9 @@ class Organizer:
         now = float(now if now is not None else self._now())
         if not settings["enabled"]:
             return {"queued": False, "error": "disabled", "message": "整理核心未启用"}
+        binding_error = self._binding_error()
+        if binding_error:
+            return {"queued": False, "error": "mp_directory_invalid", "message": binding_error}
         raw = str(path or "").strip()
         if not raw:
             return {"queued": False, "error": "missing_path", "message": "缺少源文件路径"}
@@ -668,6 +730,9 @@ class Organizer:
             return {"queued": False, "reason": "invalid_entry"}
         if not settings["enabled"]:
             return {"queued": False, "reason": "disabled"}
+        binding_error = self._binding_error()
+        if binding_error:
+            return {"queued": False, "reason": "mp_directory_invalid", "message": binding_error}
         if not settings.get("auto_from_downloads"):
             return {"queued": False, "reason": "auto_disabled"}
         wash_mode = str(entry.get("wash_mode") or "").strip().lower()
@@ -770,6 +835,9 @@ class Organizer:
             settings = self.settings()
             if not settings["enabled"]:
                 return {"success": False, "error": "disabled", "message": "整理核心未启用", "processed": 0}
+            binding_error = self._binding_error()
+            if binding_error:
+                return {"success": False, "error": "mp_directory_invalid", "message": binding_error, "processed": 0}
             if not settings["library_dir"] and not settings["incoming_dirs"]:
                 return {"success": True, "processed": 0, "results": []}
             results: List[Dict[str, Any]] = []
@@ -860,6 +928,9 @@ class Organizer:
 
     def _execute(self, job: Dict[str, Any], settings: Dict[str, Any], now: float) -> Dict[str, Any]:
         job_id = str(job["id"])
+        binding_error = self._binding_error()
+        if binding_error:
+            return self._stop_job(job, "failed", "mp_directory_invalid", now, {"message": binding_error})
         source = Path(str(job["source_path"]))
         snapshot = job.get("config_snapshot") if isinstance(job.get("config_snapshot"), dict) else {}
         signal = snapshot.get("signal") if isinstance(snapshot.get("signal"), dict) else {}
@@ -1559,9 +1630,11 @@ class Organizer:
         except Exception:
             ledger_count = 0
         pending = sum(int(counts.get(key, 0)) for key in ("queued", "waiting", "ready", "running"))
+        info = self._binding_info()
         return {
             "success": True,
             "settings": settings,
+            "binding": info.get("public") if isinstance(info.get("public"), dict) else None,
             "counts": counts,
             "pending": pending,
             "ledgerCount": ledger_count,

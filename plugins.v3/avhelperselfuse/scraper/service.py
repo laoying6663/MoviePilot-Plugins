@@ -166,19 +166,27 @@ class ScraperService:
         return result
 
     def write_metadata(self, number: Any, *, fresh: bool = False,
-                       options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """刮削后写到配置的 ``output_dir/<展示番号>/``；API 不接受任意目标路径。"""
+                       options: Optional[Dict[str, Any]] = None,
+                       output_dir: Optional[str] = None) -> Dict[str, Any]:
+        """刮削后写到 ``output_dir/<展示番号>/``。
+
+        ``output_dir`` 只由插件内部按 MoviePilot 目录绑定推导后传入，API 不接受任意目标路径；
+        未传入时沿用刮削设置里的手动 ``output_dir``。
+        """
         settings = self.settings()
         if not settings.get("enabled", True):
             return {"success": False, "error": "disabled", "message": "刮削核心未启用，请先在刮削设置中开启"}
-        output_dir = str(settings.get("output_dir") or "").strip()
+        output_dir = str(output_dir or settings.get("output_dir") or "").strip()
         if not output_dir:
             return {
                 "success": False,
                 "error": "output_dir_required",
-                "message": "请先在刮削设置中配置 output_dir（绝对路径），API 才允许落盘",
+                "message": "请先在「存储与目录」绑定 MoviePilot 目录，或在刮削设置中配置 output_dir（绝对路径）",
                 "number": str(number or ""),
             }
+        target_path = Path(output_dir).expanduser()
+        if not target_path.is_absolute() or ".." in target_path.parts:
+            return {"success": False, "error": "invalid_output_dir", "message": "output_dir 必须是绝对路径且不能包含 .."}
         if options is not None and not isinstance(options, dict):
             return {"success": False, "error": "invalid_options", "message": "落盘选项必须是 JSON 对象"}
         base = {
@@ -208,7 +216,7 @@ class ScraperService:
         parsed = numbers.parse_number(scraped.get("number"))
         if not parsed.matched:
             return {"success": False, "error": "invalid_number", "message": "番号无法识别，未落盘"}
-        target_dir = Path(output_dir) / parsed.display_number
+        target_dir = target_path / parsed.display_number
         writer_obj = writer.MetadataWriter(self._http_client(settings))
         written = writer_obj.write(scraped["meta"], target_dir, stem=parsed.display_number, options=opts)
         result = dict(written)

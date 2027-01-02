@@ -154,7 +154,8 @@ def _add(parent: ET.Element, tag: str, text: Any) -> Optional[ET.Element]:
 
 
 def build_nfo(meta: Dict[str, Any], *, poster_name: str = "",
-              extrafanart_names: Iterable[str] = ()) -> bytes:
+              extrafanart_names: Iterable[str] = (),
+              uniqueid: str = "", uniqueid_type: str = "") -> bytes:
     """生成通用 movie NFO（UTF-8、标准 XML 转义），返回完整字节。"""
     if not isinstance(meta, dict):
         raise WriterError("元数据无效")
@@ -176,6 +177,9 @@ def build_nfo(meta: Dict[str, Any], *, poster_name: str = "",
 
     root = ET.Element("movie")
     _add(root, "title", title)
+    if uniqueid:
+        node = ET.SubElement(root, "uniqueid", {"type": clean_line(uniqueid_type, 64) or "javdb", "default": "true"})
+        node.text = _xml_safe(clean_line(uniqueid, 128))
     if original and original != title:
         _add(root, "originaltitle", original)
     _add(root, "sorttitle", title)
