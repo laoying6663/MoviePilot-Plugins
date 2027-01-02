@@ -1638,12 +1638,17 @@ class AVHelperSelfUse(_PluginBase):
         hints = self._storage_hints(rule, stored if isinstance(stored, dict) else {})
         resolved = mpdirs.resolve_for_rule(rule, hint_paths=hints)
         error = str(resolved.get("error") or "")
+        try:
+            effective_save = mpdirs.resolve_save_path(rule, None, resolved)
+        except mpdirs.BindingError:
+            effective_save = ""
         return {
             "mode": resolved.get("mode", ""),
             "error": error,
             "errorMessage": mpdirs.error_message(error) if error else "",
             "downloadDir": resolved.get("downloadDir", ""),
             "libraryDir": resolved.get("libraryDir", ""),
+            "effectiveSavePath": effective_save,
             "advanced": pick_bool(rule.get("advancedPaths"), False),
             "public": mpdirs.public_binding(resolved),
         }

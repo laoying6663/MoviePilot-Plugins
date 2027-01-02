@@ -20,6 +20,7 @@ from .organize_config import (
     DEFAULT_ORGANIZE_SETTINGS,
     ORGANIZE_SETTINGS_KEY,
     normalize_organize_settings,
+    paths_overlap,
     validate_absolute_path,
 )
 from .planner import PlanError
@@ -423,13 +424,32 @@ class Organizer:
         """
         stored = self.raw_settings()
         info = self._binding_info()
-        if str(info.get("mode") or "") != "explicit":
-            return stored
-        advanced = bool(info.get("advanced"))
+        mode = str(info.get("mode") or "")
         error = str(info.get("error") or "")
         download_dir = str(info.get("downloadDir") or "").strip()
         library_dir = str(info.get("libraryDir") or "").strip()
         effective = dict(stored)
+        if mode == "auto" and not error:
+            # 自动匹配仅补空：已有旧整理路径保持旧行为，新装/未配置时才用推荐目录。
+            # 收件目录优先采用本次下载实际生效的保存路径（旧 savePath 仍生效时与之一致）。
+            effective_download = str(info.get("effectiveSavePath") or download_dir or "").strip()
+            add_library = not effective.get("library_dir") and bool(library_dir)
+            add_incoming = not effective.get("incoming_dirs") and bool(effective_download)
+            candidate_incoming = list(effective.get("incoming_dirs") or [])
+            if add_incoming:
+                candidate_incoming = [effective_download]
+            candidate_library = library_dir if add_library else str(effective.get("library_dir") or "")
+            overlap = bool(candidate_library) and any(
+                paths_overlap(item, candidate_library) for item in candidate_incoming
+            )
+            if add_library and not overlap:
+                effective["library_dir"] = library_dir
+            if add_incoming and not overlap:
+                effective["incoming_dirs"] = [effective_download]
+            return effective
+        if mode != "explicit":
+            return stored
+        advanced = bool(info.get("advanced"))
         if advanced:
             if not effective.get("library_dir") and not error and library_dir:
                 effective["library_dir"] = library_dir

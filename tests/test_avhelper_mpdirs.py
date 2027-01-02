@@ -1,6 +1,7 @@
 """AVHelper v1.5.0：MP 目录绑定与 JavDB 媒体源桥接离线单测（不访问网络/宿主）。"""
 from __future__ import annotations
 
+import ast
 import importlib
 import sys
 import types
@@ -172,6 +173,52 @@ def test_organizer_overlay_does_not_overwrite_legacy_settings(mp, tmp_path):
         store.close()
 
 
+def test_organizer_auto_mode_fills_missing_with_effective_save_path(mp, tmp_path):
+    store = mp.store.Store(db_path=tmp_path / "avhelper.db")
+    store.init()
+    try:
+        legacy_in = str(tmp_path / "legacy" / "成人")
+        derived_in = str(tmp_path / "download" / "成人")
+        derived_lib = str(tmp_path / "link" / "AV")
+        binding = {
+            "mode": "auto", "error": "", "errorMessage": "", "advanced": False,
+            "downloadDir": derived_in, "libraryDir": derived_lib,
+            "effectiveSavePath": legacy_in,
+            "public": {"mode": "auto"},
+        }
+        org = mp.organizer.Organizer(
+            store, SimpleNamespace(), binding_provider=lambda: binding,
+            file_resolver=lambda entry: [],
+        )
+        # 新装/未配置：自动匹配补空，收件目录采用实际生效的下载保存路径
+        org.save_settings({
+            "enabled": True, "auto_from_downloads": False,
+            "incoming_dirs": [], "incomplete_dirs": [], "library_dir": "",
+            "mode": "hardlink", "move_enabled": False,
+            "cross_device_policy": "fail", "settle_seconds": 1, "grace_seconds": 60,
+        })
+        effective = org.settings()
+        assert effective["incoming_dirs"] == [legacy_in]
+        assert effective["library_dir"] == derived_lib
+        raw = org.raw_settings()
+        assert raw["incoming_dirs"] == [] and raw["library_dir"] == ""
+
+        # 已有旧整理路径：自动匹配只推荐，不覆盖旧配置
+        old_lib = str(tmp_path / "old-link" / "AV")
+        org.save_settings({"incoming_dirs": [legacy_in], "library_dir": old_lib})
+        kept = org.settings()
+        assert kept["incoming_dirs"] == [legacy_in]
+        assert kept["library_dir"] == old_lib
+
+        # 推导目录与收件目录重叠时不补空，避免下载与整理目录重叠
+        org.save_settings({"incoming_dirs": [], "library_dir": ""})
+        binding["effectiveSavePath"] = derived_lib
+        overlap = org.settings()
+        assert overlap["incoming_dirs"] == [] and overlap["library_dir"] == ""
+    finally:
+        store.close()
+
+
 class _FakeInfo:
     def __init__(self):
         self.media_source = None
@@ -282,3 +329,48 @@ def test_image_map_and_plugin_image_url(mp):
                                        preferred=lambda raw: "https://img.example/b.jpg")
     assert url == ("https://mp.example.test/api/v1/plugin/AVHelperSelfUse/img?url="
                    + quote("https://img.example/b.jpg", safe=""))
+
+
+def test_get_module_and_media_source_declaration(mp):
+    """get_module 注册的钩子必须指向类里真实存在的方法；get_media_source 注册 javdb。"""
+    source = (PLUGIN_ROOT / "__init__.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    cls = next(node for node in tree.body
+               if isinstance(node, ast.ClassDef) and node.name == "AVHelperSelfUse")
+    methods = {node.name for node in cls.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+    def returned(node: ast.FunctionDef) -> ast.AST:
+        return next(item.value for item in ast.walk(node)
+                    if isinstance(item, ast.Return) and item.value is not None)
+
+    get_module = next(node for node in cls.body
+                      if isinstance(node, ast.FunctionDef) and node.name == "get_module")
+    mapping = returned(get_module)
+    assert isinstance(mapping, ast.Dict)
+    registered = {}
+    for key, value in zip(mapping.keys, mapping.values):
+        assert isinstance(key, ast.Constant) and isinstance(key.value, str)
+        assert isinstance(value, ast.Attribute) and isinstance(value.value, ast.Name)
+        assert value.value.id == "self"
+        assert value.attr in methods, f"get_module 引用了未定义的方法 {value.attr}"
+        registered[key.value] = value.attr
+    assert registered == {
+        "recognize_media": "_recognize_sync",
+        "async_recognize_media": "_recognize_media",
+        "search_medias": "_search_medias_sync",
+        "async_search_medias": "_search_medias",
+        "metadata_nfo": "_metadata_nfo",
+        "metadata_img": "_metadata_img",
+    }
+
+    get_media_source = next(node for node in cls.body
+                            if isinstance(node, ast.FunctionDef) and node.name == "get_media_source")
+    declared = returned(get_media_source)
+    assert isinstance(declared, ast.List) and len(declared.elts) == 1
+    entry = declared.elts[0]
+    assert isinstance(entry, ast.Dict)
+    fields = {key.value: value for key, value in zip(entry.keys, entry.values)
+              if isinstance(key, ast.Constant)}
+    assert mp.mpsource.SOURCE_ID == "javdb"
+    assert ast.unparse(fields["media_source"]) == "mpsource.SOURCE_ID"
+    assert [item.value for item in fields["media_types"].elts] == ["电影"]
