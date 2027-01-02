@@ -65,14 +65,8 @@ def is_video_name(name: Any) -> bool:
     return Path(str(name or "")).suffix.lower() in VIDEO_EXTENSIONS
 
 
-def file_identity(path: Any) -> Optional[Dict[str, int]]:
-    """文件身份（不跟随符号链接的目标）；失败返回 None。"""
-    try:
-        stat = os.stat(path, follow_symlinks=False)
-    except OSError:
-        return None
-    if not os.path.isfile(path) or os.path.islink(path):
-        return None
+def identity_from_stat(stat: Any) -> Dict[str, int]:
+    """从 stat/fstat 结果构造文件身份（用于从实际写入句柄记录目标，不按路径二次读取）。"""
     ctime_ns = getattr(stat, "st_ctime_ns", None)
     if ctime_ns is None:
         ctime_ns = int(getattr(stat, "st_ctime", 0) * 1_000_000_000)
@@ -83,6 +77,17 @@ def file_identity(path: Any) -> Optional[Dict[str, int]]:
         "mtime_ns": int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1_000_000_000))),
         "ctime_ns": int(ctime_ns),
     }
+
+
+def file_identity(path: Any) -> Optional[Dict[str, int]]:
+    """文件身份（不跟随符号链接的目标）；失败返回 None。"""
+    try:
+        stat = os.stat(path, follow_symlinks=False)
+    except OSError:
+        return None
+    if not os.path.isfile(path) or os.path.islink(path):
+        return None
+    return identity_from_stat(stat)
 
 
 def same_identity(left: Any, right: Any) -> bool:

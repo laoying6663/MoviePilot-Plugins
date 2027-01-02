@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import errno
 import importlib
+import json
 import os
 import re
 import sys
@@ -953,6 +954,55 @@ def test_writer_validation_and_atomic_no_temp_left(avh, tmp_path):
     assert leftovers == []
 
 
+def test_writer_manifest_claimed_before_write_recovers_after_interruption(avh, tmp_path, monkeypatch):
+    still = _jpeg_solid(640, 360)
+    routes = {
+        "cover.jpg": _jpeg_solid(800, 1200),
+        "still.jpg": still,
+    }
+    client = avh.http.HttpClient(transport=_bytes_transport(routes))
+    writer = avh.writer.MetadataWriter(client)
+    meta = dict(
+        FULL_META, number="SSIS-050", key="SSIS50",
+        cover="https://pics.dmm.co.jp/cover.jpg",
+        stills=["https://pics.dmm.co.jp/still.jpg"],
+    )
+    movie_dir = tmp_path / "SSIS-050"
+    original = avh.writer._atomic_write
+    state = {"tripped": False}
+
+    def interrupting(path, data):
+        original(path, data)
+        if path.name == "poster.jpg" and not state["tripped"]:
+            state["tripped"] = True
+            raise KeyboardInterrupt()  # 模拟写完封面后、提交清单/其它文件前进程中断
+
+    monkeypatch.setattr(avh.writer, "_atomic_write", interrupting)
+    with pytest.raises(KeyboardInterrupt):
+        writer.write(meta, movie_dir, stem="SSIS-050")
+    assert (movie_dir / "poster.jpg").is_file()
+    assert (movie_dir / "SSIS-050.nfo").exists() is False
+    manifest = json.loads((movie_dir / ".avhelper-writer.json").read_text(encoding="utf-8"))
+    assert "poster.jpg" in manifest["files"]
+    assert "poster.jpg" in manifest["claimed"] or "poster.jpg" in manifest["hashes"]
+
+    # 重试时已生成的封面仍是本插件拥有的文件（按内容哈希识别），不会被误判为未知同名文件
+    monkeypatch.setattr(avh.writer, "_atomic_write", original)
+    result = writer.write(meta, movie_dir, stem="SSIS-050")
+    assert result["success"] is True, result
+    assert result["conflicts"] == []
+    assert (movie_dir / "SSIS-050.nfo").is_file()
+    assert (movie_dir / "poster.jpg").is_file()
+    manifest_after = json.loads((movie_dir / ".avhelper-writer.json").read_text(encoding="utf-8"))
+    assert "poster.jpg" in manifest_after["hashes"]
+
+    # 用户事后改写生成的封面：哈希不符 -> 不再视为本插件拥有，重试不覆盖
+    (movie_dir / "poster.jpg").write_bytes(_jpeg_solid(300, 400, (1, 2, 3)))
+    modified = writer.write(meta, movie_dir, stem="SSIS-050")
+    assert {"path": "poster.jpg", "reason": "exists_not_owned"} in modified["conflicts"]
+    assert (movie_dir / "poster.jpg").read_bytes() == _jpeg_solid(300, 400, (1, 2, 3))
+
+
 def test_service_write_metadata_and_status(avh, store, tmp_path):
     out_dir = tmp_path / "scrape-out"
     cover = _jpeg_solid(600, 900, (30, 120, 200))
@@ -1194,7 +1244,7 @@ def test_detect_completion_isolation_stability_and_grace(avh, tmp_path):
 
 
 def _organizer_env(avh, store, tmp_path, *, org=None, link_func=None, clock=None, title="中文标题",
-                   tags=None, emby_refresh=None):
+                   tags=None, emby_refresh=None, file_resolver=None):
     incoming = tmp_path / "incoming"
     incomplete = incoming / "incomplete"
     library = tmp_path / "library"
@@ -1233,7 +1283,7 @@ def _organizer_env(avh, store, tmp_path, *, org=None, link_func=None, clock=None
 
     org_obj = avh.organizer.Organizer(
         store, scraper, emby_refresh=emby_refresh or refresh, link_func=link_func,
-        now=lambda: clock[0],
+        file_resolver=file_resolver, now=lambda: clock[0],
     )
     settings = {
         "enabled": True, "auto_from_downloads": False,
@@ -1633,7 +1683,9 @@ def test_organizer_filename_zh_marker_draws_badge_without_metadata_tag(avh, stor
 
 
 def test_auto_hook_shared_directory_mismatch_and_single_dir(avh, store, tmp_path):
-    env = _organizer_env(avh, store, tmp_path, org={"auto_from_downloads": True})
+    resolved = []
+    env = _organizer_env(avh, store, tmp_path, org={"auto_from_downloads": True},
+                         file_resolver=lambda entry: [str(p) for p in resolved])
     org = env.org
     shared = env.incoming / "shared"
     shared.mkdir(parents=True)
@@ -1643,24 +1695,37 @@ def test_auto_hook_shared_directory_mismatch_and_single_dir(avh, store, tmp_path
     nested = _make_video(shared / "nested" / "SSIS-021.mkv")
     stamp = time_text(env.clock[0])
 
+    # savePath 是共享目录：只接受按种子 hash 解析器返回的所属文件
+    resolved[:] = [matching]
     res = org.enqueue_from_download_entry({
-        "number": "SSIS-021", "savePath": str(shared), "finished_at": stamp,
+        "number": "SSIS-021", "hash": "a" * 40, "savePath": str(shared), "finished_at": stamp,
     })
     assert res["queued"] is True and len(res["results"]) == 1
     assert org.repository.job_by_source(str(matching)) is not None
     assert org.repository.job_by_source(str(other)) is None
     assert org.repository.job_by_source(str(unparseable)) is None
     assert org.repository.job_by_source(str(nested)) is None
+
+    # 解析器返回的是目录里其它番号文件：与条目番号不匹配，安全跳过
+    resolved[:] = [other]
+    wrong_resolved = org.enqueue_from_download_entry({
+        "number": "SSIS-024", "hash": "b" * 40, "savePath": str(shared), "finished_at": stamp,
+    })
+    assert wrong_resolved["queued"] is False and wrong_resolved["reason"] == "download_files_unverified"
+    assert org.repository.job_by_source(str(other)) is None
+
+    # 没有解析器时目录 savePath 无法按 hash 核实归属：跳过而不是猜测
+    no_resolver = avh.organizer.Organizer(store, env.scraper, now=lambda: env.clock[0])
+    unverified = no_resolver.enqueue_from_download_entry({
+        "number": "SSIS-021", "hash": "c" * 40, "savePath": str(shared), "finished_at": stamp,
+    })
+    assert unverified["queued"] is False and unverified["reason"] == "download_files_unverified"
+
     # 文件名番号与条目番号不一致：跳过而不是按 hint 误整理
     mismatch = org.enqueue_from_download_entry({
         "number": "SSIS-022", "savePath": str(matching), "finished_at": stamp,
     })
     assert mismatch["queued"] is False and mismatch["reason"] == "number_mismatch"
-    # 目录里多个视频但无番号提示：不猜测，整体跳过
-    ambiguous = org.enqueue_from_download_entry({
-        "savePath": str(shared), "finished_at": stamp,
-    })
-    assert ambiguous["queued"] is False and ambiguous["reason"] == "ambiguous_directory"
     # 单个文件路径且文件名无番号但条目有番号提示：按该条目入队
     odd = _make_video(env.incoming / "abcdefghijklmnop.mp4")
     single = org.enqueue_from_download_entry({
@@ -1738,13 +1803,14 @@ def test_recovery_move_requires_current_move_authorization(avh, store, tmp_path)
     assert org.repository.ledger_get_by_job(job_id)["state"] == "copying"
 
 
-def test_normal_move_aborts_if_source_changes_before_unlink(avh, store, tmp_path):
-    def sneaky_link(src, dst):
+def test_normal_move_aborts_if_source_or_target_replaced_after_link(avh, store, tmp_path):
+    # 源在 link 之后被替换：samefile 失败，不删源
+    def sneaky_source(src, dst):
         os.link(src, dst)
         os.unlink(src)
         Path(src).write_bytes(b"replacement-source-content-longer")
 
-    env = _organizer_env(avh, store, tmp_path, link_func=sneaky_link, org={
+    env = _organizer_env(avh, store, tmp_path / "source-replaced", link_func=sneaky_source, org={
         "mode": "move", "move_enabled": True, "cross_device_policy": "fail",
     })
     org = env.org
@@ -1753,12 +1819,34 @@ def test_normal_move_aborts_if_source_changes_before_unlink(avh, store, tmp_path
     res = org.run_pending(limit=5, now=env.clock[0])
     assert res["counts"] == {"failed": 1}
     job = org.repository.job_by_source(str(video))
-    assert job["reason"] == "move_source_changed"
+    assert job["reason"] == "move_target_changed"
     # 被替换后的新源文件绝不能被删除；目标仍是旧内容
     assert video.exists() and video.read_bytes() == b"replacement-source-content-longer"
     target = env.library / "SSIS-034 中文标题" / "SSIS-034 中文标题.mp4"
     assert target.exists() and target.read_bytes() == b"original-content"
-    assert org.repository.ledger_get_by_job(job["id"])["state"] == "copying"
+    ledger = org.repository.ledger_get_by_job(job["id"])
+    assert ledger["state"] == "placing" and ledger["video_identity"] == {}
+
+    # 目标在 link 之后被替换：同样必须在删源前中止
+    def sneaky_target(src, dst):
+        os.link(src, dst)
+        os.unlink(dst)
+        Path(dst).write_bytes(b"replaced-target-content")
+
+    env2 = _organizer_env(avh, store, tmp_path / "target-replaced", link_func=sneaky_target, org={
+        "mode": "move", "move_enabled": True, "cross_device_policy": "fail",
+    })
+    org2 = env2.org
+    video2 = _make_video(env2.incoming / "SSIS-035.mp4", b"original-content-2")
+    org2.scan(now=env2.clock[0]); env2.clock[0] += 1; org2.scan(now=env2.clock[0]); env2.clock[0] += 1
+    res2 = org2.run_pending(limit=5, now=env2.clock[0])
+    assert res2["counts"] == {"failed": 1}
+    job2 = org2.repository.job_by_source(str(video2))
+    assert job2["reason"] == "move_target_changed"
+    assert video2.exists() and video2.read_bytes() == b"original-content-2"
+    target2 = env2.library / "SSIS-035 中文标题" / "SSIS-035 中文标题.mp4"
+    assert target2.exists() and target2.read_bytes() == b"replaced-target-content"
+    assert org2.repository.ledger_get_by_job(job2["id"])["state"] == "placing"
 
 
 def test_symlinked_parent_cannot_escape_incoming(avh, store, tmp_path):

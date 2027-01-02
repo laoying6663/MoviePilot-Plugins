@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -442,41 +443,138 @@ def _validate_rel(name: str) -> str:
     return pure.as_posix()
 
 
-def _load_owned(movie_dir: Path) -> List[str]:
+def _load_owned(movie_dir: Path) -> Tuple[List[str], Dict[str, str], Dict[str, str]]:
+    """读取归属清单，返回 ``(files, hashes, claimed)``；旧版无哈希清单按「列名即拥有」兼容。"""
     manifest = _manifest_path(movie_dir)
     if manifest.is_symlink():
         raise WriterError("manifest_symlink")
     if not manifest.is_file():
-        return []
+        return [], {}, {}
     try:
         if manifest.stat().st_size > 1_000_000:
-            return []
+            return [], {}, {}
         data = json.loads(manifest.read_text(encoding="utf-8"))
     except Exception:
-        return []
-    files = data.get("files") if isinstance(data, dict) else None
-    if not isinstance(files, list):
-        return []
+        return [], {}, {}
+    if not isinstance(data, dict):
+        return [], {}, {}
+    files = data.get("files")
     out: List[str] = []
-    for item in files:
-        try:
-            rel = _validate_rel(item)
-        except WriterError:
-            continue
-        if rel not in out:
-            out.append(rel)
-    return out
+    if isinstance(files, list):
+        for item in files:
+            try:
+                rel = _validate_rel(item)
+            except WriterError:
+                continue
+            if rel not in out:
+                out.append(rel)
+    valid = set(out)
+
+    def clean_map(raw: Any) -> Dict[str, str]:
+        result: Dict[str, str] = {}
+        if not isinstance(raw, dict):
+            return result
+        for key, value in raw.items():
+            try:
+                rel = _validate_rel(key)
+            except WriterError:
+                continue
+            digest = str(value or "").strip().lower()
+            if rel in valid and re.fullmatch(r"[0-9a-f]{64}", digest):
+                result[rel] = digest
+        return result
+
+    return out, clean_map(data.get("hashes")), clean_map(data.get("claimed"))
 
 
-def _save_manifest(movie_dir: Path, owned: Iterable[str], number: str) -> None:
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _data_sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _save_manifest(movie_dir: Path, owned: Iterable[str], number: str,
+                   hashes: Optional[Dict[str, str]] = None,
+                   claimed: Optional[Dict[str, str]] = None) -> None:
     clean = sorted({_validate_rel(item) for item in owned})
+    allowed = set(clean)
+
+    def clean_map(raw: Optional[Dict[str, str]]) -> Dict[str, str]:
+        out: Dict[str, str] = {}
+        for key, value in (raw or {}).items():
+            rel = str(key or "")
+            digest = str(value or "").strip().lower()
+            if rel in allowed and re.fullmatch(r"[0-9a-f]{64}", digest):
+                out[rel] = digest
+        return out
+
     data = {
-        "version": 1,
+        "version": 3,
         "generator": "AVHelper scraper.writer",
         "number": str(number or ""),
         "files": clean,
+        "hashes": clean_map(hashes),
+        "claimed": clean_map(claimed),
     }
     _atomic_write(_manifest_path(movie_dir), json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+def _owned_file_matches(path: Path, rel: str, owned_set: set, hashes: Dict[str, str],
+                        claimed: Dict[str, str]) -> bool:
+    """已有同名文件是否确属本插件：新版按内容哈希（已提交或已预登记）判定，旧版清单按列名兼容。"""
+    if rel not in owned_set:
+        return False
+    candidates = {value for value in (hashes.get(rel), claimed.get(rel)) if value}
+    if not candidates:
+        return True
+    try:
+        return _file_sha256(path) in candidates
+    except OSError:
+        return False
+
+
+def _claim_file(movie_dir: Path, rel: str, data: bytes, owned: List[str], owned_set: set,
+                hashes: Dict[str, str], claimed: Dict[str, str], number: str) -> None:
+    """写目标文件之前先把「文件 + 新内容哈希」登记到清单（进程中断后重试仍认作本插件拥有）。"""
+    rel = _validate_rel(rel)
+    digest = _data_sha256(data)
+    new_claimed = dict(claimed)
+    new_claimed[rel] = digest
+    new_owned = list(owned)
+    if rel not in owned_set:
+        new_owned.append(rel)
+    _save_manifest(movie_dir, new_owned, number, hashes, new_claimed)
+    if rel not in owned_set:
+        owned_set.add(rel)
+        owned.append(rel)
+    claimed[rel] = digest
+
+
+def _commit_file(movie_dir: Path, rel: str, owned: List[str], owned_set: set,
+                 hashes: Dict[str, str], claimed: Dict[str, str], number: str) -> bool:
+    """文件原子写出成功后把预登记哈希转正；保存失败时保留 claimed（仍可恢复归属）。"""
+    digest = claimed.get(rel) or hashes.get(rel)
+    if not digest:
+        return True
+    new_hashes = dict(hashes)
+    new_hashes[rel] = digest
+    new_claimed = dict(claimed)
+    new_claimed.pop(rel, None)
+    try:
+        _save_manifest(movie_dir, owned, number, new_hashes, new_claimed)
+    except WriterError:
+        return False
+    hashes.clear()
+    hashes.update(new_hashes)
+    claimed.clear()
+    claimed.update(new_claimed)
+    return True
 
 
 def _exists(path: Path) -> bool:
@@ -544,7 +642,7 @@ class MetadataWriter:
 
         # 读取归属清单（清单符号链接直接拒绝，避免读写到别处）。
         try:
-            owned = _load_owned(movie_dir) if movie_dir.exists() else []
+            owned, owned_hashes, owned_claimed = _load_owned(movie_dir) if movie_dir.exists() else ([], {}, {})
         except WriterError as error:
             return {"success": False, "error": str(error), "message": "落盘归属清单不可用"}
         owned_set = set(owned)
@@ -575,7 +673,7 @@ class MetadataWriter:
             elif path.is_dir():
                 conflicts.append({"path": rel, "reason": "is_directory"})
                 conflict_set.add(rel)
-            elif rel not in owned_set:
+            elif not _owned_file_matches(path, rel, owned_set, owned_hashes, owned_claimed):
                 conflicts.append({"path": rel, "reason": "exists_not_owned"})
                 conflict_set.add(rel)
         if opts["write_extrafanart"] and stills_targets:
@@ -631,16 +729,25 @@ class MetadataWriter:
                             warnings.append(f"badge_skipped:{reason}")
                             logger.warning("AVHelper scraper 封面角标跳过（%s）：%s", number, reason)
                     poster_bytes = _encode_jpeg(image, 92)
+                    poster_written: List[str] = []
                     for rel in targets:
+                        try:
+                            _claim_file(movie_dir, rel, poster_bytes, owned, owned_set,
+                                        owned_hashes, owned_claimed, number)
+                        except WriterError as error:
+                            errors.append(f"manifest:{error}")
+                            warnings.append("manifest_save_failed")
+                            continue
                         _atomic_write(movie_dir / PurePosixPath(rel), poster_bytes)
-                        if rel not in owned_set:
-                            owned_set.add(rel)
-                            owned.append(rel)
+                        if not _commit_file(movie_dir, rel, owned, owned_set,
+                                            owned_hashes, owned_claimed, number):
+                            warnings.append("manifest_commit_failed")
+                        poster_written.append(rel)
                         if rel not in written:
                             written.append(rel)
-                    files_result["poster"] = "poster.jpg" if "poster.jpg" in targets else ""
+                    files_result["poster"] = "poster.jpg" if "poster.jpg" in poster_written else ""
                     alt = f"{stem_text}-poster.jpg"
-                    files_result["posterAlt"] = alt if alt in targets else ""
+                    files_result["posterAlt"] = alt if alt in poster_written else ""
                 except WriterError as error:
                     errors.append(f"poster:{error}")
                 except Exception as error:
@@ -667,10 +774,12 @@ class MetadataWriter:
                 try:
                     raw = self._fetch(url)
                     data = _normalize_still(raw)
+                    _claim_file(movie_dir, rel, data, owned, owned_set,
+                                owned_hashes, owned_claimed, number)
                     _atomic_write(movie_dir / PurePosixPath(rel), data)
-                    if rel not in owned_set:
-                        owned_set.add(rel)
-                        owned.append(rel)
+                    if not _commit_file(movie_dir, rel, owned, owned_set,
+                                        owned_hashes, owned_claimed, number):
+                        warnings.append("manifest_commit_failed")
                     if rel not in written:
                         written.append(rel)
                     stills_names_written.append(rel)
@@ -695,10 +804,12 @@ class MetadataWriter:
                         poster_name=files_result["poster"],
                         extrafanart_names=stills_names_written,
                     )
+                    _claim_file(movie_dir, nfo_name, nfo_bytes, owned, owned_set,
+                                owned_hashes, owned_claimed, number)
                     _atomic_write(movie_dir / PurePosixPath(nfo_name), nfo_bytes)
-                    if nfo_name not in owned_set:
-                        owned_set.add(nfo_name)
-                        owned.append(nfo_name)
+                    if not _commit_file(movie_dir, nfo_name, owned, owned_set,
+                                        owned_hashes, owned_claimed, number):
+                        warnings.append("manifest_commit_failed")
                     if nfo_name not in written:
                         written.append(nfo_name)
                     files_result["nfo"] = nfo_name
@@ -708,14 +819,6 @@ class MetadataWriter:
                 except Exception as error:
                     errors.append(f"nfo:{type(error).__name__}")
                     fatal = True
-
-        # 4) 归属清单（即使部分失败也保存已成功写出的文件，便于幂等重试覆盖）
-        if written or owned:
-            try:
-                _save_manifest(movie_dir, owned, number)
-            except WriterError as error:
-                errors.append(f"manifest:{error}")
-                warnings.append("manifest_save_failed")
 
         partial = bool(conflicts or errors or skipped or warnings or badge_state.get("skipped"))
         result: Dict[str, Any] = {

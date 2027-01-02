@@ -1419,8 +1419,98 @@ class AVHelper(_PluginBase):
                 self.store,
                 self.scrape_service(),
                 emby_refresh=self._refresh_emby_after_organize,
+                file_resolver=self._resolve_organize_download_files,
             )
         return self._organizer
+
+    def _resolve_organize_download_files(self, entry: Dict[str, Any]) -> List[str]:
+        """按下载条目自身字段或种子 hash 向下载器核实所属文件；无法确定归属返回空表（调用方跳过）。"""
+        if not isinstance(entry, dict):
+            return []
+        from .scraper.planner import VIDEO_EXTENSIONS
+
+        root_raw = str(entry.get("savePath") or "").replace("\\", "/").strip()
+        raw_paths: List[str] = []
+        for key in ("contentPath", "content_path", "filePath", "file_path"):
+            value = entry.get(key)
+            if isinstance(value, str) and value.strip():
+                raw_paths.append(value.strip())
+        for key in ("files", "filePaths", "file_paths"):
+            value = entry.get(key)
+            if isinstance(value, (list, tuple)):
+                for item in value:
+                    if isinstance(item, str) and item.strip():
+                        raw_paths.append(item.strip())
+                    elif isinstance(item, dict):
+                        candidate = item.get("path") or item.get("name") or item.get("file")
+                        if isinstance(candidate, str) and candidate.strip():
+                            raw_paths.append(candidate.strip())
+
+        def video_files(paths: List[str]) -> List[str]:
+            out: List[str] = []
+            for raw_path in paths:
+                candidate = Path(raw_path)
+                if not candidate.is_absolute() and root_raw:
+                    candidate = Path(root_raw) / candidate
+                try:
+                    if candidate.suffix.lower() not in VIDEO_EXTENSIONS or candidate.is_symlink() or not candidate.is_file():
+                        continue
+                    out.append(str(candidate))
+                except OSError:
+                    continue
+            return list(dict.fromkeys(out))
+
+        direct = video_files(raw_paths)
+        if direct:
+            return direct
+        digest = str(entry.get("hash") or "").strip().lower()
+        if not digest:
+            return []
+        # 只在内存里按 hash 询问一次下载器，最多等 2 秒；失败/超时按无法核实处理。
+        box: Dict[str, Any] = {}
+        try:
+            engine = self.engine
+
+            def work() -> None:
+                try:
+                    box["items"] = engine._list_torrents([digest])
+                except Exception as error:  # noqa: BLE001 - 线程内异常带回主流程
+                    box["error"] = error
+
+            worker = threading.Thread(target=work, name="avhelper-organize-resolve", daemon=True)
+            worker.start()
+            worker.join(2.0)
+            if worker.is_alive() or "error" in box:
+                return []
+            items = list(box.get("items") or [])
+        except Exception:
+            return []
+        discovered: List[str] = []
+        for torrent in items:
+            torrent_hash = str(
+                getattr(torrent, "hash", "") or getattr(torrent, "hashString", "")
+                or getattr(torrent, "info_hash", "") or ""
+            ).lower()
+            if torrent_hash and torrent_hash != digest:
+                continue
+            for attr in ("content_path", "contentPath", "file_path"):
+                value = getattr(torrent, attr, None)
+                if isinstance(value, str) and value.strip():
+                    discovered.append(value.strip())
+            files = getattr(torrent, "files", None)
+            if isinstance(files, (list, tuple)):
+                for item in files:
+                    if isinstance(item, str) and item.strip():
+                        discovered.append(item.strip())
+                    elif isinstance(item, dict):
+                        value = item.get("path") or item.get("name")
+                        if isinstance(value, str) and value.strip():
+                            discovered.append(value.strip())
+                    else:
+                        value = getattr(item, "path", None) or getattr(item, "name", None)
+                        if isinstance(value, str) and value.strip():
+                            discovered.append(value.strip())
+        return video_files(discovered)
 
     def _refresh_emby_after_organize(self) -> bool:
         """整理完成后尽力通知媒体库刷新；失败只记日志，不影响任务完成状态。"""

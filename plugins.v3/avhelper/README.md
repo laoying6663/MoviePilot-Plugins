@@ -86,7 +86,8 @@ v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已
 - **默认安全**：`mode=hardlink`（保做种）、`move_enabled=false`、`cross_device_policy=fail`、`conflict_policy=skip`、`auto_from_downloads=false`；`mode=move` 或 `cross_device_policy=move` 必须同时显式开启 `move_enabled`。跨盘硬链接失败不会静默转移动；只有显式设置 `copy`/`move` 才按策略执行。
 - **完成判定**：不只看 mtime；必须位于 `incoming_dirs`、不在 `incomplete_dirs`、非临时后缀/符号链接、可读且非空，并且文件身份（dev/ino/大小/mtime/ctime）连续两次观察保持不变超过 `settle_seconds`。带下载完成信号的自动入队还会等待 `grace_seconds` 宽限期；等待/隔离期间不发起刮削请求、不消耗重试次数。
 - **模板与分流**：目录/文件模板必须包含 `{number}`（渲染后再次校验）；支持 `{title}`、`{year}`、`{date}`、`{studio}`、`{series}`、`{actors}`、`{tags}`、`{version}`。`routing_rules` 按顺序匹配 `zhsub`、`uncensored`、`resolution`、`tags_any`、`size_min_mb`、`size_max_mb`，把影片放入相对子目录。
-- **队列与恢复**：任务与文件归属台账持久化在插件 SQLite；租约过期自动恢复；硬链接/复制/移动先记录意图并记录视频身份，移动中断后按台账续作，不重复搬运；目标同名未知文件绝不覆盖，冲突停在 `failed/skipped` 等人处理；失败按退避重试至 `max_attempts`，可手动重试/取消。
+- **队列与恢复**：任务与文件归属台账持久化在插件 SQLite；租约过期自动恢复；硬链接/复制/移动先记录意图并记录视频身份，移动中断后按台账续作，不重复搬运；删源前重读当前移动授权/任务状态/占用并二次核对源与目标身份（同盘移动要求 `samefile`），任一不符即中止并保留源文件；目标同名未知文件绝不覆盖，冲突停在 `failed/skipped` 等人处理；失败按退避重试至 `max_attempts`，可手动重试/取消。元数据归属清单按内容哈希预登记，写盘中断后重跑仍识别本插件生成的文件；被用户改写过的文件不再视为本插件拥有，不会覆盖。
+- **自动整理归属**：`auto_from_downloads` 默认关闭；开启后仅处理条目自带明确文件路径，或 `savePath` 为目录时由插件按种子 hash 向下载器解析出所属文件路径（超时/无法确定时安全跳过）。扫描与手工入队会排除现有下载队列中的活动下载与洗版占用番号/旧文件路径。
 - **与洗版/字幕边界**：下载完成钩子排在现有洗版收尾之后、字幕补全之前；带 `wash_mode` 的洗版条目在自动整理侧直接跳过；整理器不搜索、不写、不删、不覆盖任何字幕文件，已有字幕旁车留在源目录，由现有字幕补全按入库后的目标文件处理；整理完成后仅尽力调用现有 Emby 刷新入口，不直接改媒体库数据库。
 
 前端设置页/状态页待具备 Node ≥ 20 的构建环境后再接入；当前不修改 `frontend/dist`。完整设计见[刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)。
