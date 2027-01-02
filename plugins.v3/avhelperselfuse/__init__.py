@@ -1,7 +1,7 @@
 """AV 资源助手（自用版）：JAV 榜单/演员/详情浏览 + 番号订阅、PT 选种下载、通知与缓存治理。
 
 本插件复制自 https://github.com/ssmengyan/MoviePilot-Plugins-AV 的 plugins.v3/avhelper（v1.2.7），
-修改日期：2027-01-02（显示名改为「AV 资源助手（自用版）」、调整作者署名顺序、同步索引与文档；v1.2.9 新增老师/PT时间站点适配器；v1.4.0 插件 ID 改为 AVHelperSelfUse 独立统计并迁移旧 AVHelper 配置与数据；v1.5.0 复用 MoviePilot「存储与目录」绑定下载与硬链接整理目录并注册 JavDB 媒体源）。
+修改日期：2027-01-03（显示名改为「AV 资源助手（自用版）」、调整作者署名顺序、同步索引与文档；v1.2.9 新增老师/PT时间站点适配器；v1.4.0 插件 ID 改为 AVHelperSelfUse 独立统计并迁移旧 AVHelper 配置与数据；v1.5.0 复用 MoviePilot「存储与目录」绑定下载与硬链接整理目录并注册 JavDB 媒体源；v1.6.0 下载投递支持标签（默认 AV）并注册主界面左侧导航栏入口）。
 遵循 GNU GPL v3.0（见同目录 license），原作者 ssmengyan；自用版由 laoying6663 维护。
 
 后端为 2026-10 的前端重写版。数据根、javdb 二进制路径都不写死，由 `paths.py` 按「插件配置 →
@@ -229,7 +229,7 @@ class AVHelperSelfUse(_PluginBase):
     <path d="m10 23 3.3-6.1 3.1 6.1Z" fill="#baa1ff"/>
   </g>
 </svg>""".encode("utf-8")
-    plugin_version = "1.5.0"
+    plugin_version = "1.6.0"
     plugin_label = "发现"
     plugin_author = "laoying6663, ssmengyan"
     plugin_config_prefix = "avhelperselfuse_"
@@ -1037,8 +1037,25 @@ class AVHelperSelfUse(_PluginBase):
         return "vue", "frontend/dist/assets"
 
     def get_sidebar_nav(self) -> List[Dict[str, Any]]:
-        """侧栏联邦入口由前端独立提供，本插件不注册。"""
-        return []
+        """声明主界面左侧导航栏「发现」分组入口（与联合搜索同组）。
+
+        官方依据：MoviePilot-Plugins docs/faq/17-register-plugin-sidebar-nav.md。
+        宿主通过 GET /api/v1/plugin/sidebar_nav 聚合已启用 Vue 插件的入口，点击后
+        跳转 `#/plugin-app/AVHelperSelfUse/main` 并加载前端联邦暴露的 `./AppPage`
+        （本插件只声明入口与组件，不修改宿主代码）。
+
+        :return: 侧栏入口列表（nav_key / title / icon / section / permission / order）
+        """
+        return [
+            {
+                "nav_key": "main",
+                "title": "AV 资源助手",
+                "icon": "mdi-movie-open",
+                "section": "discovery",
+                "permission": "discovery",
+                "order": 31,
+            }
+        ]
 
     # ---------- API 注册 ----------
 

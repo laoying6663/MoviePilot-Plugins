@@ -232,8 +232,19 @@ const RULE_FALLBACK = {
   minIntervalMin: POLICY_MIN_INTERVAL_MIN,
   savePath: "",
   category: "avi",
+  tags: "AV",
   downloader: ""
 };
+function normalizeTags(value, fallback = "AV") {
+  if (value === null || value === void 0) return fallback;
+  const raw = Array.isArray(value) ? value.map((item) => str(item)).join(",") : str(value);
+  const out = [];
+  for (const piece of raw.split(/[,，]/)) {
+    const name = piece.trim();
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out.join(",");
+}
 function str(value, fallback = "") {
   return typeof value === "string" ? value : value === null || value === void 0 ? fallback : String(value);
 }
@@ -338,6 +349,7 @@ function toRuleState(raw) {
     // 写成 `str(src.category, fallback)` 不够：空串虽已保留，但不会被去空白，
     // 且「用户清空」与「后端旧字段缺失」在两边解释不一致（v1.1.0 §1）。
     category: typeof src.category === "string" ? src.category.trim() : src.category === null || src.category === void 0 ? RULE_FALLBACK.category : str(src.category).trim(),
+    tags: normalizeTags(src.tags, RULE_FALLBACK.tags),
     downloader: str(src.downloader, RULE_FALLBACK.downloader).trim()
   };
 }

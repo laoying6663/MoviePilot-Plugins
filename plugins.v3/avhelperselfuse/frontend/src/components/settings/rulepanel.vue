@@ -102,7 +102,7 @@ const downloaderItems = computed(() => {
 })
 
 /** 文本输入的空值归一：`clearable` 清空时给的是 `null`，统一存空串（= 跟随默认）。 */
-function patchText(key: 'savePath' | 'category' | 'downloader', raw: unknown): void {
+function patchText(key: 'savePath' | 'category' | 'tags' | 'downloader', raw: unknown): void {
   patch(key, String(raw ?? '').trim())
 }
 
@@ -330,6 +330,17 @@ function pickConfirm(): void {
           variant="outlined"
           density="comfortable"
           @update:model-value="(value: any) => patchText('category', value)"
+        />
+        <v-text-field
+          :model-value="props.rule.tags"
+          clearable
+          label="下载标签"
+          placeholder="留空不设置标签"
+          hint="默认 AV；逗号分隔多个。仅 qBittorrent 写入 tags，其他下载器忽略"
+          persistent-hint
+          variant="outlined"
+          density="comfortable"
+          @update:model-value="(value: any) => patchText('tags', value)"
         />
       </div>
 

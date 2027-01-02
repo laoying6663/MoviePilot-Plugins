@@ -15,6 +15,7 @@
 """
 
 import hashlib
+import inspect
 import os
 import re
 import threading
@@ -71,6 +72,9 @@ DEFAULT_RULE: Dict[str, Any] = {
     "avLibrarySubdir": "AV",
     "advancedPaths": False,
     "category": "avi",
+    # 下载标签：默认 AV；逗号分隔多个。仅投递到 qBittorrent 时作为 tags 写入，
+    # 其他下载器忽略（见 `resolve_delivery()` 与 README）。
+    "tags": "AV",
     "downloader": "",
 }
 
@@ -84,6 +88,10 @@ _EMBY_MEDIA_RE = re.compile(r"^/media/", re.I)
 # 分类 `avi` 是给 qB 的一个标签，配合 qB 的 auto_tmm 就能自己落到分类目录。
 DEFAULT_SAVE_PATH = ""
 DEFAULT_CATEGORY = "avi"
+DEFAULT_TAGS = "AV"
+# qBittorrent 模块类型（MoviePilot 下载器配置里的 `type`）；只有它会把 label 写成 tags。
+QBITTORRENT_TYPE = "qbittorrent"
+_TAG_SEPARATORS = re.compile(r"[,，]")
 # 进度快照的年龄上限（秒）。为什么分两档（2026-10-11 实测）：
 # 队列里只要还有**带 hash 的历史条目**，原实现每次 `/bootstrap` 都要问一遍下载器
 # （实测 17 条已完成的种子 → 每次 0.6 秒，而 `/bootstrap` 是 15 秒一轮，首屏也被它拖慢）。
@@ -282,6 +290,25 @@ def _same_number(candidate: Any, keys: List[str], canon: str) -> bool:
     return bool(canon) and _canon(text) == canon
 
 
+def normalize_tags(value: Any, default: str = DEFAULT_TAGS) -> str:
+    """归一标签串：逗号（兼容中文逗号）分隔 → 去空白、去空项、去重保序，再以 ASCII 逗号拼接。
+
+    `None` 表示缺省，回落 `default`；显式空串（含纯空白）保留为空串，表示用户主动清空标签。
+    """
+    if value is None:
+        return default
+    if isinstance(value, (list, tuple, set)):
+        raw = ",".join(str(item or "") for item in value)
+    else:
+        raw = str(value)
+    out: List[str] = []
+    for token in _TAG_SEPARATORS.split(raw):
+        name = token.strip()
+        if name and name not in out:
+            out.append(name)
+    return ",".join(out)
+
+
 def merge_rule(rule: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """把用户规则与默认值合并，缺字段回落默认，并把限流两项夹回政策值。
 
@@ -301,6 +328,10 @@ def merge_rule(rule: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     # 用户在设置台里「清空分类」等于没生效（Issue #4）。
     category = merged.get("category")
     merged["category"] = DEFAULT_CATEGORY if category is None else str(category).strip()
+    # `tags` 同样是三态：缺键 / None → 默认 `AV`；显式空串 → 留空（不写标签）；
+    # 其余归一为逗号分隔的去重标签串（与前端 `toRuleState()` / `normalizeTags()` 同口径）。
+    tags = merged.get("tags")
+    merged["tags"] = normalize_tags(tags, DEFAULT_TAGS) if tags is not None else DEFAULT_TAGS
     # 外部 BT 源的两个开关（v1.1.0 阶段三）：`btMode` 只认 `always`，其余一律 `fallback`；
     # `preferPtOverBt` 缺省开（与 `DEFAULT_RULE` 同值），字符串布尔也要归一。
     merged["btMode"] = ("always" if str(merged.get("btMode") or "").strip().lower() == "always"
@@ -350,10 +381,10 @@ def _choice_text(value: Any) -> Optional[str]:
 def resolve_delivery(rule: Optional[Dict[str, Any]] = None,
                      override: Optional[Dict[str, Any]] = None,
                      storage: Optional[Dict[str, Any]] = None
-                     ) -> Tuple[Optional[Path], Optional[str], Optional[str], str, str]:
+                     ) -> Tuple[Optional[Path], Optional[str], Optional[str], str, str, str]:
     """算出一次投递真正要交给 `chain.download` 的东西（四条下载链共用这一处）。
 
-    返回 ``(download_dir, category_arg, downloader_arg, save_path_str, category_str)``：
+    返回 ``(download_dir, category_arg, downloader_arg, save_path_str, category_str, tags_str)``：
 
     * `download_dir`：`savePath` 去首尾空白后非空才是 `Path(...)`；**为空串时必须是 `None`**
       —— 传 `Path("")` 到了宿主那边等于 `Path(".")`，种子会落到 MP 容器的当前工作目录，
@@ -361,8 +392,11 @@ def resolve_delivery(rule: Optional[Dict[str, Any]] = None,
     * `category_arg`：`category` 为空串时给 `None`（= 不设置分类），否则原样传。
       注意**不能**用 `category or DEFAULT_CATEGORY`：用户主动清空分类是合法诉求。
     * `downloader_arg`：空串给 `None`（= 跟随 MoviePilot 默认下载器）。
-    * 后两项是要写进下载队列行与台账 `path` 的**原文**（空串就存空串），
-      这样 `_media_roots(entry)` 的洗版删旧白名单才能自动覆盖用户自定义的保存目录。
+    * `save_path_str` / `category_str` 是要写进下载队列行与台账 `path` 的**原文**
+      （空串就存空串），这样 `_media_roots(entry)` 的洗版删旧白名单才能自动覆盖
+      用户自定义的保存目录。
+    * `tags_str`：归一后的逗号分隔标签串（缺省 `AV`，显式清空为空串）；
+      真正传给宿主时仅 qBittorrent 使用 `label` 参数，其他下载器忽略。
 
     :param rule: 全局规则 / 订阅规则 / 任务里的规则快照（`None` = 全默认）
     :param override: 单次覆盖（按键 `downloader` / `savePath` / `category`；`None` = 不覆盖）
@@ -383,10 +417,12 @@ def resolve_delivery(rule: Optional[Dict[str, Any]] = None,
     if category_str is None:
         category_str = str(merged.get("category") or "").strip()
 
+    tags_str = str(merged.get("tags") or "").strip()
+
     download_dir = Path(save_path_str) if save_path_str else None
     category_arg = category_str or None
     downloader_arg = downloader_str or None
-    return download_dir, category_arg, downloader_arg, save_path_str, category_str
+    return download_dir, category_arg, downloader_arg, save_path_str, category_str, tags_str
 
 
 def _int_or(value: Any, default: int) -> int:
@@ -1293,6 +1329,37 @@ class TaskEngine:
             return {}
         return {**source, "_proxy": str(getattr(self.plugin, "_proxy", "") or "")}
 
+    def _effective_downloader_type(self, downloader_name: Optional[str]) -> str:
+        """本次投递实际会命中的下载器类型（小写；取不到返回空串）。"""
+        options = self.downloader_options()
+        name = str(downloader_name or "").strip()
+        if name:
+            row = next((item for item in options
+                        if str(item.get("name") or "").strip() == name), None)
+            return str(row.get("type") or "").strip().lower() if row else ""
+        if not options:
+            return ""
+        # 未指定下载器时由 MoviePilot 按模块优先级调度：qBittorrent 优先级最高（1），
+        # 只要启用了 qB 实例就会由它接手；否则按默认项（无默认标记取第一项）判断。
+        if any(str(item.get("type") or "").strip().lower() == QBITTORRENT_TYPE
+               for item in options):
+            return QBITTORRENT_TYPE
+        row = next((item for item in options if item.get("default")), options[0])
+        return str(row.get("type") or "").strip().lower()
+
+    @staticmethod
+    def _chain_accepts_label(chain: Any) -> bool:
+        """宿主 `chain.download` 是否支持 `label` 参数（旧宿主缺该参数时不传，避免 TypeError）。"""
+        fn = getattr(chain, "download", None)
+        if not callable(fn):
+            return False
+        try:
+            params = inspect.signature(fn).parameters.values()
+        except (TypeError, ValueError):
+            return True
+        return any(param.kind is inspect.Parameter.VAR_KEYWORD or param.name == "label"
+                   for param in params)
+
     def _resolve_and_download(self, cand: Dict[str, Any], rule: Dict[str, Any],
                               delivery: Optional[Dict[str, Any]] = None,
                               resolved: Optional[Tuple[Any, ...]] = None) -> Dict[str, Any]:
@@ -1302,12 +1369,15 @@ class TaskEngine:
         下载链只认种子内容或磁力，宿主解析换票的 `download_torrent()` 不在插件的可用面上。
 
         `delivery` 是**这一次**的投递覆盖（下载器 / 保存目录 / 分类），优先级高于 `rule`；
-        目录与分类的归一全在 `resolve_delivery()` 一处，四条下载链都走它。
+        目录、分类与标签的归一全在 `resolve_delivery()` 一处，四条下载链都走它。
+        标签仅在命中 qBittorrent 且宿主支持 `label` 参数时传入（MoviePilot qB 模块会写成
+        qBittorrent 任务的 tags）；其他下载器忽略。
         """
         if resolved is None:
             storage = self._storage_resolution(rule)
             resolved = resolve_delivery(rule, delivery, storage)
-        download_dir, category_arg, downloader_arg, _save, _category = resolved
+        download_dir, category_arg, downloader_arg, _save, _category, *rest = resolved
+        tags_str = str(rest[0] or "").strip() if rest else ""
         content = str(cand.get("_enclosure") or "")
         if not content and cand.get("src") == "BT" and cand.get("hash"):
             content = f"magnet:?xt=urn:btih:{cand['hash']}"
@@ -1324,14 +1394,19 @@ class TaskEngine:
             resolved, why = self.searcher.resolve(content, site)
         if resolved is None:
             return {"ok": False, "message": why or "下载地址解析失败", "notice": None}
+        download_kwargs: Dict[str, Any] = {
+            "content": resolved,
+            "download_dir": download_dir,
+            "cookie": cookie,
+            "category": category_arg,
+            "downloader": downloader_arg,
+        }
+        if (tags_str
+                and self._effective_downloader_type(downloader_arg) == QBITTORRENT_TYPE
+                and self._chain_accepts_label(self.plugin.chain)):
+            download_kwargs["label"] = tags_str
         try:
-            result = self.plugin.chain.download(
-                content=resolved,
-                download_dir=download_dir,
-                cookie=cookie,
-                category=category_arg,
-                downloader=downloader_arg,
-            )
+            result = self.plugin.chain.download(**download_kwargs)
         except (TimeoutError, ConnectionError):
             return {"ok": False, "receipt": "unknown",
                     "message": "未收到下载器回执，请先核对下载器，避免重复提交",
@@ -1421,7 +1496,7 @@ class TaskEngine:
         if resolved is None:
             storage = self._storage_resolution(rule)
             resolved = resolve_delivery(rule, delivery, storage)
-        _dir, _arg, _downloader, save_path, category = resolved
+        _dir, _arg, _downloader, save_path, category, *_rest = resolved
         if number and not thumb:
             try:
                 thumb = self.plugin.thumbs_of([number]).get(number, "")

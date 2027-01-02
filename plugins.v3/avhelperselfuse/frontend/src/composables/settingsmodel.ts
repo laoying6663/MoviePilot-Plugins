@@ -39,6 +39,8 @@ export interface RuleState {
   minIntervalMin: number
   savePath: string
   category: string
+  /** 下载标签（默认 `AV`，逗号分隔多个；仅 qBittorrent 写入 tags，其他下载器忽略）。 */
+  tags: string
   downloader: string
 }
 
@@ -477,7 +479,24 @@ export const RULE_FALLBACK: RuleState = {
   minIntervalMin: POLICY_MIN_INTERVAL_MIN,
   savePath: '',
   category: 'avi',
+  tags: 'AV',
   downloader: '',
+}
+
+/**
+ * 标签串归一（与后端 `tasks.normalize_tags()` 同口径）：
+ * `null` / `undefined` 回落默认 `AV`；逗号（兼容中文逗号）分隔 → 去空白、去空项、去重保序；
+ * 显式空串保留为空串（= 用户清空标签）。
+ */
+export function normalizeTags(value: unknown, fallback = 'AV'): string {
+  if (value === null || value === undefined) return fallback
+  const raw = Array.isArray(value) ? value.map(item => str(item)).join(',') : str(value)
+  const out: string[] = []
+  for (const piece of raw.split(/[,，]/)) {
+    const name = piece.trim()
+    if (name && !out.includes(name)) out.push(name)
+  }
+  return out.join(',')
 }
 
 export function str(value: unknown, fallback = ''): string {
@@ -632,6 +651,7 @@ export function toRuleState(raw: unknown): RuleState {
         : src.category === null || src.category === undefined
           ? RULE_FALLBACK.category
           : str(src.category).trim(),
+    tags: normalizeTags(src.tags, RULE_FALLBACK.tags),
     downloader: str(src.downloader, RULE_FALLBACK.downloader).trim(),
   }
 }

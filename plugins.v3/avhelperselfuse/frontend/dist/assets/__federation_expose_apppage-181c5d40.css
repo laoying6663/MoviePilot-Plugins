@@ -1,0 +1,17 @@
+
+.avh-apppage[data-v-02d2538d] {
+  padding: 12px 16px 16px;
+}
+.avh-apppage[data-v-02d2538d] .avh-console {
+  height: calc(100dvh - 104px);
+  min-height: min(520px, 86vh);
+  border-radius: 12px;
+}
+@media (max-width: 600px) {
+.avh-apppage[data-v-02d2538d] {
+    padding: 8px;
+}
+.avh-apppage[data-v-02d2538d] .avh-console {
+    height: calc(100dvh - 80px);
+}
+}

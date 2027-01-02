@@ -71,7 +71,7 @@ type ConsoleMode = 'data' | 'settings'
  * props 默认值必须自包含（`defineProps()` 会被提升到 setup 之外，不能引用本地变量）：
  * `api` 的默认值就是一个必然失败的兜底请求器，宿主没传时界面照样画得出来。
  */
-const props = withDefaults(defineProps<ConfigProps & { mode?: ConsoleMode }>(), {
+const props = withDefaults(defineProps<ConfigProps & { mode?: ConsoleMode; standalone?: boolean }>(), {
   api: () => ({
     get: () => Promise.reject(new Error('宿主 api 不可用')),
     post: () => Promise.reject(new Error('宿主 api 不可用')),
@@ -82,6 +82,7 @@ const props = withDefaults(defineProps<ConfigProps & { mode?: ConsoleMode }>(), 
   show_switch: true,
   initialConfig: () => ({}),
   mode: 'data',
+  standalone: false,
 })
 
 /**
@@ -1073,7 +1074,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="avh-console">
+  <div class="avh-console" :class="{ 'avh-console--standalone': standalone }">
     <v-toolbar density="comfortable" color="surface" class="avh-topbar">
       <!--
         顶栏 = **三段式**：左块（图标 + 标题 + 版本 + 「已停用」chip）/ 中间搜索框 / 右块（🔔 + 关闭）。
@@ -1151,7 +1152,7 @@ onBeforeUnmount(() => {
         <!-- 「保存修改」也不在这里：它跟着设置窗口走（见下面那个 v-dialog 的顶条），
              数据台本身没有可保存的东西。 -->
 
-        <v-btn variant="text" prepend-icon="mdi-close" class="me-2" @click="closePanel">关闭</v-btn>
+        <v-btn v-if="!standalone" variant="text" prepend-icon="mdi-close" class="me-2" @click="closePanel">关闭</v-btn>
       </div>
     </v-toolbar>
 
@@ -1697,6 +1698,12 @@ onBeforeUnmount(() => {
   overflow: hidden;
   background: rgb(var(--v-theme-surface));
   color: rgb(var(--v-theme-on-surface));
+}
+
+/* 侧栏全页入口（./AppPage）：高度由外层 AppPage 容器控制，不再使用弹窗的 78vh。 */
+.avh-console--standalone {
+  height: 100%;
+  min-height: 0;
 }
 
 /* 收起态「影片详情」停靠侧签：固定在插件窗体右边缘垂直居中，视觉与抽屉展开态侧签一致 */

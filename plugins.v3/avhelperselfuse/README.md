@@ -1,10 +1,10 @@
 # AV 资源助手（自用版）
 
-当前版本：v1.5.0，插件 ID：`AVHelperSelfUse`。
+当前版本：v1.6.0，插件 ID：`AVHelperSelfUse`。
 
 在 MoviePilot v3 中按演员或番号找片，比较各站版本，查找字幕，跟踪订阅、下载和入库进度。
 
-> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./license)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，v1.3.4 将字体许可目录改为小写 `licenses` 以修复 MoviePilot 在线更新时报「插件源码目录不存在」的问题，v1.4.0 插件 ID 改为 `AVHelperSelfUse` 以独立统计下载量与评分并自动迁移旧 `AVHelper` 配置与数据，v1.5.0 起复用 MoviePilot「存储与目录」绑定下载与硬链接整理目录并注册 JavDB 媒体源，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/notice.md)。
+> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./license)）。自用版由 laoying6663 维护，修改日期：2027-01-03：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，v1.3.4 将字体许可目录改为小写 `licenses` 以修复 MoviePilot 在线更新时报「插件源码目录不存在」的问题，v1.4.0 插件 ID 改为 `AVHelperSelfUse` 以独立统计下载量与评分并自动迁移旧 `AVHelper` 配置与数据，v1.5.0 起复用 MoviePilot「存储与目录」绑定下载与硬链接整理目录并注册 JavDB 媒体源，v1.6.0 新增下载标签（默认 `AV`）与主界面左侧导航栏入口，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/notice.md)。
 
 ## 安装
 
@@ -25,10 +25,12 @@ https://github.com/laoying6663/MoviePilot-Plugins
 | 检查项 | 如何设置 |
 | --- | --- |
 | 看榜单 | 如需登录，进入「打开设置 → 常规 → 登录 JavDB」，选择「官网验证码」。登录后点击「检测登录态」，再回到榜单重试。 |
-| 选种下载 | 在 MoviePilot 中启用站点和下载器。回到插件，点击「站点设置 → 选择站点」，再到「下载规则」确认下载器、保存目录和分类，保存修改。 |
+| 选种下载 | 在 MoviePilot 中启用站点和下载器。回到插件，点击「站点设置 → 选择站点」，再到「下载规则」确认下载器、保存目录、分类和下载标签，保存修改。 |
 | 入库核对 | 点击「媒体库设置」，填写 Emby 或 Jellyfin 的地址和 API 密钥。**先保存，再点击「读取媒体库」**，勾选目标库后再次保存。 |
 
 手机上，点搜索框下方的栏目名称即可切换页面，右侧是「打开设置」。
+
+主界面左侧导航栏的「发现」分组新增「AV 资源助手」入口（与「联合搜索」同组），点击可直接打开插件全页；插件详情页入口仍保留。该入口使用 MoviePilot 官方侧栏导航 API（`get_sidebar_nav` + 前端联邦 `./AppPage`，见 MoviePilot-Plugins 官方 FAQ《如何将插件页面注册到主界面左侧导航栏?》），需要宿主支持插件侧栏全页；旧宿主、插件停用或当前账号无「发现」菜单权限时不显示，不影响从「设置 → 插件」打开。
 
 ## 常用操作
 
@@ -38,6 +40,7 @@ https://github.com/laoying6663/MoviePilot-Plugins
 - **订阅新片**　在影片详情订阅番号，或在演员页订阅新片。进入「订阅」修改单条规则时，可用历史候选对比修改前后的匹配结果。
 - **指定版本**　在「设置 → 下载规则 → 版本策略」选择「仅破解/无码」或「仅 AI 破解」。前者包含 AI 破解和标注为无码或流出的版本。未找到符合条件的版本时，订阅会继续检查。选择「破解/无码优先」仍允许普通版下载。默认规则用于新订阅，已有订阅请在「订阅」中单独修改。
 - **核对下载和入库**　在「任务」处理待确认的候选，在「下载」查看进度和历史。「已入库的番号」显示媒体库中的影片，「下载历史 → 全部记忆足迹」保留看过、曾入库和不收藏的记录。
+- **下载标签**　在「设置 → 下载规则 → 下载投递」的「下载标签」填写（与下载分类相邻）。默认 `AV`，支持英文或中文逗号分隔多个标签（自动去空白、去重）。投递到 qBittorrent 下载器时会作为任务 tags 写入（通过 MoviePilot 下载链的 `label` 参数）；Transmission、rTorrent 等其他下载器不支持该标签语义，会忽略此字段并在界面提示。清空输入框则不设置自定义标签（qBittorrent 沿用 MoviePilot 内置种子标签）。
 
 ### 字幕搜索
 

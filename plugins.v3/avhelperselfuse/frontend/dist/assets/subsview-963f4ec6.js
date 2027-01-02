@@ -1,10 +1,10 @@
 import { importShared } from './__federation_fn_import-deaf962a.js';
-import RulePanel from './rulepanel-641f93a5.js';
+import RulePanel from './rulepanel-6c9477b4.js';
 import { h as hostToast, u as unwrap, e as errorText } from './usepluginapi-015d6772.js';
 import { E as EmptyState } from './emptystate-420c5c97.js';
 import { u as useHostConfirm } from './usehostdialogs-0b218834.js';
 import { r as requestSettingsSection } from './settingsjump-b21a0116.js';
-import { q as toRuleState, r as versionOptions, u as versionChoice } from './settingsmodel-a49f78b9.js';
+import { q as toRuleState, r as versionOptions, u as versionChoice } from './settingsmodel-91b3e253.js';
 import { s as shortTime } from './storetypes-388ade80.js';
 import { _ as _export_sfc } from './_plugin-vue_export-helper-1351c49f.js';
 
