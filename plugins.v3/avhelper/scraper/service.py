@@ -4,9 +4,10 @@ from __future__ import annotations
 import copy
 import logging
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-from . import numbers
+from . import numbers, writer
 from .aggregator import MetadataAggregator, ScrapeInputError
 from .config import (
     DEFAULT_SETTINGS,
@@ -17,7 +18,7 @@ from .config import (
     normalize_settings,
 )
 from .http import HttpClient
-from .models import scrub_secrets
+from .models import public_meta, scrub_secrets
 from .repository import ScrapeRepository
 from .sources import DmmSource, JavBusSource, JavDbSource, R18Source
 
@@ -109,14 +110,17 @@ class ScraperService:
             "dmm": DmmSource(),
         }
 
-    def _aggregator(self, settings: Dict[str, Any]) -> MetadataAggregator:
-        client = HttpClient(
+    def _http_client(self, settings: Dict[str, Any]) -> HttpClient:
+        return HttpClient(
             proxy=self.proxy,
             limiter=self.limiter,
             timeout=settings["request_timeout_seconds"],
             min_interval_seconds=settings["min_interval_seconds"],
             transport=self._http_transport,
         )
+
+    def _aggregator(self, settings: Dict[str, Any]) -> MetadataAggregator:
+        client = self._http_client(settings)
         return MetadataAggregator(self.repository, self._adapters(), client, now=self._now, logger=logger)
 
     def scrape(self, number: Any, *, fresh: bool = False,
@@ -155,6 +159,64 @@ class ScraperService:
             logger.warning("AVHelper scraper 来源探测异常：%s", scrub_secrets(f"{type(error).__name__}: {error}")[:200])
             return {"success": False, "error": "internal_error", "message": "来源探测失败，请查看日志"}
         result["probeSource"] = name
+        return result
+
+    def write_metadata(self, number: Any, *, fresh: bool = False,
+                       options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """刮削后写到配置的 ``output_dir/<展示番号>/``；API 不接受任意目标路径。"""
+        settings = self.settings()
+        if not settings.get("enabled", True):
+            return {"success": False, "error": "disabled", "message": "刮削核心未启用，请先在刮削设置中开启"}
+        output_dir = str(settings.get("output_dir") or "").strip()
+        if not output_dir:
+            return {
+                "success": False,
+                "error": "output_dir_required",
+                "message": "请先在刮削设置中配置 output_dir（绝对路径），API 才允许落盘",
+                "number": str(number or ""),
+            }
+        if options is not None and not isinstance(options, dict):
+            return {"success": False, "error": "invalid_options", "message": "落盘选项必须是 JSON 对象"}
+        base = {
+            "write_nfo": True,
+            "write_poster": True,
+            "write_extrafanart": True,
+            "badge_enabled": settings.get("badge_enabled", True),
+            "poster_anchor": settings.get("poster_anchor", "smart"),
+            "max_stills": settings.get("max_stills", 20),
+        }
+        if options is not None:
+            for key in writer.DEFAULT_WRITE_OPTIONS:
+                if key in options:
+                    base[key] = options[key]
+        try:
+            opts = writer.normalize_write_options(base)
+        except writer.WriterError as error:
+            return {"success": False, "error": "invalid_options", "message": str(error)}
+        scraped = self.scrape(number, fresh=bool(fresh), settings=settings)
+        if not scraped.get("success"):
+            return {
+                "success": False,
+                "error": scraped.get("error", "scrape_failed"),
+                "message": scraped.get("message", "刮削失败，未落盘"),
+                "scrape": scraped,
+            }
+        parsed = numbers.parse_number(scraped.get("number"))
+        if not parsed.matched:
+            return {"success": False, "error": "invalid_number", "message": "番号无法识别，未落盘"}
+        target_dir = Path(output_dir) / parsed.display_number
+        writer_obj = writer.MetadataWriter(self._http_client(settings))
+        written = writer_obj.write(scraped["meta"], target_dir, stem=parsed.display_number, options=opts)
+        result = dict(written)
+        result["number"] = scraped.get("number", "")
+        result["key"] = parsed.key
+        result["meta"] = public_meta(scraped["meta"])
+        result["scrape"] = {
+            "sources": scraped.get("sources") or [],
+            "partial": bool(scraped.get("partial")),
+            "cached": bool(scraped.get("cached")),
+            "stale": bool(scraped.get("stale")),
+        }
         return result
 
     # ---------- 状态 ----------
@@ -212,6 +274,7 @@ class ScraperService:
             "settings": settings,
             "sources": catalog,
             "cache": cache,
+            "writer": writer.writer_status(),
             "supportedFields": [
                 "number", "title", "title_zh", "title_ja", "title_en", "plot", "actors", "studio",
                 "label", "series", "director", "release_date", "runtime_min", "tags", "cover",

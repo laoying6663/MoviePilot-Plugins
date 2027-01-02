@@ -142,6 +142,8 @@
 | `block_cooldown_hours` | `6` | 被拦/限流后的源冷却（1–168） |
 | `max_stills` | `20` | 剧照最多保留数量（1–100） |
 | `output_dir` | `""` | 阶段 2 手动落盘允许目录；空 = 禁用 API 写盘 |
+| `poster_anchor` | `"smart"` | 封面裁切锚点：`smart / center / right / left`；smart 对宽幅包装图取右侧正面，其余居中（v1.3.2 增补） |
+| `badge_enabled` | `true` | 是否允许绘制中文字幕角标；字体缺失时始终只跳过文字角标（v1.3.2 增补） |
 
 ## 4. 阶段 2：落盘设计
 

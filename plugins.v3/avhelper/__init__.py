@@ -225,7 +225,7 @@ class AVHelper(_PluginBase):
     <path d="m10 23 3.3-6.1 3.1 6.1Z" fill="#baa1ff"/>
   </g>
 </svg>""".encode("utf-8")
-    plugin_version = "1.3.1"
+    plugin_version = "1.3.2"
     plugin_label = "发现"
     plugin_author = "laoying6663, ssmengyan"
     plugin_config_prefix = "avhelper_"
@@ -746,7 +746,7 @@ class AVHelper(_PluginBase):
                         "props": {"type": "info", "variant": "tonal", "class": "mt-2"},
                         "text": (
                             "刮削整理核心（v1.3）以 API 驱动：/scrape/settings、/scrape/meta、/scrape/status、"
-                            "/scrape/source/test；设置保存在插件数据库，不修改现有代理配置。"
+                            "/scrape/source/test、/scrape/write；设置保存在插件数据库，不修改现有代理配置。"
                             "设置页与状态页待前端构建环境就绪后再接入。"
                         ),
                     },
@@ -1002,6 +1002,17 @@ class AVHelper(_PluginBase):
                 "auth": "bear",
                 "summary": "单源低频连通性探测",
                 "description": "POST {source, number?}：只对指定来源做一次真实请求，受冷却与限流约束。",
+            },
+            {
+                "path": "/scrape/write",
+                "endpoint": self.api_scrape_write,
+                "methods": ["POST"],
+                "auth": "bear",
+                "summary": "刮削并落盘元数据",
+                "description": (
+                    "POST {number, fresh?, options?}：先按 /scrape/meta 聚合，再写到刮削设置 output_dir/<番号>/；"
+                    "输出 NFO、2:3 封面（可选中字角标）与 extrafanart 剧照。"
+                ),
             },
             {
                 "path": "/subtitles/options",
@@ -3633,6 +3644,18 @@ class AVHelper(_PluginBase):
         if not source:
             return {"success": False, "error": "missing_source", "message": "缺少要测试的刮削来源"}
         return await asyncio.to_thread(self.scrape_service().probe_source, source, number)
+
+    async def api_scrape_write(self, request: Request) -> Dict[str, Any]:
+        """刮削并落盘：POST {number, fresh?, options?}；目标根只取配置的 output_dir。"""
+        payload = await self._json_body(request)
+        number = str(payload.get("number") or payload.get("code") or "").strip()
+        if not number:
+            return {"success": False, "error": "missing_number", "message": "缺少番号"}
+        fresh = bool(pick_bool(payload.get("fresh"), False))
+        options = payload.get("options") if isinstance(payload.get("options"), dict) else None
+        return await asyncio.to_thread(
+            self.scrape_service().write_metadata, number, fresh=fresh, options=options,
+        )
 
     def api_cache_clean(self) -> Dict[str, Any]:
         """手动清理缓存：清空图片缓存与 JSON 缓存（保留 SQLite 库与备份）。"""

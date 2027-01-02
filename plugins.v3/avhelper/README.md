@@ -1,6 +1,6 @@
 # AV 资源助手（自用版）
 
-当前版本：v1.3.1，插件 ID：`AVHelper`。
+当前版本：v1.3.2，插件 ID：`AVHelper`。
 
 在 MoviePilot v3 中按演员或番号找片，比较各站版本，查找字幕，跟踪订阅、下载和入库进度。
 
@@ -59,7 +59,7 @@ SubtitleCat 每批检查 8 条来源。没有找到符合偏好语言的可下�
 
 ## 刮削整理核心（v1.3，后端阶段）
 
-v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已交付多源元数据聚合、缓存、源健康统计与配置/状态 API，NFO/封面/角标落盘与本地整理队列将在后续版本补齐。
+v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已交付多源元数据聚合、缓存、源健康统计与配置/状态 API；阶段 2 交付 Emby/Jellyfin 兼容 NFO、2:3 封面裁切、中文角标与 extrafanart 剧照落盘；本地整理队列将在阶段 3 补齐。
 
 **刮削来源**：按 `javdb → r18 → javbus → dmm` 默认优先级，可在设置中调整顺序与启停。JavDB 完全复用插件现有详情链路（登录态、代理、冷却不变）；R18.dev 使用公开 JSON 接口；JavBus 与 DMM/FANZA 解析公开页面。每个来源的请求都经过插件代理与现有登录限流器，被拦/限流后进入冷却；单个来源失败只降级，不污染缓存；全部来源失败时回退上次成功缓存（标记 `stale`）。
 
@@ -67,10 +67,13 @@ v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已
 
 | API | 说明 |
 | --- | --- |
-| `GET/POST /scrape/settings` | 读取或合并保存设置：`enabled`、`sources`、`cache_ttl_hours`、`source_cache_ttl_days`、`request_timeout_seconds`、`min_interval_seconds`、`block_cooldown_hours`、`max_stills`、`output_dir`（阶段 2 手动落盘目录）。 |
+| `GET/POST /scrape/settings` | 读取或合并保存设置：`enabled`、`sources`、`cache_ttl_hours`、`source_cache_ttl_days`、`request_timeout_seconds`、`min_interval_seconds`、`block_cooldown_hours`、`max_stills`、`output_dir`（手动落盘允许目录）、`poster_anchor`（`smart/center/right/left`，默认 `smart`）、`badge_enabled`。 |
 | `GET ?number=&fresh=1` / `POST /scrape/meta` | 按番号聚合元数据，返回 `meta`、`field_sources`、逐源 `sources` 状态、`partial`/`cached`/`stale` 标记。 |
-| `GET /scrape/status` | 不发起网络请求，返回设置、各源健康统计（成功/无结果/失败/被拦计数、冷却）与缓存条数。 |
+| `GET /scrape/status` | 不发起网络请求，返回设置、各源健康统计（成功/无结果/失败/被拦计数、冷却）、缓存条数与落盘能力（字体/Pillow 状态）。 |
 | `POST /scrape/source/test` | `{source, number?}` 单源低频探测，受冷却与限流约束。 |
+| `POST /scrape/write` | `{number, fresh?, options?}`：聚合后写到 `output_dir/<番号>/`；`options` 支持 `write_nfo`、`write_poster`、`write_extrafanart`、`badge_enabled`、`poster_anchor`、`max_stills`、`conflict_policy`。 |
+
+**落盘规则**：输出 `<番号>.nfo`（Emby/Jellyfin 通用 movie NFO：标题/原名/简介/演员/片商/厂牌/系列/导演/日期/时长/标签/封面与剧照引用）、`poster.jpg` 与 `<番号>-poster.jpg`（严格 2:3；默认 `smart` 锚点会把 DMM 宽幅包装图裁到右侧正面，其余居中）、`extrafanart/fanartN.jpg`。中文字幕标记命中时在封面左上角绘制「中字」角标；字体使用随插件分发的 **Fusion Pixel Font 12px 简体（SIL OFL 1.1，来源与许可见 `resources/fonts/README.md`）**，字体缺失/不可用时仍输出封面但跳过文字角标并标记 `badge_skipped`。落盘采用原子写，只覆盖本插件登记在目标目录 `.avhelper-writer.json` 中的文件，未知同名文件默认跳过（`conflict_policy=fail` 可预检拒绝且不写任何文件）；失败/警告通过返回体 `errors/warnings/conflicts/partial` 透出。
 
 前端设置页/状态页待具备 Node ≥ 20 的构建环境后再接入；当前不修改 `frontend/dist`。完整设计见[刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)。
 

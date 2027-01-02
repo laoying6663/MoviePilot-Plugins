@@ -24,6 +24,7 @@ def avh():
     for name in (
         "store", "scraper.numbers", "scraper.config", "scraper.models", "scraper.http",
         "scraper.sources", "scraper.repository", "scraper.aggregator", "scraper.service",
+        "scraper.writer",
     ):
         modules[name.split(".")[-1]] = importlib.import_module(f"{pkg_name}.{name}")
     modules["Store"] = modules["store"].Store
@@ -117,6 +118,41 @@ DMM_HTML = """
 <img src="https://pics.dmm.co.jp/digital/video/ssis00001/ssis00001jp-2.jpg">
 </body></html>
 """
+
+
+def _bytes_transport(routes, calls=None):
+    """按 URL 子串返回图片字节（或 HttpResult）的假传输。"""
+
+    def fake(url, headers, timeout, proxy, max_bytes):
+        from avhelper_scraper_under_test.scraper.http import HttpResult
+
+        if calls is not None:
+            calls.append({"url": url, "headers": dict(headers), "timeout": timeout, "proxy": proxy})
+        value = None
+        for needle, payload in routes.items():
+            if needle in url:
+                value = payload
+                break
+        if value is None:
+            return HttpResult(status=404, url=url)
+        if isinstance(value, HttpResult):
+            return value
+        if isinstance(value, tuple):
+            status, content = value
+            return HttpResult(status=status, content=content, url=url)
+        return HttpResult(status=200, content=bytes(value), url=url, headers={"content-type": "image/jpeg"})
+
+    return fake
+
+
+def _jpeg_solid(width, height, color=(120, 140, 160)):
+    from io import BytesIO
+    from PIL import Image
+
+    image = Image.new("RGB", (width, height), color)
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", quality=95)
+    return buffer.getvalue()
 
 
 def _transport(routes, calls=None):
@@ -641,3 +677,331 @@ def test_store_schema_and_cache_purge(avh, store):
     removed = repo.purge_expired(now=120.0)
     assert removed == {"sourceCache": 1, "metaCache": 1}
     assert repo.stats() == {"sourceEntries": 0, "metaEntries": 0}
+
+
+# ---------------------------------------------------------------- stage 2: writer
+
+
+FULL_META = {
+    "number": "SSIS-001",
+    "key": "SSIS1",
+    "title": "中文标题 <含特殊字符> & 测试",
+    "title_ja": "日本語タイトル",
+    "title_en": "English Title",
+    "plot": "第一行简介\n第二行 & <b>标签</b>",
+    "actors": ["葵つかさ", "乙白さやか"],
+    "studio": "S1",
+    "label": "S1 NO.1",
+    "series": "测试系列",
+    "director": "苺原",
+    "release_date": "2021/2/19",
+    "runtime_min": 147,
+    "tags": ["剧情", "中文字幕", "剧情"],
+    "cover": "https://pics.dmm.co.jp/digital/video/ssis00001/ssis00001pl.jpg",
+    "stills": [
+        "https://pics.dmm.co.jp/digital/video/ssis00001/ssis00001jp-1.jpg",
+        "https://pics.dmm.co.jp/digital/video/ssis00001/ssis00001jp-2.jpg",
+    ],
+    "badge": {"is_zh_sub": True},
+}
+
+
+def test_build_nfo_emby_compatible(avh):
+    import xml.etree.ElementTree as ET
+
+    nfo = avh.writer.build_nfo(
+        {**FULL_META, "title": "标题\x01带控制字符"},
+        poster_name="poster.jpg",
+        extrafanart_names=["extrafanart/fanart1.jpg", "extrafanart/fanart2.jpg"],
+    )
+    assert nfo.startswith(b'<?xml version="1.0" encoding="utf-8" standalone="yes"?>')
+    assert b"\x01" not in nfo
+    root = ET.fromstring(nfo)
+
+    def texts(path):
+        return [node.text for node in root.findall(path)]
+
+    assert root.tag == "movie"
+    assert texts("title") == ["标题带控制字符"]
+    assert texts("originaltitle") == ["日本語タイトル"]
+    assert texts("plot") == ["第一行简介\n第二行 & <b>标签</b>"] or "第二行" in texts("plot")[0]
+    assert texts("releasedate") == ["2021-02-19"] and texts("premiered") == ["2021-02-19"]
+    assert texts("year") == ["2021"] and texts("runtime") == ["147"]
+    assert texts("studio") == ["S1"] and texts("label") == ["S1 NO.1"]
+    assert texts("series") == ["测试系列"] and texts("set/name") == ["测试系列"]
+    assert texts("director") == ["苺原"]
+    assert texts("genre") == ["剧情", "中文字幕"]
+    assert texts("actor/name") == ["葵つかさ", "乙白さやか"]
+    assert texts("actor/order") == ["1", "2"]
+    assert root.find("thumb[@aspect='poster']").text == "poster.jpg"
+    assert texts("fanart/thumb") == ["extrafanart/fanart1.jpg", "extrafanart/fanart2.jpg"]
+
+    minimal = ET.fromstring(avh.writer.build_nfo({"number": "SSIS-001", "title": "无简介"}))
+    assert minimal.find("plot") is None and minimal.find("actor") is None and minimal.find("thumb") is None
+    with pytest.raises(avh.writer.WriterError):
+        avh.writer.build_nfo({"title": "缺番号"})
+
+
+def test_crop_poster_exact_ratio_smart_anchor_and_badge(avh):
+    from io import BytesIO
+    from PIL import Image
+
+    w = avh.writer
+    # 宽幅双拼封面（如 DMM 包装图）：右侧为正面
+    wide = Image.new("RGB", (800, 538), (20, 40, 200))
+    wide.paste((230, 200, 30), (441, 0, 800, 538))
+    smart = w.crop_poster(wide, anchor="smart")
+    assert smart.size == (358, 537)
+    assert smart.size[0] * 3 == smart.size[1] * 2
+    r, g, b = smart.getpixel((0, 0))
+    assert r > 170 and g > 150 and b < 80  # 取到右侧黄色正面
+    center = w.crop_poster(wide, anchor="center")
+    r, g, b = center.getpixel((0, 0))
+    assert b > 150 and r < 80  # 居中裁到左侧蓝色
+    # 竖图：按 2:3 从中间裁高；大图缩到最大宽 1000
+    tall = Image.new("RGB", (800, 1600), (40, 160, 90))
+    cropped = w.crop_poster(tall, anchor="center")
+    assert cropped.size == (800, 1200) and cropped.size[0] * 3 == cropped.size[1] * 2
+    huge = Image.new("RGB", (2000, 2800), (40, 160, 90))
+    resized = w.crop_poster(huge)
+    assert resized.size == (1000, 1500)
+
+    base = Image.new("RGB", (800, 1200), (90, 90, 90))
+    badged, applied, reason = w._render_badge(base, font_path=w.default_font_path())
+    assert applied is True and reason == ""
+    assert badged.size == base.size
+    assert badged.getpixel((30, 30)) != base.getpixel((30, 30))
+    assert badged.getpixel((790, 1190)) == base.getpixel((790, 1190))
+    # 生成的是可正常解码的 JPEG
+    buffer = BytesIO()
+    badged.save(buffer, format="JPEG", quality=92)
+    assert Image.open(BytesIO(buffer.getvalue())).size == (800, 1200)
+    missing, applied2, reason2 = w._render_badge(base, font_path=Path("Z:/definitely/missing/font.ttf"))
+    assert applied2 is False and reason2 == "font_missing"
+    assert missing.tobytes() == base.tobytes()
+
+
+def test_writer_full_write_idempotent_and_conflicts(avh, tmp_path):
+    import json
+    import xml.etree.ElementTree as ET
+    from PIL import Image
+
+    cover = _jpeg_solid(800, 1200, (180, 60, 60))
+    still1 = _jpeg_solid(640, 360, (60, 180, 60))
+    still2 = _jpeg_solid(500, 700, (60, 60, 180))
+    routes = {
+        "ssis00001pl.jpg": cover,
+        "ssis00001jp-1.jpg": still1,
+        "ssis00001jp-2.jpg": still2,
+    }
+    calls = []
+    limiter = FakeLimiter()
+    client = avh.http.HttpClient(proxy="http://u:p@proxy.local:8080", limiter=limiter,
+                                 transport=_bytes_transport(routes, calls))
+    writer = avh.writer.MetadataWriter(client)
+    movie_dir = tmp_path / "SSIS-001"
+    result = writer.write(FULL_META, movie_dir, stem="SSIS-001")
+    assert result["success"] is True
+    assert result["conflicts"] == [] and result["errors"] == []
+    assert result["files"] == {
+        "nfo": "SSIS-001.nfo", "poster": "poster.jpg", "posterAlt": "SSIS-001-poster.jpg",
+        "extrafanart": ["extrafanart/fanart1.jpg", "extrafanart/fanart2.jpg"],
+    }
+    assert result["badge"] == {"applied": True, "skipped": False, "reason": ""}
+    assert result["stills"] == {"total": 2, "ok": 2, "failed": 0}
+    assert (movie_dir / "SSIS-001.nfo").is_file()
+    assert (movie_dir / "poster.jpg").is_file()
+    assert (movie_dir / "SSIS-001-poster.jpg").is_file()
+    assert (movie_dir / "extrafanart" / "fanart1.jpg").is_file()
+    with Image.open(movie_dir / "poster.jpg") as img:
+        assert img.size == (800, 1200) and img.size[0] * 3 == img.size[1] * 2
+    root = ET.fromstring((movie_dir / "SSIS-001.nfo").read_bytes())
+    assert root.find("thumb[@aspect='poster']").text == "poster.jpg"
+    assert [n.text for n in root.findall("fanart/thumb")] == [
+        "extrafanart/fanart1.jpg", "extrafanart/fanart2.jpg"
+    ]
+    manifest = json.loads((movie_dir / ".avhelper-writer.json").read_text(encoding="utf-8"))
+    assert "SSIS-001.nfo" in manifest["files"] and "extrafanart/fanart1.jpg" in manifest["files"]
+    assert len(calls) == 3 and limiter.throttle_calls == 3
+    assert all(call["proxy"] == "http://u:p@proxy.local:8080" for call in calls)
+    assert all(call["url"].startswith("https://pics.dmm.co.jp/") for call in calls)
+
+    # 重复执行：归属清单允许覆盖自己的文件，不产生冲突
+    again = writer.write(FULL_META, movie_dir, stem="SSIS-001")
+    assert again["success"] is True and again["conflicts"] == []
+    assert again["files"]["nfo"] == "SSIS-001.nfo"
+    assert set(again["written"]) == {
+        "SSIS-001.nfo", "poster.jpg", "SSIS-001-poster.jpg",
+        "extrafanart/fanart1.jpg", "extrafanart/fanart2.jpg",
+    }
+
+    # 未知同名 NFO：默认 skip 保留原文件并报告冲突
+    other_dir = tmp_path / "SSIS-002"
+    other_dir.mkdir()
+    (other_dir / "SSIS-002.nfo").write_text("USER NFO MUST STAY", encoding="utf-8")
+    meta2 = dict(FULL_META, number="SSIS-002", key="SSIS2")
+    skipped = writer.write(meta2, other_dir, stem="SSIS-002")
+    assert skipped["success"] is True and skipped["partial"] is True
+    assert {"path": "SSIS-002.nfo", "reason": "exists_not_owned"} in skipped["conflicts"]
+    assert (other_dir / "SSIS-002.nfo").read_text(encoding="utf-8") == "USER NFO MUST STAY"
+    assert skipped["files"]["nfo"] == ""
+    assert (other_dir / "poster.jpg").is_file()
+
+    # conflict_policy=fail：预检冲突，不写任何文件
+    fail_dir = tmp_path / "SSIS-003"
+    fail_dir.mkdir()
+    (fail_dir / "SSIS-003.nfo").write_text("KEEP", encoding="utf-8")
+    meta3 = dict(FULL_META, number="SSIS-003", key="SSIS3")
+    failed = writer.write(meta3, fail_dir, stem="SSIS-003", options={"conflict_policy": "fail"})
+    assert failed["success"] is False and failed["error"] == "conflict"
+    assert failed["written"] == [] and not (fail_dir / "poster.jpg").exists()
+
+    # extrafanart 位置被普通文件占用：冲突而不是覆盖/删除
+    blocked_dir = tmp_path / "SSIS-004"
+    blocked_dir.mkdir()
+    (blocked_dir / "extrafanart").write_text("not a dir", encoding="utf-8")
+    meta4 = dict(FULL_META, number="SSIS-004", key="SSIS4")
+    blocked = writer.write(meta4, blocked_dir, stem="SSIS-004")
+    assert blocked["success"] is True and blocked["partial"] is True
+    assert {"path": "extrafanart", "reason": "not_a_directory"} in blocked["conflicts"]
+    assert blocked["files"]["extrafanart"] == []
+    assert (blocked_dir / "extrafanart").read_text(encoding="utf-8") == "not a dir"
+
+
+def test_writer_partial_failures_and_image_url_safety(avh, tmp_path):
+    routes = {
+        "good.jpg": _jpeg_solid(640, 360),
+        "broken.jpg": b"not an image",
+        "servererr.jpg": (500, b"err"),
+    }
+    calls = []
+    client = avh.http.HttpClient(transport=_bytes_transport(routes, calls))
+    writer = avh.writer.MetadataWriter(client)
+    meta = dict(
+        FULL_META,
+        number="SSIS-005",
+        key="SSIS5",
+        cover="https://127.0.0.1/private.jpg",
+        stills=[
+            "http://pics.dmm.co.jp/insecure.jpg",
+            "https://pics.dmm.co.jp/good.jpg",
+            "https://pics.dmm.co.jp/broken.jpg",
+            "https://pics.dmm.co.jp/servererr.jpg",
+        ],
+        badge={"is_zh_sub": False},
+        tags=["剧情"],
+    )
+    result = writer.write(meta, tmp_path / "SSIS-005", stem="SSIS-005")
+    assert result["success"] is True and result["partial"] is True
+    assert result["files"]["poster"] == "" and result["files"]["posterAlt"] == ""
+    assert result["files"]["nfo"] == "SSIS-005.nfo"
+    assert result["files"]["extrafanart"] == ["extrafanart/fanart2.jpg"]
+    assert result["stills"] == {"total": 4, "ok": 1, "failed": 3}
+    assert any("poster:image_url_not_allowed" in item for item in result["errors"])
+    assert any("still:1:image_url_not_allowed" in item for item in result["errors"])
+    assert any("still:3:image_decode_failed" in item for item in result["errors"])
+    assert any("still:4:image_http:500" in item for item in result["errors"])
+    # 被拒的地址不会产生网络请求；只有合法的 good/broken/servererr 三次
+    assert len(calls) == 3
+    assert all(call["url"].startswith("https://pics.dmm.co.jp/") for call in calls)
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring((tmp_path / "SSIS-005" / "SSIS-005.nfo").read_bytes())
+    assert root.find("thumb") is None
+    assert [n.text for n in root.findall("fanart/thumb")] == ["extrafanart/fanart2.jpg"]
+
+
+def test_writer_missing_font_skips_badge_but_keeps_poster(avh, tmp_path):
+    routes = {"cover.jpg": _jpeg_solid(800, 1200)}
+    client = avh.http.HttpClient(transport=_bytes_transport(routes))
+    writer = avh.writer.MetadataWriter(client, font_path=tmp_path / "missing-font.ttf")
+    meta = dict(FULL_META, number="SSIS-006", key="SSIS6",
+                cover="https://pics.dmm.co.jp/cover.jpg", stills=[])
+    result = writer.write(meta, tmp_path / "SSIS-006", stem="SSIS-006")
+    assert result["success"] is True and result["partial"] is True
+    assert result["badge"] == {"applied": False, "skipped": True, "reason": "font_missing"}
+    assert "badge_skipped:font_missing" in result["warnings"]
+    assert (tmp_path / "SSIS-006" / "poster.jpg").is_file()
+    assert result["files"]["nfo"] == "SSIS-006.nfo"
+
+    status = avh.writer.writer_status()
+    assert status["fontAvailable"] is True and status["fontLicense"] == "OFL-1.1"
+    assert status["badgeText"] == "中字" and status["posterRatio"] == "2:3"
+    assert status["pillowAvailable"] is True
+
+
+def test_writer_validation_and_atomic_no_temp_left(avh, tmp_path):
+    routes = {"cover.jpg": _jpeg_solid(800, 1200)}
+    writer = avh.writer.MetadataWriter(avh.http.HttpClient(transport=_bytes_transport(routes)))
+    meta = dict(FULL_META, number="SSIS-007", key="SSIS7",
+                cover="https://pics.dmm.co.jp/cover.jpg", stills=[])
+    for bad_dir in ("", "relative/path", str(tmp_path.anchor)):
+        result = writer.write(meta, bad_dir, stem="SSIS-007")
+        assert result["success"] is False
+    # options 在 write 开始时校验：非法锚点抛 WriterError（服务层会转成 invalid_options）
+    with pytest.raises(avh.writer.WriterError):
+        writer.write(meta, tmp_path / "SSIS-007", stem="SSIS-007", options={"poster_anchor": "top"})
+    with pytest.raises(avh.writer.WriterError):
+        avh.writer.normalize_write_options({"poster_anchor": "top"})
+    ok = writer.write(meta, tmp_path / "SSIS-007", stem="SSIS-007", options={"write_nfo": False})
+    assert ok["success"] is True and ok["files"]["nfo"] == ""
+    leftovers = [p.name for p in (tmp_path / "SSIS-007").iterdir() if p.name.endswith(".tmp")]
+    assert leftovers == []
+
+
+def test_service_write_metadata_and_status(avh, store, tmp_path):
+    out_dir = tmp_path / "scrape-out"
+    cover = _jpeg_solid(600, 900, (30, 120, 200))
+    img_calls = []
+
+    def javdb_detail(number):
+        return {
+            "number": number, "id": "abc123", "title": "中文标题", "origin_title": "日本語タイトル",
+            "maker_name": "S1", "release_date": "2021-02-19", "duration": 147,
+            "actors": [{"name": "葵つかさ"}], "tags": ["中文字幕", "剧情"],
+            "cover_url": "https://c0.jdbstatic.com/covers/ssis-001.jpg",
+            "preview_images": [{"large_url": "https://c0.jdbstatic.com/previews/1.jpg"}],
+        }
+
+    image_transport = _bytes_transport({
+        "covers/ssis-001.jpg": cover,
+        "previews/1.jpg": _jpeg_solid(640, 360),
+    }, img_calls)
+    service = avh.service.ScraperService(
+        store, proxy="http://u:p@proxy.local:8080", limiter=FakeLimiter(),
+        javdb_detail=javdb_detail, javdb_error=lambda number: "",
+        http_transport=image_transport, now=lambda: 1_800_000_500.0,
+    )
+    no_dir = service.write_metadata("SSIS-001")
+    assert no_dir["success"] is False and no_dir["error"] == "output_dir_required"
+
+    service.save_settings({"sources": ["javdb"], "output_dir": str(out_dir)})
+    result = service.write_metadata("SSIS-001")
+    assert result["success"] is True, result
+    assert result["number"] == "SSIS-001" and result["key"] == "SSIS1"
+    assert result["meta"]["title"] == "中文标题"
+    assert result["badge"]["applied"] is True
+    assert result["files"]["nfo"] == "SSIS-001.nfo"
+    assert result["files"]["extrafanart"] == ["extrafanart/fanart1.jpg"]
+    target = out_dir / "SSIS-001"
+    assert (target / "SSIS-001.nfo").is_file()
+    assert (target / "poster.jpg").is_file()
+    assert (target / "SSIS-001-poster.jpg").is_file()
+    assert (target / "extrafanart" / "fanart1.jpg").is_file()
+
+    # 第二次走聚合缓存，但仍刷新落盘（自己的文件可覆盖）
+    result_again = service.write_metadata("SSIS-001")
+    assert result_again["success"] is True and result_again["scrape"]["cached"] is True
+    assert result_again["conflicts"] == []
+    # 关闭剧照/封面写入选项
+    only_nfo = service.write_metadata("SSIS-001", options={"write_poster": False, "write_extrafanart": False})
+    assert only_nfo["success"] is True and only_nfo["files"]["poster"] == ""
+    assert only_nfo["files"]["extrafanart"] == []
+    bad_opts = service.write_metadata("SSIS-001", options={"poster_anchor": "top"})
+    assert bad_opts["success"] is False and bad_opts["error"] == "invalid_options"
+
+    status = service.status()
+    assert status["writer"]["fontAvailable"] is True
+    assert status["writer"]["pillowAvailable"] is True
+    assert status["writer"]["fontLicense"] == "OFL-1.1"
+    assert status["settings"]["poster_anchor"] == "smart"
+    assert status["settings"]["badge_enabled"] is True

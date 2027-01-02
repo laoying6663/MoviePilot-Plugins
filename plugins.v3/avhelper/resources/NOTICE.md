@@ -70,6 +70,10 @@ granted or affirmed under this License. ...
 
 **未发现任何附加条款**：仓库内没有 `COPYING` / `NOTICE` / `LICENCE` / `TRADEMARK` 等补充文件；`AI_POLICY.md` 只约束 Issue/PR 的 AI 使用流程，`AGENTS.md` 是开发约定，均不含许可条款。上游也**没有**写 "or any later version"，故按 GPL-3.0-only 理解。
 
+## 3.1 刮削角标字体（`fonts/`）
+
+自 v1.3.2 起，`resources/fonts/` 附带 **Fusion Pixel Font 12px 等宽简体中文**（TakWolf，SIL Open Font License 1.1，发布版本 `2026.10.25`），仅用于封面中文角标文字渲染；来源、SHA-256 与完整 OFL 许可见 `resources/fonts/README.md`、`OFL-FusionPixel.txt` 及 `LICENSES/`。
+
 ## 4. 使用性质与合规提示（AVHelper 侧）
 
 - 本目录的三份文件为**数据文件**，随 AVHelper 插件包一起分发时，须保留本 NOTICE 与上游出处，不得删除或篡改。

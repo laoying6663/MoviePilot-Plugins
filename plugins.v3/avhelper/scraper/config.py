@@ -36,7 +36,11 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "block_cooldown_hours": 6,
     "max_stills": 20,
     "output_dir": "",
+    "poster_anchor": "smart",
+    "badge_enabled": True,
 }
+
+POSTER_ANCHORS = ("smart", "center", "right", "left")
 
 
 class ConfigError(ValueError):
@@ -119,10 +123,19 @@ def normalize_settings(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[
         "block_cooldown_hours": _int_range("block_cooldown_hours", data.get("block_cooldown_hours"), 1, 168),
         "max_stills": _int_range("max_stills", data.get("max_stills"), 1, 100),
         "output_dir": str(data.get("output_dir") or "").strip(),
+        "poster_anchor": _anchor(data.get("poster_anchor")),
+        "badge_enabled": _bool(data.get("badge_enabled"), True),
     }
     if out["output_dir"]:
         out["output_dir"] = _safe_output_dir(out["output_dir"])
     return out
+
+
+def _anchor(value: Any) -> str:
+    text = str(value or "smart").strip().lower()
+    if text not in POSTER_ANCHORS:
+        raise ConfigError(f"poster_anchor 只支持 {' / '.join(POSTER_ANCHORS)}")
+    return text
 
 
 def _safe_output_dir(text: str) -> str:
