@@ -971,8 +971,8 @@ def test_writer_manifest_claimed_before_write_recovers_after_interruption(avh, t
     original = avh.writer._atomic_write
     state = {"tripped": False}
 
-    def interrupting(path, data):
-        original(path, data)
+    def interrupting(path, data, **kwargs):
+        original(path, data, **kwargs)
         if path.name == "poster.jpg" and not state["tripped"]:
             state["tripped"] = True
             raise KeyboardInterrupt()  # 模拟写完封面后、提交清单/其它文件前进程中断
@@ -1001,6 +1001,57 @@ def test_writer_manifest_claimed_before_write_recovers_after_interruption(avh, t
     modified = writer.write(meta, movie_dir, stem="SSIS-050")
     assert {"path": "poster.jpg", "reason": "exists_not_owned"} in modified["conflicts"]
     assert (movie_dir / "poster.jpg").read_bytes() == _jpeg_solid(300, 400, (1, 2, 3))
+
+
+def test_writer_does_not_overwrite_files_appearing_or_changing_after_preflight(avh, tmp_path):
+    cover = _jpeg_solid(800, 1200, (80, 120, 200))
+
+    def make_transport(on_cover):
+        def transport(url, headers, timeout, proxy, max_bytes):
+            from avhelper_scraper_under_test.scraper.http import HttpResult
+
+            if "cover.jpg" in url:
+                on_cover()
+                return HttpResult(status=200, content=cover, url=url, headers={"content-type": "image/jpeg"})
+            return HttpResult(status=404, url=url)
+
+        return transport
+
+    meta = dict(
+        FULL_META, number="SSIS-051", key="SSIS51",
+        cover="https://pics.dmm.co.jp/cover.jpg", stills=[],
+    )
+    movie_dir = tmp_path / "SSIS-051"
+    # 场景 1：预检时 poster.jpg 不存在，下载封面期间用户在同一路径新建文件 -> 排他写冲突，不覆盖
+    def create_during_download():
+        movie_dir.mkdir(parents=True, exist_ok=True)
+        (movie_dir / "poster.jpg").write_bytes(b"USER POSTER APPEARED DURING DOWNLOAD")
+
+    writer = avh.writer.MetadataWriter(avh.http.HttpClient(transport=make_transport(create_during_download)))
+    first = writer.write(meta, movie_dir, stem="SSIS-051")
+    assert first["success"] is True and first["partial"] is True
+    assert {"path": "poster.jpg", "reason": "changed_during_write"} in first["conflicts"]
+    assert (movie_dir / "poster.jpg").read_bytes() == b"USER POSTER APPEARED DURING DOWNLOAD"
+    assert (movie_dir / "SSIS-051.nfo").is_file()
+    # 清理用户占位，让后续正常生成一次归属文件
+    (movie_dir / "poster.jpg").unlink()
+
+    writer_ok = avh.writer.MetadataWriter(avh.http.HttpClient(transport=make_transport(lambda: None)))
+    ok = writer_ok.write(meta, movie_dir, stem="SSIS-051")
+    assert ok["success"] is True and ok["conflicts"] == []
+    assert (movie_dir / "poster.jpg").is_file()
+    original_owned = (movie_dir / "poster.jpg").read_bytes()
+
+    # 场景 2：预检时 poster.jpg 已归属本插件，下载期间被用户改写 -> 替换前复核哈希失败，不覆盖
+    def modify_during_download():
+        (movie_dir / "poster.jpg").write_bytes(b"USER MODIFIED OWNED POSTER")
+
+    writer_race = avh.writer.MetadataWriter(avh.http.HttpClient(transport=make_transport(modify_during_download)))
+    second = writer_race.write(meta, movie_dir, stem="SSIS-051")
+    assert second["success"] is True and second["partial"] is True
+    assert {"path": "poster.jpg", "reason": "changed_during_write"} in second["conflicts"]
+    assert (movie_dir / "poster.jpg").read_bytes() == b"USER MODIFIED OWNED POSTER"
+    assert original_owned != (movie_dir / "poster.jpg").read_bytes()
 
 
 def test_service_write_metadata_and_status(avh, store, tmp_path):
@@ -1869,6 +1920,89 @@ def test_symlinked_parent_cannot_escape_incoming(avh, store, tmp_path):
     assert res["queued"] is False and res["error"] == "outside_incoming"
     scan = env.org.scan(now=env.clock[0])
     assert scan["scanned"] == 0
+
+
+def test_organizer_source_changed_after_enqueue_is_stopped_and_manual_retry_refreshes(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path)
+    org = env.org
+    calls = []
+    original_detail = env.scraper._javdb_detail
+
+    def counting_detail(number):
+        calls.append(number)
+        return original_detail(number)
+
+    env.scraper._javdb_detail = counting_detail
+    video = _make_video(env.incoming / "SSIS-060.mp4", b"original-enqueue-content")
+    queued = org.enqueue_path(video, now=env.clock[0])
+    job_id = queued["job"]["id"]
+    # 入队后、首次执行前文件被替换：停止任务，不刮削、不放置/删除替换后的文件
+    env.clock[0] += 5
+    video.write_bytes(b"replacement-after-enqueue-longer")
+    res = org.run_pending(limit=5, now=env.clock[0])
+    assert res["counts"] == {"failed": 1}
+    job = org.repository.job_get(job_id)
+    assert job["reason"] == "source_changed_since_enqueue"
+    assert calls == []
+    assert video.exists() and video.read_bytes() == b"replacement-after-enqueue-longer"
+    assert not (env.library / "SSIS-060 中文标题").exists()
+    # 人工确认后重试：刷新入队身份，重新经过稳定性观察后正常整理新文件
+    retried = org.retry_job(job_id, now=env.clock[0])
+    assert retried["success"] is True
+    assert org.repository.job_get(job_id)["source_identity_json"] != "{}"
+    env.clock[0] += 1
+    assert org.run_pending(limit=5, now=env.clock[0])["counts"] == {"waiting": 1}
+    env.clock[0] += 1
+    done = org.run_pending(limit=5, now=env.clock[0])
+    assert done["counts"] == {"done": 1}
+    target = Path(org.repository.job_get(job_id)["target_path"])
+    assert target.read_bytes() == b"replacement-after-enqueue-longer"
+    assert calls == ["SSIS-060"]
+
+
+def test_organizer_waits_when_occupancy_appears_after_enqueue(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path)
+    org = env.org
+    calls = []
+    original_detail = env.scraper._javdb_detail
+
+    def counting_detail(number):
+        calls.append(number)
+        return original_detail(number)
+
+    env.scraper._javdb_detail = counting_detail
+    video = _make_video(env.incoming / "SSIS-061.mp4")
+    job_id = org.enqueue_path(video, now=env.clock[0])["job"]["id"]
+    # 等待期间该番号出现活动下载 / 洗版占用：稳定后也不得进入刮削/放置，状态回到 waiting
+    store.kv_set("queue", [{"number": "SSIS-061", "state": "down", "wash_mode": "replace",
+                            "savePath": str(env.incoming)}])
+    org.run_pending(limit=5, now=env.clock[0])  # 首次观察 -> settling
+    env.clock[0] += 1
+    res = org.run_pending(limit=5, now=env.clock[0])
+    assert res["counts"] == {"waiting": 1}
+    job = org.repository.job_get(job_id)
+    assert job["state"] == "waiting" and job["reason"] == "wash_occupied"
+    assert job["attempts"] == 0 and calls == []
+    target = env.library / "SSIS-061 中文标题" / "SSIS-061 中文标题.mp4"
+    assert not target.exists() and video.exists()
+    # 占用解除且等待到期后正常完成
+    store.kv_set("queue", [])
+    env.clock[0] += 61
+    done = org.run_pending(limit=5, now=env.clock[0])
+    assert done["counts"] == {"done": 1}
+    assert target.exists() and os.path.samefile(video, target) and calls == ["SSIS-061"]
+    # 占用状态读取失败（fail closed）同样只等待，不放置
+    video2 = _make_video(env.incoming / "SSIS-062.mp4")
+    job2 = org.enqueue_path(video2, now=env.clock[0])["job"]["id"]
+    org._blocked_provider = lambda: (_ for _ in ()).throw(RuntimeError("queue unreadable"))
+    env.clock[0] += 2
+    res2 = org.run_pending(limit=5, now=env.clock[0])
+    # 首次观察可能先回到 settling；推进再跑一次必然命中 fail-closed 等待
+    env.clock[0] += 2
+    res3 = org.run_pending(limit=5, now=env.clock[0])
+    state2 = org.repository.job_get(job2)
+    assert state2["state"] == "waiting" and state2["reason"] == "blocked_state_unavailable"
+    assert not (env.library / "SSIS-062 中文标题" / "SSIS-062 中文标题.mp4").exists()
 
 
 def test_organizer_no_scrape_while_waiting_and_state_api(avh, store, tmp_path):

@@ -252,7 +252,14 @@ class OrganizeRepository:
             (float(now), float(now), str(job_id)),
         ))
 
-    def retry_job(self, job_id: str, now: float) -> bool:
+    def retry_job(self, job_id: str, now: float, *, identity_json: Optional[str] = None) -> bool:
+        if identity_json is not None:
+            return bool(self._exec_count(
+                "UPDATE organize_job SET state='queued', attempts=0, reason='', lease_until=0, "
+                "next_retry_at=0, finished_at=0, result_json='{}', source_identity_json=?, updated_at=? "
+                "WHERE id=? AND state IN ('failed','skipped','canceled')",
+                (str(identity_json), float(now), str(job_id)),
+            ))
         return bool(self._exec_count(
             "UPDATE organize_job SET state='queued', attempts=0, reason='', lease_until=0, "
             "next_retry_at=0, finished_at=0, result_json='{}', updated_at=? "
@@ -883,6 +890,13 @@ class Organizer:
                     return self._stop_job(job, "failed", "source_missing_unverified", now,
                                           {"ledgerState": ledger.get("state", "")})
                 return self._stop_job(job, "skipped", "source_missing", now)
+            # 入队后、首次执行前源文件被替换：不把替换后的文件当作原任务继续（尤其移动模式）。
+            job_identity = _load_json(job.get("source_identity_json"), {})
+            if isinstance(job_identity, dict) and job_identity:
+                current_identity = detect.file_identity(source)
+                if not current_identity or not detect.same_core_identity(current_identity, job_identity):
+                    return self._stop_job(job, "failed", "source_changed_since_enqueue", now,
+                                          {"source": str(source)})
             observations = self._observations()
             det = detect.detect_completion(
                 source,
@@ -908,6 +922,20 @@ class Organizer:
             identity = detect.file_identity(source) or detect.file_identity(Path(recovery["video_path"])) or {}
         if self._job_canceled(job_id):
             raise _Cancelled()
+        if recovery is None:
+            # 等待/稳定判定后、发起刮削请求前再次检查占用：活动下载/洗版占用/状态不可读时继续等待。
+            early = numbers.parse_number(job.get("number") or source.name)
+            if not early.matched:
+                early = numbers.parse_number(source.name)
+            early_keys = []
+            if early.matched:
+                early_keys.append(early.key)
+            early_file = numbers.parse_number(source.name)
+            if early_file.matched:
+                early_keys.append(early_file.key)
+            why_blocked = self._blocked_reason(source, early_keys, self._blocked())
+            if why_blocked:
+                return self._waiting(job, why_blocked, now + 60.0, now)
 
         # 3) 解析番号并刮削元数据（恢复场景也需要元数据写 NFO）
         parsed = numbers.parse_number(job.get("number") or source.name)
@@ -950,6 +978,16 @@ class Organizer:
             target_path = target_dir / plan["file_name"]
             mode_used = settings["mode"]
 
+        if recovery is None:
+            # 放置前重查活动下载/洗版占用；占用或状态读取失败时等待，不执行硬链接/复制/移动。
+            blocked = self._blocked()
+            blocked_keys = [parsed.key]
+            if filename_parsed.matched:
+                blocked_keys.append(filename_parsed.key)
+            why_blocked = self._blocked_reason(source, blocked_keys, blocked)
+            if why_blocked:
+                return self._waiting(job, why_blocked, now + 60.0, now)
+
         try:
             target_dir = self._ensure_target_dir(Path(library), target_dir)
         except FileExistsError:
@@ -977,6 +1015,10 @@ class Organizer:
                     job_id=job_id, require_samefile=bool(recovery.get("same_inode")),
                 )
                 if not ok:
+                    wait_code = why.split(":", 1)[1] if why.startswith("move_blocked:") else why
+                    if wait_code in ("active_download", "wash_occupied", "blocked_state_unavailable",
+                                     "move_state_unavailable"):
+                        return self._waiting(job, wait_code, now + 60.0, now)
                     return self._stop_job(job, "failed", why, now, {"target": str(target_path)})
                 if self._job_canceled(job_id):
                     raise _Cancelled()
@@ -1040,7 +1082,12 @@ class Organizer:
                                               {"mode": mode_used, "target": str(target_path)})
                     return self._retry_or_fail(job, f"place_failed:{type(error).__name__}", {}, settings, now)
                 except ValueError as error:
-                    return self._stop_job(job, "failed", str(error), now)
+                    code = str(error)
+                    wait_code = code.split(":", 1)[1] if code.startswith("move_blocked:") else code
+                    if wait_code in ("active_download", "wash_occupied", "blocked_state_unavailable",
+                                     "move_state_unavailable"):
+                        return self._waiting(job, wait_code, now + 60.0, now)
+                    return self._stop_job(job, "failed", code, now)
             else:
                 # 目标已是同一硬链接（同 inode）：只补台账，继续写元数据
                 tgt_id = detect.file_identity(target_path) or {}
@@ -1158,23 +1205,25 @@ class Organizer:
         if target.exists() or target.is_symlink():
             raise FileExistsError(str(target))
         fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".avhelper.tmp", dir=str(target.parent))
-        os.close(fd)
         try:
-            shutil.copyfile(str(source), temp_name)
-            with open(temp_name, "rb+") as handle:
-                handle.flush()
-                os.fsync(handle.fileno())
+            # 身份取自实际写入句柄的 fstat（不是关闭后按临时文件路径重读）。
+            with os.fdopen(fd, "wb") as out_handle:
+                with open(source, "rb") as in_handle:
+                    shutil.copyfileobj(in_handle, out_handle, 1024 * 1024)
+                out_handle.flush()
+                os.fsync(out_handle.fileno())
+                temp_identity = detect.identity_from_stat(os.fstat(out_handle.fileno()))
             src_stat = os.stat(source)
-            tmp_stat = os.stat(temp_name)
-            if int(tmp_stat.st_size) != int(src_stat.st_size):
+            if int(temp_identity.get("size", 0)) != int(src_stat.st_size):
                 raise OSError("copy_size_mismatch")
-            # 实际写入文件（临时文件 / O_EXCL 目标句柄）的身份，而不是事后按路径重读。
-            temp_identity = detect.identity_from_stat(tmp_stat)
             if target.exists() or target.is_symlink():
                 raise FileExistsError(str(target))
             # 优先用硬链接把临时文件原子挂到目标名（目标已存在时绝不覆盖）。
             try:
                 os.link(temp_name, target)
+                target_now = detect.file_identity(target)
+                if not target_now or not detect.same_core_identity(target_now, temp_identity):
+                    raise OSError("copy_target_changed")
                 os.unlink(temp_name)
                 return temp_identity
             except FileExistsError:
@@ -1188,24 +1237,42 @@ class Organizer:
                 if getattr(error, "errno", None) not in unsupported:
                     raise
                 # 文件系统不支持硬链接（如部分 exFAT/FAT）：以 O_EXCL 排他创建目标，
-                # 绝不覆盖并发出现的同名文件。
+                # 用实际 fd 写入并记录 fstat 身份；异常清理前核实目标仍是本函数创建的文件。
                 flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
                 out_fd = os.open(str(target), flags, 0o600)
                 try:
-                    with os.fdopen(out_fd, "wb") as out_handle:
-                        with open(temp_name, "rb") as in_handle:
-                            shutil.copyfileobj(in_handle, out_handle, 1024 * 1024)
-                        out_handle.flush()
-                        os.fsync(out_handle.fileno())
-                        out_stat = os.fstat(out_handle.fileno())
-                        out_identity = detect.identity_from_stat(out_stat)
+                    with open(temp_name, "rb") as in_handle:
+                        while True:
+                            chunk = in_handle.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            view = memoryview(chunk)
+                            while view:
+                                written = os.write(out_fd, view)
+                                if written <= 0:
+                                    raise OSError("copy_write_failed")
+                                view = view[written:]
+                    os.fsync(out_fd)
+                    out_stat = os.fstat(out_fd)
+                    out_identity = detect.identity_from_stat(out_stat)
                 except Exception:
-                    # 只清理本函数刚刚以 O_EXCL 创建的目标文件。
                     try:
-                        os.unlink(target)
+                        fail_identity = detect.identity_from_stat(os.fstat(out_fd))
+                    except OSError:
+                        fail_identity = None
+                    try:
+                        os.close(out_fd)
                     except OSError:
                         pass
+                    if fail_identity:
+                        current = detect.file_identity(target)
+                        if current and detect.same_core_identity(current, fail_identity):
+                            try:
+                                os.unlink(target)
+                            except OSError:
+                                pass
                     raise
+                os.close(out_fd)
                 os.unlink(temp_name)
                 return out_identity
         except Exception:
@@ -1473,7 +1540,10 @@ class Organizer:
         job = self.repository.job_get(str(job_id or ""))
         if not job:
             return {"success": False, "error": "not_found", "message": "整理任务不存在"}
-        ok = self.repository.retry_job(job["id"], now)
+        # 用户手动重试时按当前源文件刷新身份（用于此前 source_changed/skipped 的人工确认）。
+        source = Path(str(job.get("source_path") or ""))
+        identity = detect.file_identity(source) if source.is_file() and not source.is_symlink() else None
+        ok = self.repository.retry_job(job["id"], now, identity_json=_json(identity or {}))
         current = self.repository.job_get(job["id"])
         return {"success": bool(ok), "message": "已重新入队" if ok else "只有失败/跳过/已取消任务可以重试",
                 "job": self._job_public(current) if current else None}

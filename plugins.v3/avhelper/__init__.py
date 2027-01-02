@@ -1491,7 +1491,7 @@ class AVHelper(_PluginBase):
                 getattr(torrent, "hash", "") or getattr(torrent, "hashString", "")
                 or getattr(torrent, "info_hash", "") or ""
             ).lower()
-            if torrent_hash and torrent_hash != digest:
+            if not torrent_hash or torrent_hash != digest:
                 continue
             for attr in ("content_path", "contentPath", "file_path"):
                 value = getattr(torrent, attr, None)

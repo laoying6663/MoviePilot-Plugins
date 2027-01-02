@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
@@ -351,17 +352,83 @@ def _normalize_still(blob: bytes, *, max_edge: int = DEFAULT_STILL_MAX_EDGE, qua
     return _encode_jpeg(image, quality)
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
+def _atomic_write(path: Path, data: bytes, *, exclusive: bool = False,
+                  expected_hashes: Optional[Iterable[str]] = None) -> None:
+    """原子写文件。
+
+    - ``exclusive=True``（原先不存在的目标）：用临时文件 + 排他硬链接挂名，下载图片期间
+      并发出现的同名文件不会被覆盖；文件系统不支持硬链接时退回 ``O_EXCL`` 排他创建。
+    - ``expected_hashes``（原先已归属本插件的目标）：替换前重新计算目标内容哈希，已被
+      外部改写则拒绝覆盖（``WriterError("conflict")``）。
+    - 两者都不传（归属清单自身）：沿用同目录临时文件 + ``os.replace``。
+    """
+    expected = {str(item) for item in (expected_hashes or []) if item}
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.is_symlink():
             raise WriterError("target_symlink")
+        if exclusive and _exists(path):
+            raise WriterError("conflict")
+        if expected:
+            if path.is_symlink() or not path.is_file():
+                raise WriterError("conflict")
+            if _file_sha256(path) not in expected:
+                raise WriterError("conflict")
         fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
+            if exclusive:
+                try:
+                    os.link(temp_name, path)
+                    os.unlink(temp_name)
+                    return
+                except FileExistsError:
+                    raise WriterError("conflict")
+                except OSError as error:
+                    unsupported = {
+                        errno.EPERM, errno.EACCES, errno.EINVAL,
+                        getattr(errno, "ENOTSUP", errno.EINVAL),
+                        getattr(errno, "EOPNOTSUPP", errno.EINVAL),
+                    }
+                    if getattr(error, "errno", None) not in unsupported:
+                        raise
+                    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+                    try:
+                        out_fd = os.open(str(path), flags, 0o600)
+                    except FileExistsError:
+                        raise WriterError("conflict")
+                    try:
+                        view = memoryview(data)
+                        while view:
+                            written = os.write(out_fd, view)
+                            if written <= 0:
+                                raise OSError("write_failed")
+                            view = view[written:]
+                        os.fsync(out_fd)
+                    except Exception:
+                        # 只清理仍指向本函数排他创建的 inode 的目标，绝不删并发替换的文件。
+                        try:
+                            fail_stat = os.fstat(out_fd)
+                            os.close(out_fd)
+                            current = os.lstat(path)
+                            if (current.st_dev, current.st_ino) == (fail_stat.st_dev, fail_stat.st_ino):
+                                os.unlink(path)
+                        except OSError:
+                            pass
+                        raise
+                    os.close(out_fd)
+                    os.unlink(temp_name)
+                    return
+            if expected:
+                if path.is_symlink() or not path.is_file():
+                    raise WriterError("conflict")
+                if _file_sha256(path) not in expected:
+                    raise WriterError("conflict")
+            if path.is_symlink():
+                raise WriterError("target_symlink")
             os.replace(temp_name, path)
         except Exception:
             try:
@@ -663,9 +730,11 @@ class MetadataWriter:
 
         conflicts: List[Dict[str, str]] = []
         conflict_set = set()
+        existing_expected: Dict[str, Optional[str]] = {}
         for rel in planned:
             path = movie_dir / PurePosixPath(rel)
             if not _exists(path):
+                existing_expected[rel] = None
                 continue
             if path.is_symlink():
                 conflicts.append({"path": rel, "reason": "symlink"})
@@ -676,6 +745,12 @@ class MetadataWriter:
             elif not _owned_file_matches(path, rel, owned_set, owned_hashes, owned_claimed):
                 conflicts.append({"path": rel, "reason": "exists_not_owned"})
                 conflict_set.add(rel)
+            else:
+                try:
+                    existing_expected[rel] = _file_sha256(path)
+                except OSError:
+                    conflicts.append({"path": rel, "reason": "unreadable"})
+                    conflict_set.add(rel)
         if opts["write_extrafanart"] and stills_targets:
             extra_dir = movie_dir / "extrafanart"
             if _exists(extra_dir) and (extra_dir.is_symlink() or not extra_dir.is_dir()):
@@ -701,7 +776,6 @@ class MetadataWriter:
             return {"success": False, "error": str(error), "message": "无法创建目标目录"}
 
         written: List[str] = []
-        skipped: List[str] = sorted(conflict_set)
         errors: List[str] = []
         warnings: List[str] = []
         files_result: Dict[str, Any] = {"nfo": "", "poster": "", "posterAlt": "", "extrafanart": []}
@@ -709,6 +783,35 @@ class MetadataWriter:
         stills_ok = 0
         stills_failed = 0
         stills_names_written: List[str] = []
+
+        def write_planned(rel: str, data: bytes):
+            """预登记哈希 -> 按预检状态条件写入（新文件排他 / 已归属文件替换前复核哈希）-> 提交。
+
+            返回 ``("ok"|"conflict"|"manifest"|"error", detail)``；并发出现的文件只记冲突，
+            绝不覆盖。
+            """
+            expected = existing_expected.get(rel)
+            try:
+                _claim_file(movie_dir, rel, data, owned, owned_set, owned_hashes, owned_claimed, number)
+            except WriterError as error:
+                return "manifest", error
+            try:
+                if expected is None:
+                    _atomic_write(movie_dir / PurePosixPath(rel), data, exclusive=True)
+                else:
+                    _atomic_write(movie_dir / PurePosixPath(rel), data, expected_hashes={expected})
+            except WriterError as error:
+                if str(error) == "conflict":
+                    if not any(item.get("path") == rel for item in conflicts):
+                        conflicts.append({"path": rel, "reason": "changed_during_write"})
+                    conflict_set.add(rel)
+                    return "conflict", None
+                return "error", error
+            if not _commit_file(movie_dir, rel, owned, owned_set, owned_hashes, owned_claimed, number):
+                warnings.append("manifest_commit_failed")
+            if rel not in written:
+                written.append(rel)
+            return "ok", None
 
         # 1) 封面：下载 → 2:3 裁切 → 可选中文角标
         poster_bytes: Optional[bytes] = None
@@ -731,20 +834,14 @@ class MetadataWriter:
                     poster_bytes = _encode_jpeg(image, 92)
                     poster_written: List[str] = []
                     for rel in targets:
-                        try:
-                            _claim_file(movie_dir, rel, poster_bytes, owned, owned_set,
-                                        owned_hashes, owned_claimed, number)
-                        except WriterError as error:
+                        status, error = write_planned(rel, poster_bytes)
+                        if status == "ok":
+                            poster_written.append(rel)
+                        elif status == "manifest":
                             errors.append(f"manifest:{error}")
                             warnings.append("manifest_save_failed")
-                            continue
-                        _atomic_write(movie_dir / PurePosixPath(rel), poster_bytes)
-                        if not _commit_file(movie_dir, rel, owned, owned_set,
-                                            owned_hashes, owned_claimed, number):
-                            warnings.append("manifest_commit_failed")
-                        poster_written.append(rel)
-                        if rel not in written:
-                            written.append(rel)
+                        elif status == "error":
+                            errors.append(f"poster:{error}")
                     files_result["poster"] = "poster.jpg" if "poster.jpg" in poster_written else ""
                     alt = f"{stem_text}-poster.jpg"
                     files_result["posterAlt"] = alt if alt in poster_written else ""
@@ -774,16 +871,18 @@ class MetadataWriter:
                 try:
                     raw = self._fetch(url)
                     data = _normalize_still(raw)
-                    _claim_file(movie_dir, rel, data, owned, owned_set,
-                                owned_hashes, owned_claimed, number)
-                    _atomic_write(movie_dir / PurePosixPath(rel), data)
-                    if not _commit_file(movie_dir, rel, owned, owned_set,
-                                        owned_hashes, owned_claimed, number):
-                        warnings.append("manifest_commit_failed")
-                    if rel not in written:
-                        written.append(rel)
-                    stills_names_written.append(rel)
-                    stills_ok += 1
+                    status, error = write_planned(rel, data)
+                    if status == "ok":
+                        stills_names_written.append(rel)
+                        stills_ok += 1
+                    elif status == "conflict":
+                        stills_failed += 1
+                    elif status == "manifest":
+                        stills_failed += 1
+                        errors.append(f"still:{index}:manifest:{error}")
+                    else:
+                        stills_failed += 1
+                        errors.append(f"still:{index}:{error}")
                 except WriterError as error:
                     stills_failed += 1
                     errors.append(f"still:{index}:{error}")
@@ -804,15 +903,14 @@ class MetadataWriter:
                         poster_name=files_result["poster"],
                         extrafanart_names=stills_names_written,
                     )
-                    _claim_file(movie_dir, nfo_name, nfo_bytes, owned, owned_set,
-                                owned_hashes, owned_claimed, number)
-                    _atomic_write(movie_dir / PurePosixPath(nfo_name), nfo_bytes)
-                    if not _commit_file(movie_dir, nfo_name, owned, owned_set,
-                                        owned_hashes, owned_claimed, number):
-                        warnings.append("manifest_commit_failed")
-                    if nfo_name not in written:
-                        written.append(nfo_name)
-                    files_result["nfo"] = nfo_name
+                    status, error = write_planned(nfo_name, nfo_bytes)
+                    if status == "ok":
+                        files_result["nfo"] = nfo_name
+                    elif status == "conflict":
+                        warnings.append("nfo_conflict_skipped")
+                    else:
+                        errors.append(f"nfo:{error}")
+                        fatal = True
                 except WriterError as error:
                     errors.append(f"nfo:{error}")
                     fatal = True
@@ -820,6 +918,7 @@ class MetadataWriter:
                     errors.append(f"nfo:{type(error).__name__}")
                     fatal = True
 
+        skipped = sorted(conflict_set)
         partial = bool(conflicts or errors or skipped or warnings or badge_state.get("skipped"))
         result: Dict[str, Any] = {
             "success": not fatal,
