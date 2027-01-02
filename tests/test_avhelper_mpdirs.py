@@ -169,6 +169,19 @@ def test_organizer_overlay_does_not_overwrite_legacy_settings(mp, tmp_path):
         assert blocked["success"] is False and blocked["error"] == "mp_directory_invalid"
         assert "不存在" in blocked["message"]
         assert org.scan()["error"] == "mp_directory_invalid"
+
+        # 高级覆盖且旧整理路径为空：补推导目录，收件目录用实际生效的下载路径
+        binding.update({"advanced": True, "error": "", "errorMessage": "",
+                        "effectiveSavePath": old_in, "downloadDir": derived_in, "libraryDir": derived_lib})
+        org.save_settings({"incoming_dirs": [], "library_dir": ""})
+        filled = org.settings()
+        assert filled["incoming_dirs"] == [old_in]
+        assert filled["library_dir"] == derived_lib
+        # 高级覆盖下推导整理库与实际下载目录重叠时不补空
+        binding["effectiveSavePath"] = derived_lib
+        org.save_settings({"incoming_dirs": [], "library_dir": ""})
+        overlap = org.settings()
+        assert overlap["incoming_dirs"] == [] and overlap["library_dir"] == ""
     finally:
         store.close()
 

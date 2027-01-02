@@ -122,6 +122,7 @@ describe('实时预览', () => {
     expect(preview.mode).toBe('explicit')
     expect(preview.error).toBe('')
     expect(preview.downloadDir).toBe('/vol4/1000/qb下载2/download/成人')
+    expect(preview.effectiveDownload).toBe('/vol4/1000/qb下载2/download/成人')
     expect(preview.libraryDir).toBe('/vol4/1000/qb下载2/link/AV')
     expect(preview.note).toBe('')
   })
@@ -157,11 +158,46 @@ describe('实时预览', () => {
     })
     expect(auto.mode).toBe('auto')
     expect(auto.downloadDir).toBe('/vol4/1000/qb下载2/download/成人')
+    expect(auto.effectiveDownload).toBe('/vol4/1000/qb下载2/download/成人')
     expect(auto.libraryDir).toBe('/vol4/1000/qb下载2/link/AV')
     expect(auto.note).toContain('仅作推荐')
 
-    const off = previewStorage(storageStateFromPayload({ rule: { mpDirectory: 'off' } }), DIRS)
+    // 自动匹配下旧 savePath 仍生效：当前生效显示旧路径，推导路径单独展示
+    const autoLegacy = previewStorage(
+      storageStateFromPayload({ rule: { mpDirectory: 'auto', savePath: '/vol4/1000/qb下载2/成人' } }),
+      DIRS,
+      {
+        mode: 'auto',
+        selected: {
+          value: DIRS[0]!.value,
+          title: DIRS[0]!.title,
+          label: '目录2',
+          downloadPath: DIRS[0]!.downloadPath,
+          libraryPath: DIRS[0]!.libraryPath,
+        },
+      },
+    )
+    expect(autoLegacy.effectiveDownload).toBe('/vol4/1000/qb下载2/成人')
+    expect(autoLegacy.downloadDir).toBe('/vol4/1000/qb下载2/download/成人')
+    expect(autoLegacy.libraryDir).toBe('/vol4/1000/qb下载2/link/AV')
+
+    // 显式选择目录 + 高级覆盖：旧路径重新优先
+    const explicitAdvanced = previewStorage(
+      {
+        ...storageStateFromPayload({ rule: { mpDirectory: DIRS[0]!.value, savePath: '/vol4/1000/qb下载2/成人' } }),
+        advancedPaths: true,
+      },
+      DIRS,
+    )
+    expect(explicitAdvanced.effectiveDownload).toBe('/vol4/1000/qb下载2/成人')
+    expect(explicitAdvanced.downloadDir).toBe('/vol4/1000/qb下载2/download/成人')
+
+    const off = previewStorage(
+      storageStateFromPayload({ rule: { mpDirectory: 'off', savePath: '/vol4/1000/qb下载2/成人' } }),
+      DIRS,
+    )
     expect(off.mode).toBe('off')
+    expect(off.effectiveDownload).toBe('/vol4/1000/qb下载2/成人')
     expect(off.note).toContain('旧手写路径')
   })
 })

@@ -417,6 +417,22 @@ class Organizer:
                 return ""
         return str(info.get("errorMessage") or error)
 
+    @staticmethod
+    def _fill_missing_dirs(effective: Dict[str, Any], download_dir: str, library_dir: str) -> Dict[str, Any]:
+        """自动匹配/高级覆盖补空：仅旧路径为空时补推导目录，并做重叠保护。"""
+        add_library = not effective.get("library_dir") and bool(library_dir)
+        add_incoming = not effective.get("incoming_dirs") and bool(download_dir)
+        candidate_incoming = [download_dir] if add_incoming else list(effective.get("incoming_dirs") or [])
+        candidate_library = library_dir if add_library else str(effective.get("library_dir") or "")
+        overlap = bool(candidate_library) and any(
+            paths_overlap(item, candidate_library) for item in candidate_incoming
+        )
+        if add_library and not overlap:
+            effective["library_dir"] = library_dir
+        if add_incoming and not overlap:
+            effective["incoming_dirs"] = [download_dir]
+        return effective
+
     def settings(self) -> Dict[str, Any]:
         """生效整理设置：显式 MP 目录绑定时用派生下载/整理目录，其余沿用存储设置。
 
@@ -433,29 +449,16 @@ class Organizer:
             # 自动匹配仅补空：已有旧整理路径保持旧行为，新装/未配置时才用推荐目录。
             # 收件目录优先采用本次下载实际生效的保存路径（旧 savePath 仍生效时与之一致）。
             effective_download = str(info.get("effectiveSavePath") or download_dir or "").strip()
-            add_library = not effective.get("library_dir") and bool(library_dir)
-            add_incoming = not effective.get("incoming_dirs") and bool(effective_download)
-            candidate_incoming = list(effective.get("incoming_dirs") or [])
-            if add_incoming:
-                candidate_incoming = [effective_download]
-            candidate_library = library_dir if add_library else str(effective.get("library_dir") or "")
-            overlap = bool(candidate_library) and any(
-                paths_overlap(item, candidate_library) for item in candidate_incoming
-            )
-            if add_library and not overlap:
-                effective["library_dir"] = library_dir
-            if add_incoming and not overlap:
-                effective["incoming_dirs"] = [effective_download]
-            return effective
+            return self._fill_missing_dirs(effective, effective_download, library_dir)
         if mode != "explicit":
             return stored
         advanced = bool(info.get("advanced"))
         if advanced:
-            if not effective.get("library_dir") and not error and library_dir:
-                effective["library_dir"] = library_dir
-            if not effective.get("incoming_dirs") and not error and download_dir:
-                effective["incoming_dirs"] = [download_dir]
-            return effective
+            if error:
+                return effective
+            # 高级覆盖时旧 savePath 生效：收件目录与下载实际路径保持一致，旧路径为空才补推导。
+            effective_download = str(info.get("effectiveSavePath") or download_dir or "").strip()
+            return self._fill_missing_dirs(effective, effective_download, library_dir)
         if error:
             return stored
         if library_dir:

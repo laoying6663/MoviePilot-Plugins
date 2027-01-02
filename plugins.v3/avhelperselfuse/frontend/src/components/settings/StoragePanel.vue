@@ -5,7 +5,7 @@
  * 把下载保存与硬链接整理目录改为复用 MoviePilot「设置 → 存储与目录」：
  * - 选择 MP 目录后，下载落到 `<download_path>/<AV 下载子目录>`，
  *   硬链接整理落到 `<library_path>/<AV 整理子目录>`；
- * - 旧手写 `savePath` 与整理库/收件目录原样保留，只有打开「高级覆盖」才重新优先；
+ * - 旧手写 `savePath` 与整理库/收件目录原样保留：自动匹配/关闭时继续生效，显式选目录后由推导值接管，开启「高级覆盖」后旧路径重新优先；
  * - 只读宿主目录配置，不修改 MoviePilot 的任何设置。
  *
  * 本栏有自己的「保存存储设置」按钮（`POST plugin/storage`），不随顶条「保存修改」
@@ -61,6 +61,13 @@ const downloadIssue = computed(() => subdirIssue(draft.value.avDownloadSubdir, '
 const libraryIssue = computed(() => subdirIssue(draft.value.avLibrarySubdir, 'AV 整理子目录'))
 
 const preview = computed(() => previewStorage(draft.value, directories.value, recommended.value))
+
+/** 显式绑定且未开启高级覆盖时，推导值就是当前生效值；其余模式区分旧路径与选择后推导。 */
+const derivedDownloadLabel = computed(() => (preview.value.mode === 'explicit' ? 'MP 目录推导下载' : '选择该目录后下载'))
+const libraryLabel = computed(() => {
+  if (preview.value.mode !== 'explicit') return '选择该目录后整理'
+  return draft.value.advancedPaths ? 'MP 目录推导整理' : '硬链接整理'
+})
 
 const directoryItems = computed(() => {
   const items: Array<{ value: string; title: string }> = [
@@ -234,12 +241,21 @@ onMounted(() => {
         <div class="avh-storage-preview mb-3">
           <div class="text-caption text-medium-emphasis mb-1">保存与整理目标</div>
           <div class="avh-storage-preview__row">
-            <span class="text-caption text-medium-emphasis">下载保存</span>
-            <code>{{ preview.downloadDir || '—' }}</code>
+            <span class="text-caption text-medium-emphasis">
+              {{ preview.mode === 'explicit' && !draft.advancedPaths ? '下载保存' : '当前生效下载' }}
+            </span>
+            <code>{{ preview.effectiveDownload || '—' }}</code>
           </div>
-          <div class="avh-storage-preview__row">
-            <span class="text-caption text-medium-emphasis">硬链接整理</span>
-            <code>{{ preview.libraryDir || '—' }}</code>
+          <div
+            v-if="preview.mode !== 'off' && preview.downloadDir && preview.downloadDir !== preview.effectiveDownload"
+            class="avh-storage-preview__row"
+          >
+            <span class="text-caption text-medium-emphasis">{{ derivedDownloadLabel }}</span>
+            <code>{{ preview.downloadDir }}</code>
+          </div>
+          <div v-if="preview.libraryDir" class="avh-storage-preview__row">
+            <span class="text-caption text-medium-emphasis">{{ libraryLabel }}</span>
+            <code>{{ preview.libraryDir }}</code>
           </div>
           <div class="text-caption text-medium-emphasis mt-1">
             安全默认不变：硬链接优先、移动关闭、跨盘失败不静默降级；不会因 MoviePilot 目录的整理方式自动开启移动。

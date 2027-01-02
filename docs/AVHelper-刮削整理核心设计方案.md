@@ -265,12 +265,14 @@
 
 - **媒体源注册**：官方插件契约 `get_media_source()` 要求每项至少包含 `name`、`media_source`、`media_types`；宿主 `PluginProjection` 原样保留 mapping。插件注册 `{"name":"JAVDB","media_source":"javdb","media_types":["电影"]}`。
 - **媒体模块钩子**：宿主模块契约登记了 `recognize_media`、`search_medias`、`metadata_nfo`、`metadata_img` 以及 `async_*` 别名；`get_module()` 返回「方法名 → 可调用对象」字典，同步与异步名称都需注册。插件已注册六个钩子，并只在来源为 `javdb` 时响应。
-- **目录配置读取**：MoviePilot 当前未在插件 SDK 暴露目录配置读取接口，插件通过宿主内部模块只读读取 `SystemConfigOper().get(SystemConfigKey.Directories)`，失败时回退 `DirectoryHelper.get_dirs()`；两者都不可用时返回空表并回退旧手填路径。该读取依赖宿主内部模块，MoviePilot 升级可能变化，插件已做异常回退，但不视为稳定公开 SDK。
+- **目录配置读取**：MoviePilot 当前未在插件 SDK 暴露目录配置读取接口，插件通过宿主内部模块只读读取 `SystemConfigOper().get(SystemConfigKey.Directories)`，失败时回退 `DirectoryHelper.get_dirs()`；两者都不可用时返回空表。此时自动匹配与关闭模式沿用已有手填路径；显式绑定无法解析时，下载与整理明确报错（下载抛 `BindingError`、整理返回 `mp_directory_invalid`），只有开启高级覆盖且相应旧路径可用时才继续。该读取依赖宿主内部模块，MoviePilot 升级可能变化，插件已做异常回退，但不视为稳定公开 SDK。
 - **存储实例边界**：官方存储文档要求仅处理本机文件的插件明确检查 `storage == 'local'`；插件对非本地存储目录返回 `non_local_storage` 错误，不执行文件操作。
-- **插件文件同步**：宿主更新插件时经 GitHub Contents API 按仓库实际路径拉取，插件目录前缀使用 `pid.lower()`；路径大小写不一致会导致 404。因此 `frontend/dist/assets` 下的资源文件名统一输出小写；联邦入口 `remoteEntry.js` 是宿主固定约定的入口名（含大写 `E`），不能改名，否则宿主找不到入口。
+- **插件文件同步**：宿主更新插件时递归调用 `__get_file_list(f"{pid}/{directory_name}")`，内部对整段路径执行 `pid.lower()`，因此所有**目录名**必须小写（曾因 `resources/fonts/LICENSES` 目录 404 导致更新失败）；文件按 GitHub 列表返回的实际路径直接下载。`frontend/dist/assets` 目录及其中资源文件名已全部小写；联邦入口 `remoteEntry.js` 是宿主固定约定的文件名（含大写 `E`），作为文件不受目录小写规则影响，不能改名。源码目录内既有 `.vue`/`.ts` 文件名沿用原大小写约定（均为文件，非目录）。
 
 ### 8.2 做不到或受宿主限制的项
 
 - **通用自动识别默认主源不能由插件切换**：宿主 `MediaChain` 的视频主识别源为 TheMovieDb，`RECOGNIZE_PLUGIN_FIRST`（「优先使用插件识别」）只决定插件辅助识别与内置识别的先后；`NameRecognize` 事件用于标题修正，不会直接把主识别源切到 JavDB。通用识别要命中 JavDB，需请求显式指定 `media_source=javdb`，或宿主来源配置包含 `javdb`。替代方案：插件内手动刮削、整理与下载使用自有 JavDB 链路，不依赖该开关。
 - **插件不写 MoviePilot 配置**：目录绑定只保存在插件 kv（`global_rule`）与整理设置里，不修改宿主目录配置或整理方式。
-- **未在真实宿主联调**：当前验证为离线/注入式单测与前端构建，未连接真实 MoviePilot 实例验证目录读取、媒体源钩子与手动刮削落盘；宿主内部接口随版本变化的兼容性需实机确认。
+- **不使用宿主整理接口**：官方 `docs/storage-instances.md` 明确 `plan_transfer/execute_transfer_plan` 是宿主内部计划边界，不是新增插件模块端口；官方插件技能也未提供“注册整理钩子”的公开模块契约。替代方案是插件自带整理队列（`scraper/organizer.py`）执行硬链接/复制/移动，只按所选 MP 目录推导目标根目录，安全默认（硬链接、禁止移动、跨盘失败不降级）由插件自行保证。
+- **钩子注册测试的边界**：单测用 AST 核对 `get_module()` 六项注册与实际方法名一致、`get_media_source()` 声明 `javdb`，不能证明宿主实际分发成功；真实宿主联调未做。
+- **未在真实宿主联调**：当前验证为离线/注入式单测、前端构建与静态预览页截图，未连接真实 MoviePilot 实例验证目录读取、媒体源钩子分发、图片回源、下载投递与硬链接整理；宿主内部接口随版本变化的兼容性需实机确认。

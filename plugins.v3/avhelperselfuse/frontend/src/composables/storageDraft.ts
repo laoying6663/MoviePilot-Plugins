@@ -95,6 +95,8 @@ export interface StorageDraftState {
 export interface StoragePreview {
   mode: 'explicit' | 'auto' | 'off'
   directory: StorageDirectory | null
+  /** 当前真正生效的下载目录（与后端 resolve_save_path 同口径）。 */
+  effectiveDownload: string
   downloadDir: string
   libraryDir: string
   error: string
@@ -204,10 +206,13 @@ export function previewStorage(
   const choice = str(state.mpDirectory).trim()
   const downloadSubdir = normalizeSubdirText(state.avDownloadSubdir)
   const librarySubdir = normalizeSubdirText(state.avLibrarySubdir)
+  const legacy = str(state.savePath).trim()
+  const advanced = state.advancedPaths === true
   if (!choice || choice.toLowerCase() === 'off') {
     return {
       mode: 'off',
       directory: null,
+      effectiveDownload: legacy,
       downloadDir: '',
       libraryDir: '',
       error: '',
@@ -235,6 +240,7 @@ export function previewStorage(
     return {
       mode: isAuto ? 'auto' : 'explicit',
       directory: null,
+      effectiveDownload: isAuto ? legacy : (advanced && legacy ? legacy : ''),
       downloadDir: '',
       libraryDir: '',
       error: isAuto ? '' : '所选 MoviePilot 目录不存在或已被修改，请刷新后重新选择',
@@ -245,6 +251,7 @@ export function previewStorage(
     return {
       mode: isAuto ? 'auto' : 'explicit',
       directory,
+      effectiveDownload: isAuto ? legacy : (advanced && legacy ? legacy : ''),
       downloadDir: '',
       libraryDir: '',
       error: '所选 MoviePilot 目录未配置下载路径',
@@ -255,6 +262,7 @@ export function previewStorage(
     return {
       mode: isAuto ? 'auto' : 'explicit',
       directory,
+      effectiveDownload: isAuto ? legacy : (advanced && legacy ? legacy : ''),
       downloadDir: '',
       libraryDir: '',
       error: '所选 MoviePilot 目录未配置媒体库路径',
@@ -267,15 +275,18 @@ export function previewStorage(
     return {
       mode: isAuto ? 'auto' : 'explicit',
       directory,
+      effectiveDownload: isAuto ? legacy : (advanced && legacy ? legacy : ''),
       downloadDir,
       libraryDir,
       error: '推导出的下载目录与整理目录重叠，请调整子目录或更换 MP 目录',
       note: '',
     }
   }
+  const effectiveDownload = isAuto ? (legacy || downloadDir) : (advanced && legacy ? legacy : downloadDir)
   return {
     mode: isAuto ? 'auto' : 'explicit',
     directory,
+    effectiveDownload,
     downloadDir,
     libraryDir,
     error: '',

@@ -4244,7 +4244,7 @@ class AVHelperSelfUse(_PluginBase):
         return await asyncio.to_thread(self.scrape_service().probe_source, source, number)
 
     async def api_scrape_write(self, request: Request) -> Dict[str, Any]:
-        """刮削并落盘：POST {number, fresh?, options?}；绑定 MP 目录时写到推导库目录。"""
+        """刮削并落盘：POST {number, fresh?, options?}；绑定 MP 目录时写到实际生效的整理库目录。"""
         payload = await self._json_body(request)
         number = str(payload.get("number") or payload.get("code") or "").strip()
         if not number:
@@ -4252,8 +4252,9 @@ class AVHelperSelfUse(_PluginBase):
         fresh = bool(pick_bool(payload.get("fresh"), False))
         options = payload.get("options") if isinstance(payload.get("options"), dict) else None
         rule = self.global_rule()
+        organizer = self.organizer()
         try:
-            stored_org = self.organizer().raw_settings()
+            stored_org = organizer.raw_settings()
         except Exception:
             stored_org = {}
         binding = mpdirs.resolve_for_rule(rule, hint_paths=self._storage_hints(rule, stored_org))
@@ -4269,8 +4270,13 @@ class AVHelperSelfUse(_PluginBase):
                 scrape_out = str(self.scrape_service().settings().get("output_dir") or "").strip()
             except Exception:
                 scrape_out = ""
-            if not scrape_out and binding.get("libraryDir") and not binding.get("error"):
-                override = str(binding.get("libraryDir") or "").strip() or None
+            if not scrape_out:
+                # 高级覆盖/自动匹配时以整理器实际生效的库目录为准（可能是旧 library_dir）。
+                try:
+                    effective_library = str(organizer.settings().get("library_dir") or "").strip()
+                except Exception:
+                    effective_library = ""
+                override = effective_library or None
         return await asyncio.to_thread(
             self.scrape_service().write_metadata, number, fresh=fresh, options=options, output_dir=override,
         )

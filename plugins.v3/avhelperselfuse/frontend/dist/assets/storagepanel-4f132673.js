@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-deaf962a.js';
-import { s as subdirIssue, a as storageDraft, p as previewStorage, b as storageRecommended, c as storageDirectories, l as loadStorage, d as storageLoadError, e as storageLoading, f as storageLoaded, g as storageBinding, h as storageSaving, i as storageReceipt, j as storageSaveError, k as storageMediaSource, m as storageDirty, n as saveStorage } from './storagedraft-e3952c14.js';
+import { s as subdirIssue, a as storageDraft, p as previewStorage, b as storageRecommended, c as storageDirectories, l as loadStorage, d as storageLoadError, e as storageLoading, f as storageLoaded, g as storageBinding, h as storageSaving, i as storageReceipt, j as storageSaveError, k as storageMediaSource, m as storageDirty, n as saveStorage } from './storagedraft-f381176c.js';
 import { h as hostToast } from './usepluginapi-d37b7a4a.js';
 import { _ as _export_sfc } from './_plugin-vue_export-helper-1351c49f.js';
 
@@ -18,18 +18,28 @@ const _hoisted_2 = {
 const _hoisted_3 = { class: "avh-grid mb-3" };
 const _hoisted_4 = { class: "avh-storage-preview mb-3" };
 const _hoisted_5 = { class: "avh-storage-preview__row" };
-const _hoisted_6 = { class: "avh-storage-preview__row" };
-const _hoisted_7 = { class: "mb-3" };
-const _hoisted_8 = {
+const _hoisted_6 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_7 = {
+  key: 0,
+  class: "avh-storage-preview__row"
+};
+const _hoisted_8 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_9 = {
+  key: 1,
+  class: "avh-storage-preview__row"
+};
+const _hoisted_10 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_11 = { class: "mb-3" };
+const _hoisted_12 = {
   key: 0,
   class: "avh-storage-advanced mt-2"
 };
-const _hoisted_9 = { class: "avh-storage-actions mb-2" };
-const _hoisted_10 = {
+const _hoisted_13 = { class: "avh-storage-actions mb-2" };
+const _hoisted_14 = {
   key: 0,
   class: "text-caption text-medium-emphasis"
 };
-const _hoisted_11 = { class: "avh-storage-source text-caption text-medium-emphasis mb-2" };
+const _hoisted_15 = { class: "avh-storage-source text-caption text-medium-emphasis mb-2" };
 const {computed,onMounted,ref} = await importShared('vue');
 const _sfc_main = /* @__PURE__ */ _defineComponent({
   __name: "StoragePanel",
@@ -55,6 +65,11 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
     const downloadIssue = computed(() => subdirIssue(draft.value.avDownloadSubdir, "AV 下载子目录"));
     const libraryIssue = computed(() => subdirIssue(draft.value.avLibrarySubdir, "AV 整理子目录"));
     const preview = computed(() => previewStorage(draft.value, directories.value, recommended.value));
+    const derivedDownloadLabel = computed(() => preview.value.mode === "explicit" ? "MP 目录推导下载" : "选择该目录后下载");
+    const libraryLabel = computed(() => {
+      if (preview.value.mode !== "explicit") return "选择该目录后整理";
+      return draft.value.advancedPaths ? "MP 目录推导整理" : "硬链接整理";
+    });
     const directoryItems = computed(() => {
       const items = [
         { value: "auto", title: "自动匹配（按现有旧路径推荐，仅推荐不切换）" }
@@ -258,16 +273,20 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
                   }, null, 8, ["model-value", "error", "error-messages"])
                 ]),
                 _createElementVNode("div", _hoisted_4, [
-                  _cache[14] || (_cache[14] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-1" }, "保存与整理目标", -1)),
+                  _cache[12] || (_cache[12] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-1" }, "保存与整理目标", -1)),
                   _createElementVNode("div", _hoisted_5, [
-                    _cache[12] || (_cache[12] = _createElementVNode("span", { class: "text-caption text-medium-emphasis" }, "下载保存", -1)),
-                    _createElementVNode("code", null, _toDisplayString(preview.value.downloadDir || "—"), 1)
+                    _createElementVNode("span", _hoisted_6, _toDisplayString(preview.value.mode === "explicit" && !_unref(draft).advancedPaths ? "下载保存" : "当前生效下载"), 1),
+                    _createElementVNode("code", null, _toDisplayString(preview.value.effectiveDownload || "—"), 1)
                   ]),
-                  _createElementVNode("div", _hoisted_6, [
-                    _cache[13] || (_cache[13] = _createElementVNode("span", { class: "text-caption text-medium-emphasis" }, "硬链接整理", -1)),
-                    _createElementVNode("code", null, _toDisplayString(preview.value.libraryDir || "—"), 1)
-                  ]),
-                  _cache[15] || (_cache[15] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-1" }, " 安全默认不变：硬链接优先、移动关闭、跨盘失败不静默降级；不会因 MoviePilot 目录的整理方式自动开启移动。 ", -1))
+                  preview.value.mode !== "off" && preview.value.downloadDir && preview.value.downloadDir !== preview.value.effectiveDownload ? (_openBlock(), _createElementBlock("div", _hoisted_7, [
+                    _createElementVNode("span", _hoisted_8, _toDisplayString(derivedDownloadLabel.value), 1),
+                    _createElementVNode("code", null, _toDisplayString(preview.value.downloadDir), 1)
+                  ])) : _createCommentVNode("", true),
+                  preview.value.libraryDir ? (_openBlock(), _createElementBlock("div", _hoisted_9, [
+                    _createElementVNode("span", _hoisted_10, _toDisplayString(libraryLabel.value), 1),
+                    _createElementVNode("code", null, _toDisplayString(preview.value.libraryDir), 1)
+                  ])) : _createCommentVNode("", true),
+                  _cache[13] || (_cache[13] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-1" }, " 安全默认不变：硬链接优先、移动关闭、跨盘失败不静默降级；不会因 MoviePilot 目录的整理方式自动开启移动。 ", -1))
                 ]),
                 preview.value.error ? (_openBlock(), _createBlock(_component_v_alert, {
                   key: 3,
@@ -312,19 +331,19 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
                   class: "mb-3",
                   "onUpdate:modelValue": _cache[3] || (_cache[3] = (value) => patch("autoFromDownloads", value === true))
                 }, null, 8, ["model-value"]),
-                _createElementVNode("div", _hoisted_7, [
+                _createElementVNode("div", _hoisted_11, [
                   _createVNode(_component_v_btn, {
                     variant: "text",
                     size: "small",
                     "prepend-icon": advancedOpen.value ? "mdi-chevron-up" : "mdi-chevron-down",
                     onClick: _cache[4] || (_cache[4] = ($event) => advancedOpen.value = !advancedOpen.value)
                   }, {
-                    default: _withCtx(() => _cache[16] || (_cache[16] = [
+                    default: _withCtx(() => _cache[14] || (_cache[14] = [
                       _createTextVNode("高级覆盖（旧手写路径）")
                     ])),
                     _: 1
                   }, 8, ["prepend-icon"]),
-                  advancedOpen.value ? (_openBlock(), _createElementBlock("div", _hoisted_8, [
+                  advancedOpen.value ? (_openBlock(), _createElementBlock("div", _hoisted_12, [
                     _createVNode(_component_v_switch, {
                       "model-value": _unref(draft).advancedPaths,
                       color: "primary",
@@ -348,10 +367,10 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
                       class: "mb-2",
                       "onUpdate:modelValue": _cache[6] || (_cache[6] = (value) => patch("savePath", String(value ?? "")))
                     }, null, 8, ["model-value"]),
-                    _cache[17] || (_cache[17] = _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 关闭高级覆盖时，旧路径仍保存在插件里：自动匹配或关闭 MP 目录绑定时继续生效， 显式选择 MP 目录后由推导值覆盖（不会写回旧配置）；旧整理库/收件目录同样保留在整理设置中。 ", -1))
+                    _cache[15] || (_cache[15] = _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 关闭高级覆盖时，旧路径仍保存在插件里：自动匹配或关闭 MP 目录绑定时继续生效， 显式选择 MP 目录后由推导值覆盖（不会写回旧配置）；旧整理库/收件目录同样保留在整理设置中。 ", -1))
                   ])) : _createCommentVNode("", true)
                 ]),
-                _createElementVNode("div", _hoisted_9, [
+                _createElementVNode("div", _hoisted_13, [
                   _createVNode(_component_v_btn, {
                     color: "primary",
                     variant: "flat",
@@ -360,7 +379,7 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
                     disabled: !_unref(loaded) || _unref(saving),
                     onClick: save
                   }, {
-                    default: _withCtx(() => _cache[18] || (_cache[18] = [
+                    default: _withCtx(() => _cache[16] || (_cache[16] = [
                       _createTextVNode("保存存储设置")
                     ])),
                     _: 1
@@ -371,12 +390,12 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
                     loading: _unref(loading),
                     onClick: refresh
                   }, {
-                    default: _withCtx(() => _cache[19] || (_cache[19] = [
+                    default: _withCtx(() => _cache[17] || (_cache[17] = [
                       _createTextVNode("刷新目录")
                     ])),
                     _: 1
                   }, 8, ["loading"]),
-                  _unref(receipt) ? (_openBlock(), _createElementBlock("span", _hoisted_10, _toDisplayString(_unref(receipt)), 1)) : _createCommentVNode("", true)
+                  _unref(receipt) ? (_openBlock(), _createElementBlock("span", _hoisted_14, _toDisplayString(_unref(receipt)), 1)) : _createCommentVNode("", true)
                 ]),
                 _unref(saveError) ? (_openBlock(), _createBlock(_component_v_alert, {
                   key: 5,
@@ -391,14 +410,14 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
                   _: 1
                 })) : _createCommentVNode("", true),
                 _createVNode(_component_v_divider, { class: "my-4" }),
-                _cache[20] || (_cache[20] = _createElementVNode("div", { class: "text-subtitle-2 mb-1" }, "媒体识别源（JavDB）", -1)),
-                _cache[21] || (_cache[21] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-2" }, " 插件已向 MoviePilot 注册 JavDB 媒体源，并提供识别、搜索、详情、NFO 与图片钩子； 这些钩子只在来源为 javdb 时生效，不会影响 TMDB 等内置来源。 ", -1)),
-                _createElementVNode("ul", _hoisted_11, [
+                _cache[18] || (_cache[18] = _createElementVNode("div", { class: "text-subtitle-2 mb-1" }, "媒体识别源（JavDB）", -1)),
+                _cache[19] || (_cache[19] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-2" }, " 插件已向 MoviePilot 注册 JavDB 媒体源，并提供识别、搜索、详情、NFO 与图片钩子； 这些钩子只在来源为 javdb 时生效，不会影响 TMDB 等内置来源。 ", -1)),
+                _createElementVNode("ul", _hoisted_15, [
                   _createElementVNode("li", null, "识别来源配置：" + _toDisplayString(_unref(mediaSource)?.recognizeSource || "未读取"), 1),
                   _createElementVNode("li", null, "搜索来源配置：" + _toDisplayString(_unref(mediaSource)?.searchSource || "未读取"), 1),
                   _createElementVNode("li", null, "「优先使用插件识别」：" + _toDisplayString(_unref(mediaSource)?.pluginFirst ? "已开启" : "未开启"), 1)
                 ]),
-                _cache[22] || (_cache[22] = _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 当前 MoviePilot 的通用自动识别默认仍使用其主识别源（TheMovieDb）；插件已注册 JavDB 媒体源与完整钩子， 在请求中显式指定 javdb，或宿主来源选择支持并包含 javdb 时即可命中。「优先使用插件识别」只控制辅助识别与 内置识别的先后，不会把主识别源切换成 JavDB。插件内的手动刮削与整理不依赖该开关。 ", -1))
+                _cache[20] || (_cache[20] = _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 当前 MoviePilot 的通用自动识别默认仍使用其主识别源（TheMovieDb）；插件已注册 JavDB 媒体源与完整钩子， 在请求中显式指定 javdb，或宿主来源选择支持并包含 javdb 时即可命中。「优先使用插件识别」只控制辅助识别与 内置识别的先后，不会把主识别源切换成 JavDB。插件内的手动刮削与整理不依赖该开关。 ", -1))
               ], 64))
             ]),
             _: 1
@@ -410,6 +429,6 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
   }
 });
 
-const StoragePanel = /* @__PURE__ */ _export_sfc(_sfc_main, [["__scopeId", "data-v-52834cad"]]);
+const StoragePanel = /* @__PURE__ */ _export_sfc(_sfc_main, [["__scopeId", "data-v-12f1dcb9"]]);
 
 export { StoragePanel as default };
