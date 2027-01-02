@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { batchTargets, type BatchMovie } from '../src/composables/subtitleBatch'
+import { batchTargets, type BatchMovie } from '../src/composables/subtitlebatch'
 
 const source = { itemId: '42', sourceId: 'A', path: '/example/test.mp4', streamsKnown: true, canFetch: true }
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """演员三语标准映射（方案 A：纯内存只读，服务详情/卡片中文名展示）。
 
-数据来自随包内置的 `resources/mapping_actor.xml`（见 `resources/NOTICE.md`；用户可用
+数据来自随包内置的 `resources/mapping_actor.xml`（见 `resources/notice.md`；用户可用
 `{data_root}/resources/mapping_actor.xml` 覆盖，走 `paths.resource_file()`）。
 
 - 别名索引是多值表（`Dict[str, List[str]]`）：归一化去掉标点后，不同的人会撞成同一个键

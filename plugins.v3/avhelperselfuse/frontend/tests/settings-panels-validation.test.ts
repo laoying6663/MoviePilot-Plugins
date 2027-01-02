@@ -21,12 +21,12 @@ import {
   patchBtSource,
   removeBtSource,
   resetBtSourcesModule,
-} from '../src/composables/btSourcesDraft'
-import { useCronInput } from '../src/composables/cronInput'
-import { useSettingsDraft } from '../src/composables/useSettingsDraft'
+} from '../src/composables/btsourcesdraft'
+import { useCronInput } from '../src/composables/croninput'
+import { useSettingsDraft } from '../src/composables/usesettingsdraft'
 import { cronReady, normalizeCron } from '../src/components/settings/panels'
-import sitesPanelSrc from '../src/components/settings/SitesPanel.vue?raw'
-import notifyPanelSrc from '../src/components/settings/NotifyPanel.vue?raw'
+import sitesPanelSrc from '../src/components/settings/sitespanel.vue?raw'
+import notifyPanelSrc from '../src/components/settings/notifypanel.vue?raw'
 
 const TWO = [
   { name: 'Jackett', url: 'https://jackett.example.test/api', protocol: 'json', priority: 1, enabled: true },
@@ -109,7 +109,7 @@ describe('外部 BT 源：稳定 uid 与脏标记', () => {
   })
 
   it('新加的行有独立 uid；「丢弃未保存改动」回到上次落库那份', async () => {
-    const { resetBtSourcesDraft } = await import('../src/composables/btSourcesDraft')
+    const { resetBtSourcesDraft } = await import('../src/composables/btsourcesdraft')
     applyBtSources(TWO)
     const before = btRows.value.map(row => row.uid)
     const added = addBtSource()

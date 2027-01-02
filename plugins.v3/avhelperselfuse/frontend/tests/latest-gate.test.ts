@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { createLatestGate } from '../src/composables/latestGate'
+import { createLatestGate } from '../src/composables/latestgate'
 
 describe('createLatestGate', () => {
   it('只接受最近一次发起的读取', () => {

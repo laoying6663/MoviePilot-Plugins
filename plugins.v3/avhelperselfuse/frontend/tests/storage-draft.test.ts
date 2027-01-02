@@ -21,8 +21,8 @@ import {
   storageStateFromPayload,
   storageIssues,
   subdirIssue,
-} from '../src/composables/storageDraft'
-import type { PluginApi } from '../src/composables/usePluginApi'
+} from '../src/composables/storagedraft'
+import type { PluginApi } from '../src/composables/usepluginapi'
 
 const DIRS = [
   {

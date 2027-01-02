@@ -5,7 +5,7 @@
  * 所以用例同时锁住空值、纯空白、汉字艺名同名与中英混排四种输入。
  */
 import { describe, expect, it } from 'vitest'
-import { splitActorName } from '../src/composables/actorName'
+import { splitActorName } from '../src/composables/actorname'
 
 describe('splitActorName', () => {
   it('有中文名且与原名不同：主位中文名，辅位原名', () => {

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { safeUrl } from '../src/composables/safeUrl'
+import { safeUrl } from '../src/composables/safeurl'
 
 describe('safeUrl', () => {
   it('放行 http / https 绝对地址', () => {

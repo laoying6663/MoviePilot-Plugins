@@ -6,5 +6,5 @@
  * `Symbol.toStringTag === 'Module'` 判定），所以这里必须是**具名导出**，
  * 名字与 vite.config.ts 的 `exposes` 键一致。
  */
-export { default as Page } from './components/Page.vue'
-export { default as Config } from './components/Config.vue'
+export { default as Page } from './components/page.vue'
+export { default as Config } from './components/config.vue'

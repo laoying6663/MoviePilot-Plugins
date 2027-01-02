@@ -14,11 +14,11 @@ import {
   libraryErrorState,
   matchLibraryItem,
   scheduleAfterRefresh,
-} from '../src/composables/libraryFilter'
-import actorsViewSrc from '../src/components/views/ActorsView.vue?raw'
-import discoverViewSrc from '../src/components/views/DiscoverView.vue?raw'
-import libraryViewSrc from '../src/components/views/LibraryView.vue?raw'
-import ptSquareViewSrc from '../src/components/views/PtSquareView.vue?raw'
+} from '../src/composables/libraryfilter'
+import actorsViewSrc from '../src/components/views/actorsview.vue?raw'
+import discoverViewSrc from '../src/components/views/discoverview.vue?raw'
+import libraryViewSrc from '../src/components/views/libraryview.vue?raw'
+import ptSquareViewSrc from '../src/components/views/ptsquareview.vue?raw'
 
 describe('按媒体源筛选字幕', () => {
   const plain: SubtitleVersion = { itemId: '10', sourceId: '1', path: 'a.mp4', streamsKnown: true }

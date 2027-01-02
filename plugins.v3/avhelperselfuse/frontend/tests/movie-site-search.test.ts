@@ -10,9 +10,9 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
-import { siteSearchResultKey } from '../src/composables/movieSiteSearch'
-import { usePluginStore } from '../src/composables/usePluginStore'
-import type { PluginApi } from '../src/composables/usePluginApi'
+import { siteSearchResultKey } from '../src/composables/moviesitesearch'
+import { usePluginStore } from '../src/composables/usepluginstore'
+import type { PluginApi } from '../src/composables/usepluginapi'
 
 describe('siteSearchResultKey', () => {
   const rule = { res: '1080p', btMode: 'always', preferPtOverBt: true, minSeeders: 3 }

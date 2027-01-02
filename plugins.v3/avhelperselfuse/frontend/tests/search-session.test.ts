@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { createSearchSession, normalizeSearchPayload } from '../src/composables/searchSession'
+import { createSearchSession, normalizeSearchPayload } from '../src/composables/searchsession'
 
 function deferred<T>() {
   let resolve!: (value: T) => void

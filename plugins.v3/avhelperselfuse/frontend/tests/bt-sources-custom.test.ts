@@ -26,8 +26,8 @@ import {
   normalizeBtPairs,
   patchBtSource,
   resetBtSourcesModule,
-} from '../src/composables/btSourcesDraft'
-import { applyBtSourceTemplate, BT_SOURCE_TEMPLATES } from '../src/composables/btSourceTemplates'
+} from '../src/composables/btsourcesdraft'
+import { applyBtSourceTemplate, BT_SOURCE_TEMPLATES } from '../src/composables/btsourcetemplates'
 import {
   blankBtSource,
   btHeaderIssue,
@@ -37,8 +37,8 @@ import {
   btSourceUrlOk,
   toBtSources,
   toBtSourceMapping,
-} from '../src/composables/settingsModel'
-import sitesPanelSrc from '../src/components/settings/SitesPanel.vue?raw'
+} from '../src/composables/settingsmodel'
+import sitesPanelSrc from '../src/components/settings/sitespanel.vue?raw'
 
 const HOST = 'https://bt-api.example.test/search'
 const KEY = 'test-key-123'

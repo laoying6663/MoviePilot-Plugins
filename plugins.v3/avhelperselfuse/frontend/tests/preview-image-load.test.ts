@@ -25,10 +25,10 @@ import {
   isProxyImgUrl,
   parseRetryAfterMs,
   retryDelayMs,
-} from '../src/composables/imageLoadPolicy'
-import thumbSrc from '../src/components/common/Thumb.vue?raw'
-import detailDrawerSrc from '../src/components/detail/DetailDrawer.vue?raw'
-import lightboxSrc from '../src/components/detail/Lightbox.vue?raw'
+} from '../src/composables/imageloadpolicy'
+import thumbSrc from '../src/components/common/thumb.vue?raw'
+import detailDrawerSrc from '../src/components/detail/detaildrawer.vue?raw'
+import lightboxSrc from '../src/components/detail/lightbox.vue?raw'
 
 function sfc(src: string) {
   const descriptor = parse(src).descriptor

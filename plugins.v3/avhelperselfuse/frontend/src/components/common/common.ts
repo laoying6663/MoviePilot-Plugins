@@ -5,8 +5,8 @@
  * 颜色一律由各组件 `<style scoped>` 里的 `var(--v-theme-*)` 直接表达，不在这里转手。
  */
 import { ref } from 'vue'
-import type { ActionResult, PluginApi } from '../../composables/storeTypes'
-import { registerCache } from '../../composables/cacheScope'
+import type { ActionResult, PluginApi } from '../../composables/storetypes'
+import { registerCache } from '../../composables/cachescope'
 
 /** 匹配分档位（老 `candTable`：≥80 hi、≥55 mid、其余 lo）。 */
 export type ScoreLevel = 'hi' | 'mid' | 'lo'

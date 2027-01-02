@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DIRTY_GROUPS, SETTINGS_SECTIONS } from '../src/components/settings/panels'
-import { useSettingsDraft } from '../src/composables/useSettingsDraft'
-import { confirmHostConfigSaved } from '../src/composables/hostConfigSync'
-import type { PluginApi, PluginConfig } from '../src/composables/usePluginApi'
+import { useSettingsDraft } from '../src/composables/usesettingsdraft'
+import { confirmHostConfigSaved } from '../src/composables/hostconfigsync'
+import type { PluginApi, PluginConfig } from '../src/composables/usepluginapi'
 
 function makeApi(overrides: Partial<PluginApi> = {}): PluginApi {
   return {

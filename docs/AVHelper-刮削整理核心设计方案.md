@@ -160,7 +160,7 @@
 - 封面下载走同一安全 URL/代理/限流/大小上限链路，仅允许 https 公网图片主机；拒绝私网/本机地址与非法重定向。
 - 使用 Pillow 居中（或配置锚点）裁切为严格 2:3，默认输出 1000×1500 JPEG（quality 92，RGB）。
 - 中文字幕判定：版本/元数据标签含 `中字`/`中文字幕`/`is_zh_sub` 或文件名含中字版本标记；命中时在左上角绘制深色半透明圆角底 + 白色「中字」文字。
-- 字体只用 OFL 许可字体（优先 Noto Sans CJK / 思源黑体 OFL 版本或同许可像素字体），随附来源与 LICENSE；字体不可用时仍输出 2:3 封面，但不画文字，结果标记 `badge_skipped: true` 并在状态/返回值说明原因。
+- 字体只用 OFL 许可字体（优先 Noto Sans CJK / 思源黑体 OFL 版本或同许可像素字体），随附来源与 license；字体不可用时仍输出 2:3 封面，但不画文字，结果标记 `badge_skipped: true` 并在状态/返回值说明原因。
 - 输出 `poster.jpg`（2:3）；另可按配置输出 `<video_stem>-poster.jpg` 以兼容按文件名识别封面的刮削器，二者内容一致。
 
 ### 4.3 剧照
@@ -267,7 +267,7 @@
 - **媒体模块钩子**：宿主模块契约登记了 `recognize_media`、`search_medias`、`metadata_nfo`、`metadata_img` 以及 `async_*` 别名；`get_module()` 返回「方法名 → 可调用对象」字典，同步与异步名称都需注册。插件已注册六个钩子，并只在来源为 `javdb` 时响应。
 - **目录配置读取**：MoviePilot 当前未在插件 SDK 暴露目录配置读取接口，插件通过宿主内部模块只读读取 `SystemConfigOper().get(SystemConfigKey.Directories)`，失败时回退 `DirectoryHelper.get_dirs()`；两者都不可用时返回空表。此时自动匹配与关闭模式沿用已有手填路径；显式绑定无法解析时，下载与整理明确报错（下载抛 `BindingError`、整理返回 `mp_directory_invalid`），只有开启高级覆盖且相应旧路径可用时才继续。该读取依赖宿主内部模块，MoviePilot 升级可能变化，插件已做异常回退，但不视为稳定公开 SDK。
 - **存储实例边界**：官方存储文档要求仅处理本机文件的插件明确检查 `storage == 'local'`；插件对非本地存储目录返回 `non_local_storage` 错误，不执行文件操作。
-- **插件文件同步**：宿主更新插件时递归调用 `__get_file_list(f"{pid}/{directory_name}")`，内部对整段路径执行 `pid.lower()`，因此所有**目录名**必须小写（曾因 `resources/fonts/LICENSES` 目录 404 导致更新失败）；文件按 GitHub 列表返回的实际路径直接下载。`frontend/dist/assets` 目录及其中资源文件名已全部小写；联邦入口 `remoteEntry.js` 是宿主固定约定的文件名（含大写 `E`），作为文件不受目录小写规则影响，不能改名。源码目录内既有 `.vue`/`.ts` 文件名沿用原大小写约定（均为文件，非目录）。
+- **插件文件同步**：宿主更新插件时递归调用 `__get_file_list(f"{pid}/{directory_name}")`，内部对整段路径执行 `pid.lower()`，因此所有**目录名**必须小写（曾因 `resources/fonts/LICENSES` 目录 404 导致更新失败）；文件按 GitHub 列表返回的实际路径直接下载。为满足插件包内路径全小写要求，`plugins.v3/avhelperselfuse/` 下所有目录与可改名文件（含前端源码 `.vue`/`.ts`、`license`、`notice.md`、字体许可文件与 `frontend/dist/assets` 资源）均已改为小写并同步导入/文档引用；仅保留两个宿主硬编码文件名例外：插件根 `README.md`（宿主市场探测 `{directory}/{pid.lower()}/README.md`）与联邦入口 `remoteEntry.js`（宿主固定入口名，含大写 `E`），改名会导致宿主探测 404 或联邦入口加载失败。
 
 ### 8.2 做不到或受宿主限制的项
 

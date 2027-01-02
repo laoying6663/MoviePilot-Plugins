@@ -1,6 +1,6 @@
 ﻿import { describe, expect, it, vi } from 'vitest'
-import { loadSubtitleOptions, refreshSubtitleScope, validateSubtitleSearchUrl } from '../src/composables/subtitleOptions'
-import type { PluginApi } from '../src/composables/usePluginApi'
+import { loadSubtitleOptions, refreshSubtitleScope, validateSubtitleSearchUrl } from '../src/composables/subtitleoptions'
+import type { PluginApi } from '../src/composables/usepluginapi'
 
 describe('字幕搜索范围', () => {
   it('手选站点全部失效时不改用其他来源', () => {

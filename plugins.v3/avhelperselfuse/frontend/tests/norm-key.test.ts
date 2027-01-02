@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { normKey } from '../src/composables/downloadHistory'
+import { normKey } from '../src/composables/downloadhistory'
 import table from './normkey-cases.json'
 
 describe('normKey（与后端 emby.norm_key 共用用例表）', () => {

@@ -8,12 +8,12 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from '@vue/compiler-sfc'
 import { enterWithoutComposition, isComposing, isPlainEnter } from '../src/composables/ime'
-import consoleSrc from '../src/components/Console.vue?raw'
-import generalPanelSrc from '../src/components/settings/GeneralPanel.vue?raw'
-import ptSquareSrc from '../src/components/views/PtSquareView.vue?raw'
-import siteSearchSrc from '../src/components/views/SiteSearchView.vue?raw'
-import historySrc from '../src/components/views/HistoryView.vue?raw'
-import detailDrawerSrc from '../src/components/detail/DetailDrawer.vue?raw'
+import consoleSrc from '../src/components/console.vue?raw'
+import generalPanelSrc from '../src/components/settings/generalpanel.vue?raw'
+import ptSquareSrc from '../src/components/views/ptsquareview.vue?raw'
+import siteSearchSrc from '../src/components/views/sitesearchview.vue?raw'
+import historySrc from '../src/components/views/historyview.vue?raw'
+import detailDrawerSrc from '../src/components/detail/detaildrawer.vue?raw'
 
 function sfc(src: string) {
   const descriptor = parse(src).descriptor

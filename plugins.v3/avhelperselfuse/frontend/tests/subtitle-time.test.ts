@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatSubtitleUploadTime } from '../src/composables/subtitleTime'
+import { formatSubtitleUploadTime } from '../src/composables/subtitletime'
 
 describe('formatSubtitleUploadTime', () => {
   it('converts UTC timestamps to the current timezone', () => {

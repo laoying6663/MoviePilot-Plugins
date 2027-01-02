@@ -2,7 +2,7 @@
 
 本插件复制自 https://github.com/ssmengyan/MoviePilot-Plugins-AV 的 plugins.v3/avhelper（v1.2.7），
 修改日期：2027-01-02（显示名改为「AV 资源助手（自用版）」、调整作者署名顺序、同步索引与文档；v1.2.9 新增老师/PT时间站点适配器；v1.4.0 插件 ID 改为 AVHelperSelfUse 独立统计并迁移旧 AVHelper 配置与数据；v1.5.0 复用 MoviePilot「存储与目录」绑定下载与硬链接整理目录并注册 JavDB 媒体源）。
-遵循 GNU GPL v3.0（见同目录 LICENSE），原作者 ssmengyan；自用版由 laoying6663 维护。
+遵循 GNU GPL v3.0（见同目录 license），原作者 ssmengyan；自用版由 laoying6663 维护。
 
 后端为 2026-10 的前端重写版。数据根、javdb 二进制路径都不写死，由 `paths.py` 按「插件配置 →
 历史固定路径 → MoviePilot 插件数据目录」解析，别人装到自己机器上也能直接跑（详见仓库

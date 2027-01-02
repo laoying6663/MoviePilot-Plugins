@@ -9,9 +9,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { usePluginStore } from '../src/composables/usePluginStore'
-import { useRuntimeInfo } from '../src/composables/useRuntimeInfo'
-import type { PluginApi } from '../src/composables/usePluginApi'
+import { usePluginStore } from '../src/composables/usepluginstore'
+import { useRuntimeInfo } from '../src/composables/useruntimeinfo'
+import type { PluginApi } from '../src/composables/usepluginapi'
 import {
   BOTTOM_TOAST_MAX,
   __bottomToastTimerCount,
@@ -21,7 +21,7 @@ import {
   dismissBottomToast,
   playBottomToasts,
   pushBottomToast,
-} from '../src/composables/bottomToast'
+} from '../src/composables/bottomtoast'
 import {
   THUMB_RETRY_COOLDOWN_MS,
   filledThumbs,
@@ -29,9 +29,9 @@ import {
   queueThumb,
   resetThumbFill,
 } from '../src/components/common/common'
-import actorsViewSrc from '../src/components/views/ActorsView.vue?raw'
-import bottomToastSrc from '../src/components/common/BottomToast.vue?raw'
-import consoleSrc from '../src/components/Console.vue?raw'
+import actorsViewSrc from '../src/components/views/actorsview.vue?raw'
+import bottomToastSrc from '../src/components/common/bottomtoast.vue?raw'
+import consoleSrc from '../src/components/console.vue?raw'
 import { parse } from '@vue/compiler-sfc'
 
 /** 一个记下每次调用路径的请求器。 */

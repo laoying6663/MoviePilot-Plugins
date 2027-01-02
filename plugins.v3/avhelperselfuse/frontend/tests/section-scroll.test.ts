@@ -13,7 +13,7 @@ import {
   forgetSectionScroll,
   restoreSectionScroll,
   saveSectionScroll,
-} from '../src/composables/sectionScroll'
+} from '../src/composables/sectionscroll'
 
 interface FakeWindow {
   scrollY: number

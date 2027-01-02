@@ -4,7 +4,7 @@
 
 在 MoviePilot v3 中按演员或番号找片，比较各站版本，查找字幕，跟踪订阅、下载和入库进度。
 
-> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./LICENSE)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，v1.3.4 将字体许可目录改为小写 `licenses` 以修复 MoviePilot 在线更新时报「插件源码目录不存在」的问题，v1.4.0 插件 ID 改为 `AVHelperSelfUse` 以独立统计下载量与评分并自动迁移旧 `AVHelper` 配置与数据，v1.5.0 起复用 MoviePilot「存储与目录」绑定下载与硬链接整理目录并注册 JavDB 媒体源，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
+> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./license)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，v1.3.4 将字体许可目录改为小写 `licenses` 以修复 MoviePilot 在线更新时报「插件源码目录不存在」的问题，v1.4.0 插件 ID 改为 `AVHelperSelfUse` 以独立统计下载量与评分并自动迁移旧 `AVHelper` 配置与数据，v1.5.0 起复用 MoviePilot「存储与目录」绑定下载与硬链接整理目录并注册 JavDB 媒体源，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/notice.md)。
 
 ## 安装
 
@@ -79,7 +79,7 @@ v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已
 | `POST /organize/run` | `{limit?}`：立即处理到期队列（与定时 worker 互斥）。 |
 | `POST /organize/cancel` / `POST /organize/retry` | `{id}`：取消任务 / 重试失败、跳过或已取消任务。 |
 
-**落盘规则**：输出 `<番号>.nfo`（Emby/Jellyfin 通用 movie NFO：标题/原名/简介/演员/片商/厂牌/系列/导演/日期/时长/标签/封面与剧照引用）、`poster.jpg` 与 `<番号>-poster.jpg`（严格 2:3；默认 `smart` 锚点会把 DMM 宽幅包装图裁到右侧正面，其余居中）、`extrafanart/fanartN.jpg`。中文字幕标记命中时在封面左上角绘制「中字」角标；字体使用随插件分发的 **Fusion Pixel Font 12px 简体（SIL OFL 1.1，来源与许可见 `resources/fonts/README.md`）**，字体缺失/不可用时仍输出封面但跳过文字角标并标记 `badge_skipped`。落盘采用原子写，只覆盖本插件登记在目标目录 `.avhelper-writer.json` 中的文件，未知同名文件默认跳过（`conflict_policy=fail` 可预检拒绝且不写任何文件）；失败/警告通过返回体 `errors/warnings/conflicts/partial` 透出。
+**落盘规则**：输出 `<番号>.nfo`（Emby/Jellyfin 通用 movie NFO：标题/原名/简介/演员/片商/厂牌/系列/导演/日期/时长/标签/封面与剧照引用）、`poster.jpg` 与 `<番号>-poster.jpg`（严格 2:3；默认 `smart` 锚点会把 DMM 宽幅包装图裁到右侧正面，其余居中）、`extrafanart/fanartN.jpg`。中文字幕标记命中时在封面左上角绘制「中字」角标；字体使用随插件分发的 **Fusion Pixel Font 12px 简体（SIL OFL 1.1，来源与许可见 `resources/fonts/readme.md`）**，字体缺失/不可用时仍输出封面但跳过文字角标并标记 `badge_skipped`。落盘采用原子写，只覆盖本插件登记在目标目录 `.avhelper-writer.json` 中的文件，未知同名文件默认跳过（`conflict_policy=fail` 可预检拒绝且不写任何文件）；失败/警告通过返回体 `errors/warnings/conflicts/partial` 透出。
 
 **本地整理规则**：
 
@@ -121,4 +121,4 @@ v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已
 
 本插件仅面向成年人，不提供或托管影音内容。请遵守当地法律法规和所用站点的服务条款。
 
-项目采用 [GPL-3.0](./LICENSE) 许可，保留原作者 ssmengyan 署名。感谢 [MoviePilot](https://github.com/jxxghp/MoviePilot) 和 [javdb-cli](https://github.com/FlanChanXwO/javdb-cli)。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
+项目采用 [GPL-3.0](./license) 许可，保留原作者 ssmengyan 署名。感谢 [MoviePilot](https://github.com/jxxghp/MoviePilot) 和 [javdb-cli](https://github.com/FlanChanXwO/javdb-cli)。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/notice.md)。

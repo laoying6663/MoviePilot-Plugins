@@ -21,8 +21,8 @@ import {
   shouldConfirmDuplicate,
   type MemoryRecord,
   type SeenInfo,
-} from '../src/composables/filmMemory'
-import { normKey } from '../src/composables/downloadHistory'
+} from '../src/composables/filmmemory'
+import { normKey } from '../src/composables/downloadhistory'
 
 const SEEN: Record<string, SeenInfo> = {
   discarded: { status: 'discarded', date: '2026-10-11', note: '剧情一般', sources: ['manual'] },

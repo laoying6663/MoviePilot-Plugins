@@ -10,21 +10,21 @@
 
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parse } from '@vue/compiler-sfc'
-import { createLongProbeGate } from '../src/composables/longProbe'
-import { createMemoryOverride, memoryKeyOf } from '../src/composables/memoryOverride'
+import { createLongProbeGate } from '../src/composables/longprobe'
+import { createMemoryOverride, memoryKeyOf } from '../src/composables/memoryoverride'
 import {
   HISTORY_DOWNLOADS_CACHE_KEY,
   HISTORY_MEMORY_CACHE_KEY,
   sameNumber,
   syncMemoryAcrossCaches,
-} from '../src/composables/memorySync'
-import { cachedDetail, clearDetailCache, putDetail } from '../src/composables/detailCache'
-import { rankCache } from '../src/composables/discoverCache'
-import { squareCache } from '../src/composables/ptSquareCache'
-import { clearSharedViewCaches, sharedViewCache } from '../src/composables/viewCache'
-import { setCacheScope } from '../src/composables/cacheScope'
-import detailDrawerSrc from '../src/components/detail/DetailDrawer.vue?raw'
-import lightboxSrc from '../src/components/detail/Lightbox.vue?raw'
+} from '../src/composables/memorysync'
+import { cachedDetail, clearDetailCache, putDetail } from '../src/composables/detailcache'
+import { rankCache } from '../src/composables/discovercache'
+import { squareCache } from '../src/composables/ptsquarecache'
+import { clearSharedViewCaches, sharedViewCache } from '../src/composables/viewcache'
+import { setCacheScope } from '../src/composables/cachescope'
+import detailDrawerSrc from '../src/components/detail/detaildrawer.vue?raw'
+import lightboxSrc from '../src/components/detail/lightbox.vue?raw'
 
 beforeEach(() => {
   setCacheScope('')

@@ -13,10 +13,10 @@
 
 import { parse } from '@vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
-import { createRowWatchdogs, type WatchdogScheduler } from '../src/composables/rowWatchdog'
-import candTableSrc from '../src/components/common/CandTable.vue?raw'
-import downloadsViewSrc from '../src/components/views/DownloadsView.vue?raw'
-import tasksViewSrc from '../src/components/views/TasksView.vue?raw'
+import { createRowWatchdogs, type WatchdogScheduler } from '../src/composables/rowwatchdog'
+import candTableSrc from '../src/components/common/candtable.vue?raw'
+import downloadsViewSrc from '../src/components/views/downloadsview.vue?raw'
+import tasksViewSrc from '../src/components/views/tasksview.vue?raw'
 
 /** 假计时器：不真的等 3 分钟，句柄与回调都记账。 */
 function fakeScheduler() {

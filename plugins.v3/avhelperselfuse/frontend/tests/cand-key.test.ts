@@ -13,11 +13,11 @@
 
 import { parse } from '@vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
-import { candDownloadPayload, candidateKey, rowLockKey } from '../src/composables/candKey'
-import candTableSrc from '../src/components/common/CandTable.vue?raw'
-import tasksViewSrc from '../src/components/views/TasksView.vue?raw'
-import siteSearchSrc from '../src/components/views/SiteSearchView.vue?raw'
-import storeSrc from '../src/composables/usePluginStore.ts?raw'
+import { candDownloadPayload, candidateKey, rowLockKey } from '../src/composables/candkey'
+import candTableSrc from '../src/components/common/candtable.vue?raw'
+import tasksViewSrc from '../src/components/views/tasksview.vue?raw'
+import siteSearchSrc from '../src/components/views/sitesearchview.vue?raw'
+import storeSrc from '../src/composables/usepluginstore.ts?raw'
 
 /** 同站三条：合格 A、合格 4K B、淘汰 C（后端给 `cid` 的那种新任务）。 */
 const THREE = [
@@ -72,7 +72,7 @@ describe('CandTable / 视图 / store 的键口径（源码契约）', () => {
   const template = candTable.template?.content || ''
 
   it('CandTable 的行 key、行锁、载荷都用候选键', () => {
-    expect(script).toContain("from '../../composables/candKey'")
+    expect(script).toContain("from '../../composables/candkey'")
     expect(script).toContain('candDownloadPayload(taskId.value, cand, index, !isPass(cand))')
     expect(script).toContain('rowLockKey(taskId.value, candidateKey(cand, index))')
     // 老写法（按站点拼 key）必须消失

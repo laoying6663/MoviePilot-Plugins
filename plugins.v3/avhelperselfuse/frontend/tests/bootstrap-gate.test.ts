@@ -8,9 +8,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick, watch } from 'vue'
 
-import { usePluginStore, type PluginStore } from '../src/composables/usePluginStore'
-import { useRuntimeInfo } from '../src/composables/useRuntimeInfo'
-import type { PluginApi } from '../src/composables/usePluginApi'
+import { usePluginStore, type PluginStore } from '../src/composables/usepluginstore'
+import { useRuntimeInfo } from '../src/composables/useruntimeinfo'
+import type { PluginApi } from '../src/composables/usepluginapi'
 
 function deferred<T>() {
   let resolve!: (value: T) => void

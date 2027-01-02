@@ -12,12 +12,12 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { parse } from '@vue/compiler-sfc'
-import { usePluginStore } from '../src/composables/usePluginStore'
-import type { PluginApi } from '../src/composables/usePluginApi'
-import siteSearchSrc from '../src/components/views/SiteSearchView.vue?raw'
-import downloadsSrc from '../src/components/views/DownloadsView.vue?raw'
-import tasksSrc from '../src/components/views/TasksView.vue?raw'
-import historySrc from '../src/components/views/HistoryView.vue?raw'
+import { usePluginStore } from '../src/composables/usepluginstore'
+import type { PluginApi } from '../src/composables/usepluginapi'
+import siteSearchSrc from '../src/components/views/sitesearchview.vue?raw'
+import downloadsSrc from '../src/components/views/downloadsview.vue?raw'
+import tasksSrc from '../src/components/views/tasksview.vue?raw'
+import historySrc from '../src/components/views/historyview.vue?raw'
 
 function deferred<T>() {
   let resolve!: (value: T) => void

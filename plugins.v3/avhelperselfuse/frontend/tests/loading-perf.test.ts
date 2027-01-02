@@ -8,14 +8,14 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { createViewCache, sharedViewCache, __resetSharedViewCaches } from '../src/composables/viewCache'
+import { createViewCache, sharedViewCache, __resetSharedViewCaches } from '../src/composables/viewcache'
 import {
   fetchPagesConcurrently,
   hasMoreAfterFetch,
   mergePageProgress,
   type PageResult,
-} from '../src/composables/concurrentPages'
-import actorsViewSrc from '../src/components/views/ActorsView.vue?raw'
+} from '../src/composables/concurrentpages'
+import actorsViewSrc from '../src/components/views/actorsview.vue?raw'
 
 // ---------------------------------------------------------------------------
 // A. viewCache

@@ -12,7 +12,7 @@ import {
   squareOf,
   type PtSquareCard,
   type PtTorrent,
-} from '../src/composables/ptSquareCache'
+} from '../src/composables/ptsquarecache'
 
 /** 造一条最小种子：只填测试关心的字段，其余给空值。 */
 function torrent(token: string): PtTorrent {

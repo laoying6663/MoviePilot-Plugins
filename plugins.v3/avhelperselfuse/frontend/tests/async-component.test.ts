@@ -12,14 +12,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createRenderer, defineComponent, h, nextTick, type Component } from 'vue'
 
-vi.mock('../src/components/common/AsyncLoading.vue', async () => {
+vi.mock('../src/components/common/asyncloading.vue', async () => {
   const { defineComponent: define, h: render } = await import('vue')
   return { default: define({ render: () => render('div', { class: 'stub-loading' }) }) }
 })
 
-vi.mock('../src/components/common/AsyncLoadError.vue', async () => {
+vi.mock('../src/components/common/asyncloaderror.vue', async () => {
   const { defineComponent: define, h: render, inject } = await import('vue')
-  const { ASYNC_RETRY_KEY } = await import('../src/composables/asyncRetryKey')
+  const { ASYNC_RETRY_KEY } = await import('../src/composables/asyncretrykey')
   return {
     default: define({
       setup() {
@@ -30,7 +30,7 @@ vi.mock('../src/components/common/AsyncLoadError.vue', async () => {
   }
 })
 
-const { definePluginAsync } = await import('../src/composables/asyncComponent')
+const { definePluginAsync } = await import('../src/composables/asynccomponent')
 
 interface TestNode {
   tag?: string

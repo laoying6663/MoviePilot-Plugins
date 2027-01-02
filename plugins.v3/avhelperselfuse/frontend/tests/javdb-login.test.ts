@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createJavdbAuthChecker, parseJavdbAuthPayload, webCaptchaText } from '../src/composables/javdbAuth'
-import { rankCache } from '../src/composables/discoverCache'
-import type { PluginApi } from '../src/composables/usePluginApi'
+import { createJavdbAuthChecker, parseJavdbAuthPayload, webCaptchaText } from '../src/composables/javdbauth'
+import { rankCache } from '../src/composables/discovercache'
+import type { PluginApi } from '../src/composables/usepluginapi'
 
 const PASSWORD = 's3cr3t-Passw0rd'
 

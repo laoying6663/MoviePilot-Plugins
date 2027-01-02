@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import panelSource from '../src/components/settings/LibraryPanel.vue?raw'
+import panelSource from '../src/components/settings/librarypanel.vue?raw'
 
 function probeSource(): string {
   const start = panelSource.indexOf('async function probe')

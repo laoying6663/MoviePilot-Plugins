@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import consoleSrc from '../src/components/Console.vue?raw'
+import consoleSrc from '../src/components/console.vue?raw'
 
 describe('设置窗口：加载失败、关闭提示与保存对账（源码契约）', () => {
   it('draftLoaded 只由草稿层在加载成功后置位（不再"先置位再加载"）', () => {

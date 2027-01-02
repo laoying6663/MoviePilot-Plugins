@@ -1,11 +1,11 @@
 import { parse } from '@vue/compiler-sfc'
 import { describe, expect, it, vi } from 'vitest'
-import { createLibraryRefresher } from '../src/composables/libraryRefresh'
-import { createJavdbAuthChecker, parseJavdbAuthPayload } from '../src/composables/javdbAuth'
-import type { PluginApi } from '../src/composables/usePluginApi'
-import searchDialogSrc from '../src/components/detail/SearchDialog.vue?raw'
-import consoleSrc from '../src/components/Console.vue?raw'
-import numCardSrc from '../src/components/common/NumCard.vue?raw'
+import { createLibraryRefresher } from '../src/composables/libraryrefresh'
+import { createJavdbAuthChecker, parseJavdbAuthPayload } from '../src/composables/javdbauth'
+import type { PluginApi } from '../src/composables/usepluginapi'
+import searchDialogSrc from '../src/components/detail/searchdialog.vue?raw'
+import consoleSrc from '../src/components/console.vue?raw'
+import numCardSrc from '../src/components/common/numcard.vue?raw'
 
 describe('Library 元数据重刷（createLibraryRefresher）', () => {
   it('按 itemId 防重入，不同 itemId 可并发，失败后释放锁并提示 warning', async () => {

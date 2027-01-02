@@ -15,9 +15,9 @@ import {
   str,
   toDownloaderOptions,
   toRuleState,
-} from '../src/composables/settingsModel'
-import { useSettingsDraft } from '../src/composables/useSettingsDraft'
-import type { PluginApi } from '../src/composables/usePluginApi'
+} from '../src/composables/settingsmodel'
+import { useSettingsDraft } from '../src/composables/usesettingsdraft'
+import type { PluginApi } from '../src/composables/usepluginapi'
 
 function makeApi(overrides: Partial<PluginApi> = {}): PluginApi {
   return {

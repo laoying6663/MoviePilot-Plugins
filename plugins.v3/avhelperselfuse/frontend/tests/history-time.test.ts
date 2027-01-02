@@ -15,8 +15,8 @@ import {
   IMPORT_GRACE_H,
   parseTimeMs,
   withinGrace,
-} from '../src/composables/downloadHistory'
-import historySrc from '../src/components/views/HistoryView.vue?raw'
+} from '../src/composables/downloadhistory'
+import historySrc from '../src/components/views/historyview.vue?raw'
 
 it('库索引失效的记录仍可查找，但不会混入缺失筛选', () => {
   const stale = { number: 'A-112', libraryUnknown: true }
@@ -104,6 +104,6 @@ describe('HistoryView 的档位判定（源码契约）', () => {
   it('不再自己把 `-` 换成 `/` 解析，改调 downloadHistory 的 withinGrace()', () => {
     expect(script).not.toContain("replace(/-/g, '/')")
     expect(script).toContain('withinGrace(item.completedAt || item.createdAt)')
-    expect(script).toContain("from '../../composables/downloadHistory'")
+    expect(script).toContain("from '../../composables/downloadhistory'")
   })
 })

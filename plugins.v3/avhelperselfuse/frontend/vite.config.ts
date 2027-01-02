@@ -40,8 +40,8 @@ export default defineConfig({
       name: 'AVHelperSelfUse',
       filename: 'remoteEntry.js',
       exposes: {
-        './Page': './src/components/Page.vue',
-        './Config': './src/components/Config.vue',
+        './Page': './src/components/page.vue',
+        './Config': './src/components/config.vue',
       },
       shared: {
         vue: { requiredVersion: false, generate: false },

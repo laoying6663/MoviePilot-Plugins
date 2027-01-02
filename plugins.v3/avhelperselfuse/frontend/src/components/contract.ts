@@ -1,4 +1,4 @@
-import type { PluginApi, PluginConfig } from '../composables/usePluginApi'
+import type { PluginApi, PluginConfig } from '../composables/usepluginapi'
 
 /**
  * 宿主合同（实测 MP v3.1.2-1 前端产物 `PluginDataDialog.vue_…-*.js`，不是推测）：

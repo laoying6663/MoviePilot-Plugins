@@ -15,7 +15,7 @@ import {
   sameRule,
   toBtSources,
   toRuleState,
-} from '../src/composables/settingsModel'
+} from '../src/composables/settingsmodel'
 
 describe('toRuleState 的外部 BT 字段', () => {
   it('缺键回落默认值', () => {

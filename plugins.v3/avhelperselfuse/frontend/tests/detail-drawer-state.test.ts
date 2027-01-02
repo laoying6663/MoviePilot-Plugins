@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createDetailDrawerState,
   normalizeDrawerNumber,
-} from '../src/composables/detailDrawerState'
+} from '../src/composables/detaildrawerstate'
 
 /** 条目一（列表卡片里常见的大写带连字符写法）。 */
 const ITEM_001 = 'ITEM-001'

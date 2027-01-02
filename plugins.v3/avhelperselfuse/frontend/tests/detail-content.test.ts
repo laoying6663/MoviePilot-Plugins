@@ -1,12 +1,12 @@
 import * as Vue from 'vue'
 import ts from 'typescript'
-import { createDetailPrefetcher } from '../src/composables/prefetchDetail'
-import { cachedDetail, putDetail, dropDetail } from '../src/composables/detailCache'
+import { createDetailPrefetcher } from '../src/composables/prefetchdetail'
+import { cachedDetail, putDetail, dropDetail } from '../src/composables/detailcache'
 import { compile } from '@vue/compiler-dom'
-import rawSource from '../src/components/detail/DetailDrawer.vue?raw'
+import rawSource from '../src/components/detail/detaildrawer.vue?raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import { useDetailContent } from '../src/composables/detailContent'
+import { useDetailContent } from '../src/composables/detailcontent'
 
 // 本地 Windows 检出为 CRLF；统一切片标记为 LF，避免按 `\n` 定位时跨到文件尾。
 const source = rawSource.replace(/\r\n/g, '\n')

@@ -1,0 +1,9 @@
+
+.avh-picker-option[data-v-9b9e6928] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  overflow-wrap: anywhere;
+  padding-block: 6px;
+}

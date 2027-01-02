@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { POLL_ACTIVE_MS, POLL_IDLE_MS, useRuntimeInfo } from '../src/composables/useRuntimeInfo'
-import { usePluginStore } from '../src/composables/usePluginStore'
-import type { PluginApi } from '../src/composables/usePluginApi'
+import { POLL_ACTIVE_MS, POLL_IDLE_MS, useRuntimeInfo } from '../src/composables/useruntimeinfo'
+import { usePluginStore } from '../src/composables/usepluginstore'
+import type { PluginApi } from '../src/composables/usepluginapi'
 
 function makeDocumentMock() {
   let hidden = false

@@ -27,7 +27,7 @@ import {
   toImgRateText,
   toRuleState,
   versionChoice, versionPatch, sameRule,
-} from '../src/composables/settingsModel'
+} from '../src/composables/settingsmodel'
 
 describe('版本策略', () => {
   it('兼容旧规则，并使四个选项保存后均可读回', () => {

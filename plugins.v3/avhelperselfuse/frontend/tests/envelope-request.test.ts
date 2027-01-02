@@ -10,12 +10,12 @@
 
 import { parse } from '@vue/compiler-sfc'
 import { describe, expect, it, vi } from 'vitest'
-import { ApiBusinessError, runListRequest, unwrapResult } from '../src/composables/envelopeRequest'
-import { parseDownloadList, type DownloadRecord } from '../src/composables/downloadHistory'
-import { parseMemoryList } from '../src/composables/filmMemory'
-import { errorText } from '../src/composables/usePluginApi'
-import { createViewCache } from '../src/composables/viewCache'
-import historySrc from '../src/components/views/HistoryView.vue?raw'
+import { ApiBusinessError, runListRequest, unwrapResult } from '../src/composables/enveloperequest'
+import { parseDownloadList, type DownloadRecord } from '../src/composables/downloadhistory'
+import { parseMemoryList } from '../src/composables/filmmemory'
+import { errorText } from '../src/composables/usepluginapi'
+import { createViewCache } from '../src/composables/viewcache'
+import historySrc from '../src/components/views/historyview.vue?raw'
 
 /** 台账两行（"表格里已经有内容"）。 */
 const ROWS: DownloadRecord[] = [

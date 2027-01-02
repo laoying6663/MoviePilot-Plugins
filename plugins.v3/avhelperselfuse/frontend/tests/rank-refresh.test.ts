@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest'
-import { acceptRank, rankCache } from '../src/composables/discoverCache'
-import { cachedDetail, clearDetailCache, putDetail, putDetailError } from '../src/composables/detailCache'
+import { acceptRank, rankCache } from '../src/composables/discovercache'
+import { cachedDetail, clearDetailCache, putDetail, putDetailError } from '../src/composables/detailcache'
 
 const key = 'rank:week:censored'
 afterEach(() => { rankCache.clear(); clearDetailCache() })

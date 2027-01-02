@@ -14,11 +14,11 @@ function source(relative: string): string {
   return readFileSync(new URL(`../src/${relative}`, import.meta.url), 'utf8')
 }
 
-const candTable = source('components/common/CandTable.vue')
-const history = source('components/views/HistoryView.vue')
-const consoleSrc = source('components/Console.vue')
-const drawer = source('components/detail/DetailDrawer.vue')
-const actors = source('components/views/ActorsView.vue')
+const candTable = source('components/common/candtable.vue')
+const history = source('components/views/historyview.vue')
+const consoleSrc = source('components/console.vue')
+const drawer = source('components/detail/detaildrawer.vue')
+const actors = source('components/views/actorsview.vue')
 
 it('桌面侧栏和手机菜单共享的分组包含全部数据栏目，每栏只出现一次且有图标', () => {
   const sections = consoleSrc.match(/const DATA_SECTIONS\b[\s\S]*?\n\]/)?.[0] ?? ''
@@ -88,7 +88,7 @@ describe('Console 窄屏：报错与刷新入口仍可达', () => {
 })
 
 describe('骨架屏与真实海报墙在同一宽度换列', () => {
-  const skeleton = source('components/common/PosterGridSkeleton.vue')
+  const skeleton = source('components/common/postergridskeleton.vue')
   const grid = (css: string, name: string) => {
     const block = css.split('.' + name + ' {')[1]?.split('}')[0] || ''
     return ['gap', 'grid-template-columns'].map(prop =>
@@ -101,7 +101,7 @@ describe('骨架屏与真实海报墙在同一宽度换列', () => {
     expect(expected[0]).toBe('var(--avh-grid-gap)')
     expect(expected[1]).toContain('var(--avh-poster-min)')
     const name = view === 'PtSquare' ? 'pt' : view.toLowerCase()
-    expect(grid(source('components/views/' + view + 'View.vue'), 'avh-' + name + '__grid')).toEqual(expected)
+    expect(grid(source('components/views/' + view.toLowerCase() + 'view.vue'), 'avh-' + name + '__grid')).toEqual(expected)
   })
 })
 
@@ -112,7 +112,7 @@ describe('头部与搜索框不横向溢出', () => {
   })
 
   it('320px 视口下站点搜索、演员资料与详情的最小宽度受父容器约束', () => {
-    const siteSearch = source('components/views/SiteSearchView.vue')
+    const siteSearch = source('components/views/sitesearchview.vue')
     expect(siteSearch).toMatch(/\.avh-sitesearch__input \{[^}]*min-width: min\(280px, 100%\)/)
     expect(actors).toMatch(/\.avh-profile__main \{[^}]*min-width: min\(240px, 100%\)/)
     expect(drawer).toMatch(/\.avh-hero__info \{[^}]*min-width: min\(260px, 100%\)/)

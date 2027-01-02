@@ -9,10 +9,10 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
-import { createEscStack, dispatchEsc, type EscKeyEvent, type EscLayerHandler } from '../src/composables/escStack'
-import detailDrawerSrc from '../src/components/detail/DetailDrawer.vue?raw'
-import lightboxSrc from '../src/components/detail/Lightbox.vue?raw'
-import notifyDrawerSrc from '../src/components/detail/NotifyDrawer.vue?raw'
+import { createEscStack, dispatchEsc, type EscKeyEvent, type EscLayerHandler } from '../src/composables/escstack'
+import detailDrawerSrc from '../src/components/detail/detaildrawer.vue?raw'
+import lightboxSrc from '../src/components/detail/lightbox.vue?raw'
+import notifyDrawerSrc from '../src/components/detail/notifydrawer.vue?raw'
 
 function escapeEvent(): Required<Pick<EscKeyEvent, 'preventDefault' | 'stopImmediatePropagation'>> & EscKeyEvent {
   return { key: 'Escape', preventDefault: vi.fn(), stopImmediatePropagation: vi.fn() }

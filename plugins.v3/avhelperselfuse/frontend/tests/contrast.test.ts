@@ -10,11 +10,11 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 
 const ptSquareCss = readFileSync(
-  new URL('../src/components/views/PtSquareView.vue', import.meta.url),
+  new URL('../src/components/views/ptsquareview.vue', import.meta.url),
   'utf8',
 )
 const candTableCss = readFileSync(
-  new URL('../src/components/common/CandTable.vue', import.meta.url),
+  new URL('../src/components/common/candtable.vue', import.meta.url),
   'utf8',
 )
 
@@ -41,7 +41,7 @@ describe('PT 广场「✔已看过」徽标：前景与底色不同通道', () =
 })
 
 describe('海报墙的已看状态', () => {
-  const card = readFileSync(new URL('../src/components/common/NumCard.vue', import.meta.url), 'utf8')
+  const card = readFileSync(new URL('../src/components/common/numcard.vue', import.meta.url), 'utf8')
 
   it('已看过徽标保持独立的前景和背景通道', () => {
     const block = ruleBlock(card, '.avh-badge--seen {')

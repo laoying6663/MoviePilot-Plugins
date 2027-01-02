@@ -21,7 +21,7 @@ import {
   setBounded,
   setCacheScope,
   unscopedKey,
-} from '../src/composables/cacheScope'
+} from '../src/composables/cachescope'
 import {
   cachedDetail,
   clearDetailCache,
@@ -30,29 +30,29 @@ import {
   longStateOf,
   putDetail,
   putLongState,
-} from '../src/composables/detailCache'
-import { rankCache } from '../src/composables/discoverCache'
-import { squareCache, squareTable } from '../src/composables/ptSquareCache'
+} from '../src/composables/detailcache'
+import { rankCache } from '../src/composables/discovercache'
+import { squareCache, squareTable } from '../src/composables/ptsquarecache'
 import {
   __resetSharedViewCaches,
   clearSharedViewCaches,
   sharedViewCache,
-} from '../src/composables/viewCache'
+} from '../src/composables/viewcache'
 import {
   actorPageCache,
   actorRankCache,
   clearActorsCaches,
   putActorPage,
-} from '../src/composables/actorsCache'
+} from '../src/composables/actorscache'
 import {
   NOTICES_SEEN_KEY,
   configureNoticesScope,
   markNoticesSeen,
   seenAt,
-} from '../src/composables/noticesSeen'
+} from '../src/composables/noticesseen'
 import { filledThumbs, resetThumbFill } from '../src/components/common/common'
-import actorsViewSrc from '../src/components/views/ActorsView.vue?raw'
-import consoleSrc from '../src/components/Console.vue?raw'
+import actorsViewSrc from '../src/components/views/actorsview.vue?raw'
+import consoleSrc from '../src/components/console.vue?raw'
 
 /** 每个用例从干净的作用域开始（避免上一个用例的写残留）。 */
 beforeEach(() => {
@@ -293,6 +293,6 @@ describe('源码守卫：缓存不能再回到 setup 里、清缓存不能再只
   it('Console 的「清理缓存」走统一全清入口', () => {
     expect(consoleSrc).toContain('clearAllCaches()')
     expect(consoleSrc).toContain('setCacheScope(pluginId.value)')
-    expect(consoleSrc).toContain("import { configureNoticesScope, countUnread } from '../composables/noticesSeen'")
+    expect(consoleSrc).toContain("import { configureNoticesScope, countUnread } from '../composables/noticesseen'")
   })
 })

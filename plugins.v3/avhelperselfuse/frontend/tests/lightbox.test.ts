@@ -15,7 +15,7 @@ import {
   fitWidthScale,
   maxPan,
   zoomAt,
-} from '../src/composables/lightboxMath'
+} from '../src/composables/lightboxmath'
 
 /** 普通横图：1280×720。 */
 const NORMAL = { width: 1280, height: 720 }
