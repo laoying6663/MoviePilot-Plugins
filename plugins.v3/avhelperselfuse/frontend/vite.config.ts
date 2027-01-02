@@ -64,9 +64,9 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: 'src/main.ts',
-      // 插件包内路径统一小写：MoviePilot 递归拉取子目录时会把路径转小写，
-      // 大写目录/文件名在 GitHub Contents API 下会 404；这里统一输出小写资源名。
-      // remoteEntry.js 由联邦插件显式指定，本身已是小写。
+      // 插件包内资源路径统一小写：MoviePilot 更新插件时经 GitHub Contents API 拉取，
+      // 路径大小写不一致会 404；这里统一输出小写资源名。
+      // remoteEntry.js 是宿主固定约定的联邦入口名（含大写 E），不能改名。
       output: {
         hashCharacters: 'hex',
         entryFileNames: (chunk: { name?: string }) =>

@@ -1,10 +1,10 @@
 # AV 资源助手（自用版）
 
-当前版本：v1.4.0，插件 ID：`AVHelperSelfUse`。
+当前版本：v1.5.0，插件 ID：`AVHelperSelfUse`。
 
 在 MoviePilot v3 中按演员或番号找片，比较各站版本，查找字幕，跟踪订阅、下载和入库进度。
 
-> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./LICENSE)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，v1.3.4 将字体许可目录改为小写 `licenses` 以修复 MoviePilot 在线更新时报「插件源码目录不存在」的问题，v1.4.0 插件 ID 改为 `AVHelperSelfUse` 以独立统计下载量与评分并自动迁移旧 `AVHelper` 配置与数据，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
+> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./LICENSE)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，v1.3.4 将字体许可目录改为小写 `licenses` 以修复 MoviePilot 在线更新时报「插件源码目录不存在」的问题，v1.4.0 插件 ID 改为 `AVHelperSelfUse` 以独立统计下载量与评分并自动迁移旧 `AVHelper` 配置与数据，v1.5.0 起复用 MoviePilot「存储与目录」绑定下载与硬链接整理目录并注册 JavDB 媒体源，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
 
 ## 安装
 
@@ -59,7 +59,7 @@ SubtitleCat 每批检查 8 条来源。没有找到符合偏好语言的可下�
 
 ## 刮削整理核心（v1.3，后端阶段）
 
-v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已交付多源元数据聚合、缓存、源健康统计与配置/状态 API；阶段 2 交付 Emby/Jellyfin 兼容 NFO、2:3 封面裁切、中文角标与 extrafanart 剧照落盘；阶段 3 交付本地整理队列、完成判定、命名模板/分流、硬链接/复制/移动、失败恢复及与洗版/字幕的边界。前端设置页与状态页仍待 Node ≥ 20 构建环境就绪后接入，本期未修改 `frontend/dist`。
+v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已交付多源元数据聚合、缓存、源健康统计与配置/状态 API；阶段 2 交付 Emby/Jellyfin 兼容 NFO、2:3 封面裁切、中文角标与 extrafanart 剧照落盘；阶段 3 交付本地整理队列、完成判定、命名模板/分流、硬链接/复制/移动、失败恢复及与洗版/字幕的边界。v1.5.0 已在设置台接入「存储与目录」栏（选择 MP 目录、AV 子目录、整理开关与媒体源说明），并重建 `frontend/dist`。
 
 **刮削来源**：按 `javdb → r18 → javbus → dmm` 默认优先级，可在设置中调整顺序与启停。JavDB 完全复用插件现有详情链路（登录态、代理、冷却不变）；R18.dev 使用公开 JSON 接口；JavBus 与 DMM/FANZA 解析公开页面。新增来源不发送 Cookie、不接收 API Key，DMM 年龄确认页按 `blocked` 降级。每个来源的请求都经过插件代理与现有登录限流器，被拦/限流后进入冷却；单个来源失败只降级，不污染缓存；全部来源失败时回退上次成功缓存（标记 `stale`）。
 
@@ -90,7 +90,27 @@ v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已
 - **自动整理归属**：`auto_from_downloads` 默认关闭；开启后仅处理条目自带明确文件路径，或 `savePath` 为目录时由插件按种子 hash 向下载器解析出所属文件路径（超时/无法确定时安全跳过）。扫描与手工入队会排除现有下载队列中的活动下载与洗版占用番号/旧文件路径。
 - **与洗版/字幕边界**：下载完成钩子排在现有洗版收尾之后、字幕补全之前；带 `wash_mode` 的洗版条目在自动整理侧直接跳过；整理器不搜索、不写、不删、不覆盖任何字幕文件，已有字幕旁车留在源目录，由现有字幕补全按入库后的目标文件处理；整理完成后仅尽力调用现有 Emby 刷新入口，不直接改媒体库数据库。
 
-前端设置页/状态页待具备 Node ≥ 20 的构建环境后再接入；当前不修改 `frontend/dist`。完整设计见[刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)。
+完整设计见[刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，MoviePilot 目录绑定与媒体源集成的官方依据和限制见同文档第 8 节。
+
+## 存储与目录（v1.5）
+
+设置台新增「存储与目录」栏：选择 MoviePilot「设置 → 存储与目录」里的本地目录后，自动推导两个路径，无需再手填完整路径：
+
+- **下载保存**：`<所选目录 download_path>/<AV 下载子目录>`，默认子目录 `成人`；
+- **硬链接整理**：`<所选目录 library_path>/<AV 整理子目录>`，默认子目录 `AV`。
+
+例如选择「目录2」（`/vol4/1000/qb下载2/download/` → `/vol4/1000/qb下载2/link/`），推导结果为下载 `/vol4/1000/qb下载2/download/成人`、整理 `/vol4/1000/qb下载2/link/AV`。
+
+- **兼容旧配置**：旧 `savePath`、整理库/收件目录原样保留在插件里，不会被推导值覆盖写回。绑定模式为「自动匹配」时只按旧路径推荐目录，不切换现有路径；旧路径为空的新装环境才使用推导值。
+- **高级覆盖**：开启后旧手填路径重新优先；显式选择的 MP 目录失效（被删除、改名、改为远程存储或推导目录重叠）时会明确报错并阻止投递/整理，不静默回退旧路径。
+- **安全默认不变**：硬链接优先、移动关闭、跨盘失败不静默降级；不会因 MoviePilot 目录的整理方式（复制/移动）自动开启移动。
+- **只读宿主配置**：只读取 MoviePilot 目录配置，不修改 MoviePilot 的任何设置；读取失败时回退旧手填路径。
+
+**JavDB 媒体源**：插件向 MoviePilot 注册 `javdb` 媒体源（电影），并提供 `recognize_media` / `search_medias` / `metadata_nfo` / `metadata_img` 同步与异步钩子。钩子只在请求来源为 `javdb` 或宿主来源配置包含 `javdb` 时生效，其他来源返回空值，不劫持 TMDB 等内置来源。NFO 使用 `<uniqueid type="javdb" default="true">`，图片映射 `poster.jpg` / `fanart.jpg` 并走插件 `/img` 代理。
+
+**与「优先使用插件识别」的关系**：MoviePilot 的通用自动识别默认主源仍是 TheMovieDb；「优先使用插件识别」只控制插件辅助识别与内置识别的先后，不会把主识别源切换成 JavDB。要在通用识别中命中 JavDB，需在请求中显式指定 `javdb`，或宿主来源配置包含 `javdb`。插件内手动刮削、整理与下载不依赖该开关。
+
+相关 API：`GET/POST /storage`（读取 MP 目录清单、当前绑定推导、推荐目录、整理开关与媒体源配置；保存目录选择、AV 子目录、高级覆盖与整理开关）。
 
 ## 反馈与许可
 

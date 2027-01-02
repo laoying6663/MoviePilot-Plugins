@@ -153,7 +153,7 @@
     "name": "AV 资源助手（自用版）",
     "description": "JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知（Vue 联邦界面，需要 MoviePilot ≥ 3.1.0）。源自 ssmengyan/MoviePilot-Plugins-AV 的 AVHelper v1.2.7（GPL-3.0），保留原作者署名。仅供学习研究使用，请遵守当地法律法规。",
     "labels": "发现",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "icon": "https://raw.githubusercontent.com/laoying6663/MoviePilot-Plugins/main/icons/AVHelper.png",
     "author": "laoying6663, ssmengyan",
     "plugin_readme": "https://github.com/laoying6663/MoviePilot-Plugins/blob/main/plugins.v3/avhelperselfuse/README.md",
@@ -161,6 +161,7 @@
     "v3": true,
     "system_version": ">=3.1.0",
     "history": {
+      "v1.5.0": "复用 MoviePilot「存储与目录」：设置台新增「存储与目录」栏，可直接选择 MP 目录并自动推导 AV 下载目录（download 侧 + 成人子目录）与硬链接整理目录（link 侧 + AV 子目录）；旧手填路径原样保留，自动匹配只作推荐，开启高级覆盖时旧路径优先，显式绑定失效会明确报错不静默回退。JavDB 注册为 MP 媒体源并提供识别/搜索/NFO/图片钩子（仅在来源为 javdb 时生效，不劫持 TMDB 等内置来源）；前端产物资源名统一小写（联邦入口 remoteEntry.js 保持宿主约定名），避免在线更新路径大小写问题。",
       "v1.4.0": "插件 ID 改为 AVHelperSelfUse，下载量与评分从零独立统计；首次启动自动迁移旧插件 ID AVHelper 的配置与默认数据目录（旧插件请先停用或卸载）。",
       "v1.3.4": "修复 MoviePilot 插件市场在线更新失败：将 resources/fonts/LICENSES 重命名为小写 licenses，避免宿主递归拉取插件文件列表时把路径统一转小写导致 GitHub Contents API 返回 404（插件源码目录不存在）；索引补充 v3: true 标记。",
       "v1.3.3": "阶段 3：新增本地整理队列与 /organize/settings、/organize/status、/organize/scan、/organize/enqueue、/organize/run、/organize/cancel、/organize/retry——文件名/目录模板（强制保留番号）、按中字/无码/分辨率/标签/大小分流、硬链接（默认）/复制/显式移动与跨盘策略、未完成目录隔离+两次文件身份稳定观察+完成信号宽限期、持久化任务/归属台账、租约过期与移动中断恢复、冲突不覆盖；下载完成钩子自动整理默认关闭，洗版条目跳过，整理器不写不删字幕文件。",

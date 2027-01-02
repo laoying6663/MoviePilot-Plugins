@@ -3,6 +3,7 @@
 - 版本：v1.3.0（阶段 0 设计基线）
 - 日期：2027-01-02
 - 插件：`plugins.v3/avhelperselfuse`（AV 资源助手（自用版），插件 ID `AVHelperSelfUse`）
+- 增补：v1.5.0（第 8 节，MoviePilot 目录绑定与 JavDB 媒体源集成）
 
 ## 0. 目标、范围与干净室声明
 
@@ -255,3 +256,21 @@
 6. **中断恢复**：队列/台账先写意图再执行，租约恢复 + 幂等识别；移动崩溃后按台账续作，不重复搬运。
 7. **跨盘与 Windows/Unix 差异**：显式 `EXDEV` 分支，不做静默降级；文件名按双平台非法字符清理；单测覆盖跨盘策略、冲突和并发。
 8. **无 Node 环境**：本期不改前端源码/产物，后端 API 先具备可测试、可驱动能力，并如实汇报未交付的界面部分。
+
+## 8. v1.5.0：MoviePilot 目录与媒体源集成
+
+本节记录 v1.5.0 复用 MoviePilot「存储与目录」与媒体识别体系的做法、依据与限制。
+
+### 8.1 官方能力与宿主内部接口
+
+- **媒体源注册**：官方插件契约 `get_media_source()` 要求每项至少包含 `name`、`media_source`、`media_types`；宿主 `PluginProjection` 原样保留 mapping。插件注册 `{"name":"JAVDB","media_source":"javdb","media_types":["电影"]}`。
+- **媒体模块钩子**：宿主模块契约登记了 `recognize_media`、`search_medias`、`metadata_nfo`、`metadata_img` 以及 `async_*` 别名；`get_module()` 返回「方法名 → 可调用对象」字典，同步与异步名称都需注册。插件已注册六个钩子，并只在来源为 `javdb` 时响应。
+- **目录配置读取**：MoviePilot 当前未在插件 SDK 暴露目录配置读取接口，插件通过宿主内部模块只读读取 `SystemConfigOper().get(SystemConfigKey.Directories)`，失败时回退 `DirectoryHelper.get_dirs()`；两者都不可用时返回空表并回退旧手填路径。该读取依赖宿主内部模块，MoviePilot 升级可能变化，插件已做异常回退，但不视为稳定公开 SDK。
+- **存储实例边界**：官方存储文档要求仅处理本机文件的插件明确检查 `storage == 'local'`；插件对非本地存储目录返回 `non_local_storage` 错误，不执行文件操作。
+- **插件文件同步**：宿主更新插件时经 GitHub Contents API 按仓库实际路径拉取，插件目录前缀使用 `pid.lower()`；路径大小写不一致会导致 404。因此 `frontend/dist/assets` 下的资源文件名统一输出小写；联邦入口 `remoteEntry.js` 是宿主固定约定的入口名（含大写 `E`），不能改名，否则宿主找不到入口。
+
+### 8.2 做不到或受宿主限制的项
+
+- **通用自动识别默认主源不能由插件切换**：宿主 `MediaChain` 的视频主识别源为 TheMovieDb，`RECOGNIZE_PLUGIN_FIRST`（「优先使用插件识别」）只决定插件辅助识别与内置识别的先后；`NameRecognize` 事件用于标题修正，不会直接把主识别源切到 JavDB。通用识别要命中 JavDB，需请求显式指定 `media_source=javdb`，或宿主来源配置包含 `javdb`。替代方案：插件内手动刮削、整理与下载使用自有 JavDB 链路，不依赖该开关。
+- **插件不写 MoviePilot 配置**：目录绑定只保存在插件 kv（`global_rule`）与整理设置里，不修改宿主目录配置或整理方式。
+- **未在真实宿主联调**：当前验证为离线/注入式单测与前端构建，未连接真实 MoviePilot 实例验证目录读取、媒体源钩子与手动刮削落盘；宿主内部接口随版本变化的兼容性需实机确认。

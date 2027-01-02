@@ -19,7 +19,7 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 | 2 | <img src="./icons/MtCardManager.png" width="18" height="18" align="absmiddle" /> **MTeam卡片管家（自用版）** | `MtCardManager` | `v1.2.12` | 管理 M-Team 收藏卡，支持行情查看、重复卡挂单和交易记录 | 卡片,PT,魔力争霸 |
 | 3 | <a href="./plugins.v3/exploreservicesselfuse/README.md"><img src="./icons/ExploreServices.png" width="18" height="18" align="absmiddle" /> <b>探索服务聚合（自用版）</b></a> | `ExploreServicesSelfUse` | `v3.4.7` | 统一管理和配置探索数据源，并提供多来源联合搜索、来源筛选、站点选择搜索与订阅增强 | 探索 |
 | 4 | <a href="./plugins.v3/mihomopanelselfuse/README.md"><img src="./icons/MihomoPanel.png" width="18" height="18" align="absmiddle" /> <b>Mihomo 控制面板（自用版）</b></a> | `MihomoPanelSelfUse` | `v1.1.0` | 在 MoviePilot 中管理容器部署的 mihomo：状态总览、策略组切换与测速、访问检查、重载配置/重启内核/清缓存、日志与仪表盘 | 网络代理 |
-| 5 | <a href="./plugins.v3/avhelperselfuse/README.md"><img src="./icons/AVHelper.png" width="18" height="18" align="absmiddle" /> <b>AV 资源助手（自用版）</b></a> | `AVHelperSelfUse` | `v1.4.0` | JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知（Vue 联邦界面，需要 MoviePilot ≥ 3.1.0） | 发现 |
+| 5 | <a href="./plugins.v3/avhelperselfuse/README.md"><img src="./icons/AVHelper.png" width="18" height="18" align="absmiddle" /> <b>AV 资源助手（自用版）</b></a> | `AVHelperSelfUse` | `v1.5.0` | JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知（Vue 联邦界面，需要 MoviePilot ≥ 3.1.0） | 发现 |
 
 ## 🧩 功能详情与更新日志
 
@@ -150,12 +150,13 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 <summary><b>🎞️ AV 资源</b>（共 1 个插件，点击展开详情与更新日志）</summary>
 
 > <details>
-> <summary><img src="./icons/AVHelper.png" width="16" height="16" align="absmiddle" /> <b>AV 资源助手（自用版）</b> <code>AVHelperSelfUse</code> — <code>v1.4.0</code> · <i>JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知</i></summary>
+> <summary><img src="./icons/AVHelper.png" width="16" height="16" align="absmiddle" /> <b>AV 资源助手（自用版）</b> <code>AVHelperSelfUse</code> — <code>v1.5.0</code> · <i>JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与通知</i></summary>
 >
 > - **核心特点**：📊 榜单与演员浏览 · 🎞️ 番号/演员订阅与 PT 选种下载 · 📝 字幕搜索、补全与已入库批量补字幕 · 📺 Emby/Jellyfin 入库核对 · 🔔 通知与缓存治理 · 🖥️ Vue 联邦界面（需要 MoviePilot ≥ 3.1.0）
 > - **来源与许可**：复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper` v1.2.7，保留原作者 **ssmengyan** 署名与 [GPL-3.0](./plugins.v3/avhelperselfuse/LICENSE) 许可；自用版在原版基础上调整显示名与作者署名顺序，并继续在本仓库进行二次改进（v1.2.9 新增老师/PT时间站点适配器）。仅供学习研究使用，请遵守当地法律法规。
 > - **使用教程**：[📖 查看《AV 资源助手（自用版）使用教程》](./plugins.v3/avhelperselfuse/README.md)
 > - **更新记录**：
+>   - v1.5.0: 复用 MoviePilot「存储与目录」：设置台新增「存储与目录」栏，选择 MP 目录后自动推导 AV 下载目录（download 侧 + 成人子目录）与硬链接整理目录（link 侧 + AV 子目录），旧手填路径保留为高级覆盖；JavDB 注册为 MP 媒体源并提供识别/搜索/NFO/图片钩子（仅在来源为 javdb 时生效）；前端产物资源名统一小写（联邦入口 remoteEntry.js 保持宿主约定名），避免在线更新路径大小写问题。
 >   - v1.4.0: 插件 ID 改为 `AVHelperSelfUse`，下载量与评分从零独立统计；首次启用会自动迁移旧 `AVHelper` 的配置与默认数据目录（旧插件请先停用或卸载）。
 >   - v1.3.4: 修复插件市场在线更新失败：将字体许可目录 resources/fonts/LICENSES 改为小写 licenses，避免 MoviePilot 递归拉取目录时将路径转小写导致 GitHub API 404（插件源码目录不存在）；索引补充 v3: true 标记。
 >   - v1.3.3: 阶段 3：新增本地整理队列与 /organize/* API——命名模板保留番号、按特征分流、默认硬链接（复制/移动显式开关）、未完成目录隔离与稳定性/宽限期完成判定、持久化队列与中断恢复、冲突不覆盖；自动整理默认关闭，洗版条目跳过，不写/不删字幕文件。
