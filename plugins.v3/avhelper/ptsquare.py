@@ -29,11 +29,14 @@ TICKETS: BoundedTTLCache = BoundedTTLCache(maxsize=TICKET_MAX, ttl=TICKET_TTL)
 PAGES: BoundedTTLCache = BoundedTTLCache(maxsize=PAGE_MAX, ttl=PAGE_TTL)
 
 # 允许做成人区浏览的适配器（其余站点没有「最新发布」接口）
-BROWSE_ADAPTERS = (sitesearch.ADAPTER_MTEAM, sitesearch.ADAPTER_ROUSI)
+BROWSE_ADAPTERS = (
+    sitesearch.ADAPTER_MTEAM, sitesearch.ADAPTER_ROUSI,
+    sitesearch.ADAPTER_NICEPT, sitesearch.ADAPTER_PTTIME,
+)
 
 
 def square_sites(plugin: Any) -> List[Dict[str, Any]]:
-    """可用成人区站点清单（只列馒头与肉丝）。"""
+    """可用成人区站点清单（馒头、肉丝、老师与 PT时间）。"""
     out: List[Dict[str, Any]] = []
     try:
         sites = plugin.engine.sites() or []
@@ -271,7 +274,7 @@ def square_payload(plugin: Any, *, site: str = "", kind: str = "all", ai: bool =
     if site_conf is None:
         payload["success"] = False
         payload["message"] = ("所选站点不可用，请重新选择搜索站点" if site else
-                              "没有可用的成人区站点（需要已启用馒头或 Rousi）")
+                              "没有可用的成人区站点（需要已启用馒头、Rousi、老师或 PT时间）")
         return payload
 
     # 缓存键仅包含实际发送给站点的条件。切换本地标签时复用该页的全部版本。

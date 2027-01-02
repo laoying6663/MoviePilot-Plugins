@@ -5,7 +5,8 @@
   存在合格候选时，依据订阅规则提交下载或发送待确认提醒。
 
 搜种（§6.7）：交给 `sitesearch.SiteSearcher` 按站点分派适配器——
-馒头走成人区 API（`mode=adult`），肉丝不带分类过滤，其余站点走 MP 原生索引器但不带媒体类型；
+馒头走成人区 API（`mode=adult`），肉丝不带分类过滤，老师（NicePT）与 PT时间（PTTime）
+按站点 Cookie 解析 NexusPHP 列表页，其余站点走 MP 原生索引器但不带媒体类型；
 顺序仍是“优先站点 → 其余站点”，命中即停，站点之间串行并随机间隔（§8.2）。
 
 下载（§6.6）：候选的 enclosure 若为 `[base64]{url}` 两段式，先由 `SiteSearcher.resolve`

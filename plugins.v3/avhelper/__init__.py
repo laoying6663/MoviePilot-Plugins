@@ -1,7 +1,7 @@
 """AV 资源助手（自用版）：JAV 榜单/演员/详情浏览 + 番号订阅、PT 选种下载、通知与缓存治理。
 
 本插件复制自 https://github.com/ssmengyan/MoviePilot-Plugins-AV 的 plugins.v3/avhelper（v1.2.7），
-修改日期：2027-01-02（显示名改为「AV 资源助手（自用版）」、调整作者署名顺序、同步索引与文档）。
+修改日期：2027-01-02（显示名改为「AV 资源助手（自用版）」、调整作者署名顺序、同步索引与文档；v1.2.9 新增老师/PT时间站点适配器）。
 遵循 GNU GPL v3.0（见同目录 LICENSE），原作者 ssmengyan；自用版由 laoying6663 维护。
 
 后端为 2026-10 的前端重写版。数据根、javdb 二进制路径都不写死，由 `paths.py` 按「插件配置 →
@@ -224,7 +224,7 @@ class AVHelper(_PluginBase):
     <path d="m10 23 3.3-6.1 3.1 6.1Z" fill="#baa1ff"/>
   </g>
 </svg>""".encode("utf-8")
-    plugin_version = "1.2.8"
+    plugin_version = "1.2.9"
     plugin_label = "发现"
     plugin_author = "laoying6663, ssmengyan"
     plugin_config_prefix = "avhelper_"
@@ -1133,7 +1133,7 @@ class AVHelper(_PluginBase):
                 "methods": ["GET"],
                 "auth": "bear",
                 "summary": "PT 广场最新发布(同番号聚合)",
-                "description": "馒头/Rousi 成人区浏览，按番号聚合并带库内版本画像",
+                "description": "馒头/Rousi/老师/PT时间 成人区浏览，按番号聚合并带库内版本画像",
             },
             {
                 "path": "/pt-square/download",

@@ -9,8 +9,17 @@ MP 原生站点搜索为什么搜不到 AV（2026-10-11 在真机逐条实测）
   （实测 `category=movie` + `keyword=MIDV` → 0 条；**不带 category** → 6 条，含 9kg 区）。
   肉丝的搜索本身就同时包含成人与正常内容，所以「不带分类」才是正确用法——
   这就是要参考的肉丝逻辑：番号搜索**不要带媒体类型过滤**。
+- **老师（NicePT）**：NexusPHP 全站，列表页 `torrents.php`，`search_area=0`（标题）；
+  全站基本为 AV 资源，且带全站 H&R 标记。
+- **PT 时间（PTTime）**：成人区在独立页面 `adults.php`，关键词搜索 `search_area=1`
+  （标题&副标题）；MP 原生索引器只搜普通列表，9kg 资源进不了结果集。
 - **其它站点**：仍交给 MP 原生索引器（`chain.search_site_torrents`），但同样不带 `mtype`，
   避免站点索引器按分类把成人内容排除在外。
+
+NicePT / PTTime 的站点规则（2027-01-02 查看）：NicePT 公开规则未单列自动化条款；
+PTTime 规则页需登录、robots.txt 为 `Disallow: /`，未能核实公开条款。两站适配器因此
+严格遵守现有防频控：每次搜索/浏览只发一个请求，站点可用性、全局节流、单站小时上限与
+403/429 冷却全部沿用 `tasks.py` / `ptsquare.py` 的 `RateLimiter`，不重试、不并发。
 
 下载内容解析也收在这里：插件的 `self.chain` 只有 `download()`，拿不到 MP
 DownloadChain 的 `download_torrent()`，因此 `[base64]{url}` 两段式 enclosure
@@ -29,20 +38,28 @@ enclosure 编解码）可以在无宿主环境下单测。
 import base64
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from html.parser import HTMLParser
+from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 # 站点适配器
 ADAPTER_MTEAM = "mteam"
 ADAPTER_ROUSI = "rousi"
+ADAPTER_NICEPT = "nicept"
+ADAPTER_PTTIME = "pttime"
 ADAPTER_MP = "mp"
 
 # 站点域名特征（命中即用对应适配器；域名可能带端口/子域，用包含判断）
 MTEAM_DOMAINS = ("m-team.cc", "mteam.cc", "m-team.io")
 ROUSI_DOMAINS = ("rousi.pro", "rousi.cc", "rousi.org")
+NICEPT_DOMAINS = ("nicept.net",)
+PTTIME_DOMAINS = ("pttime.org",)
 
 ADAPTER_LABELS = {
     ADAPTER_MTEAM: "馒头成人区（mode=adult）",
     ADAPTER_ROUSI: "肉丝全站（不带分类过滤）",
+    ADAPTER_NICEPT: "老师全站（NexusPHP）",
+    ADAPTER_PTTIME: "PT时间成人区（9kg）",
     ADAPTER_MP: "MoviePilot 原生索引器（不带媒体类型）",
 }
 
@@ -162,13 +179,36 @@ def int_of(value: Any, default: int = 0) -> int:
         return default
 
 
+def _site_hostnames(site: Dict[str, Any]) -> List[str]:
+    hosts: List[str] = []
+    for value in (site.get("domain"), site.get("url")):
+        host = host_of(value).lower()
+        if host and not host.startswith("["):
+            host = host.split(":", 1)[0]
+        if host and host not in hosts:
+            hosts.append(host)
+    return hosts
+
+
+def _host_matches(hosts: List[str], domains: Tuple[str, ...]) -> bool:
+    for host in hosts:
+        for domain in domains:
+            if host == domain or host.endswith("." + domain):
+                return True
+    return False
+
+
 def detect_adapter(site: Dict[str, Any]) -> str:
-    """按域名判断站点该走哪个适配器。"""
-    raw = f"{site.get('domain') or ''} {site.get('url') or ''}".lower()
-    if any(domain in raw for domain in MTEAM_DOMAINS):
+    """按域名判断站点该走哪个适配器（匹配目标域名或真实子域名，不做子串匹配）。"""
+    hosts = _site_hostnames(site or {})
+    if _host_matches(hosts, MTEAM_DOMAINS):
         return ADAPTER_MTEAM
-    if any(domain in raw for domain in ROUSI_DOMAINS):
+    if _host_matches(hosts, ROUSI_DOMAINS):
         return ADAPTER_ROUSI
+    if _host_matches(hosts, NICEPT_DOMAINS):
+        return ADAPTER_NICEPT
+    if _host_matches(hosts, PTTIME_DOMAINS):
+        return ADAPTER_PTTIME
     return ADAPTER_MP
 
 
@@ -506,6 +546,965 @@ def rousi_rows(site: Dict[str, Any], payload: Any, apikey: str,
     return out
 
 
+# ---------- NexusPHP 列表解析（NicePT / PTTime）----------
+
+_VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    "meta", "param", "source", "track", "wbr",
+}
+_AUTO_CLOSE_TAGS = {
+    "tr": ("tr", "td", "th"),
+    "td": ("td", "th"),
+    "th": ("td", "th"),
+    "thead": ("thead", "tbody", "tfoot"),
+    "tbody": ("thead", "tbody", "tfoot"),
+    "tfoot": ("thead", "tbody", "tfoot"),
+    "li": ("li",),
+    "option": ("option",),
+    "p": ("p",),
+}
+_SIZE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(KiB|MiB|GiB|TiB|KB|MB|GB|TB|PB|B)\b", re.IGNORECASE)
+_DATE_RE = re.compile(
+    r"\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?"
+    r"|\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}"
+    r"|\d+\s*(?:秒|分钟|分鐘|小时|小時|天|周|週|个月|個月|月|年|sec|min|hour|day|week|month|year)s?\s*(?:前|ago)?",
+    re.IGNORECASE,
+)
+_PROMO_CLASS_HINTS = (
+    "promotion", "pro_free", "pro_2up", "pro_50pctdown", "pro_30pctdown",
+    "free_bg", "twoupfree_bg", "twoup_bg", "twouphalfdown_bg",
+    "thirtypercentdown_bg", "halfdown_bg", "twoup", "halfdown",
+    "thirtypercent", "zeroupzerodown", "hitandrun",
+)
+_PROMO_CLASS_EXACT = {
+    "free", "free2up", "twoup", "twoupfree", "halfdown", "twouphalfdown",
+    "thirtypercent", "zeroupzerodown", "promotion", "tags",
+}
+
+
+class _HtmlNode:
+    __slots__ = ("tag", "attrs", "children", "parent")
+
+    def __init__(self, tag: str, attrs: Optional[Dict[str, str]] = None,
+                 parent: Optional["_HtmlNode"] = None):
+        self.tag = str(tag or "").lower()
+        self.attrs = dict(attrs or {})
+        self.children: List[Any] = []
+        self.parent = parent
+
+    def attr(self, name: str, default: str = "") -> str:
+        value = self.attrs.get(name)
+        return default if value is None else str(value)
+
+    def classes(self) -> Set[str]:
+        return {part for part in self.attr("class").lower().split() if part}
+
+
+class _NexusHtmlParser(HTMLParser):
+    """把 HTML 转成轻量节点树；只用标准库，无宿主环境也能单测。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root = _HtmlNode("root")
+        self._stack = [self.root]
+
+    @staticmethod
+    def _attrs(attrs: Any) -> Dict[str, str]:
+        return {str(key).lower(): ("" if value is None else str(value)) for key, value in attrs}
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        tag = str(tag or "").lower()
+        auto = _AUTO_CLOSE_TAGS.get(tag)
+        if auto:
+            while len(self._stack) > 1 and self._stack[-1].tag in auto:
+                self._stack.pop()
+        node = _HtmlNode(tag, self._attrs(attrs), self._stack[-1])
+        self._stack[-1].children.append(node)
+        if tag not in _VOID_TAGS:
+            self._stack.append(node)
+
+    def handle_startendtag(self, tag: str, attrs: Any) -> None:
+        node = _HtmlNode(str(tag or "").lower(), self._attrs(attrs), self._stack[-1])
+        self._stack[-1].children.append(node)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = str(tag or "").lower()
+        for index in range(len(self._stack) - 1, 0, -1):
+            if self._stack[index].tag == tag:
+                del self._stack[index:]
+                return
+
+    def handle_data(self, data: str) -> None:
+        if data:
+            self._stack[-1].children.append(str(data))
+
+
+def _parse_html_tree(text: Any) -> _HtmlNode:
+    parser = _NexusHtmlParser()
+    try:
+        parser.feed(str(text or ""))
+        parser.close()
+    except Exception:
+        pass
+    return parser.root
+
+
+def _walk(node: _HtmlNode):
+    for child in node.children:
+        if isinstance(child, _HtmlNode):
+            yield child
+            yield from _walk(child)
+
+
+def _clean_text(text: Any) -> str:
+    return re.sub(r"\s+", " ", str(text or "").replace("\xa0", " ")).strip()
+
+
+def _text(node: _HtmlNode, *, skip: Optional[Any] = None) -> str:
+    parts: List[str] = []
+
+    def visit(current: Any) -> None:
+        if isinstance(current, str):
+            parts.append(current)
+            return
+        if current is not node and skip is not None and skip(current):
+            return
+        if current.tag in ("script", "style", "noscript"):
+            return
+        for child in current.children:
+            visit(child)
+
+    visit(node)
+    return _clean_text(" ".join(parts))
+
+
+def _nearest_table(node: _HtmlNode) -> Optional[_HtmlNode]:
+    current = node.parent
+    while current is not None:
+        if current.tag == "table":
+            return current
+        current = current.parent
+    return None
+
+
+def _nearest_tag(node: _HtmlNode, names: Tuple[str, ...]) -> Optional[_HtmlNode]:
+    current = node.parent
+    while current is not None:
+        if current.tag in names:
+            return current
+        current = current.parent
+    return None
+
+
+def _direct_cells(row: _HtmlNode) -> List[_HtmlNode]:
+    return [child for child in row.children
+            if isinstance(child, _HtmlNode) and child.tag in ("td", "th")]
+
+
+def _first_query_value(href: Any, name: str) -> str:
+    text = str(href or "").strip()
+    if not text:
+        return ""
+    try:
+        values = parse_qs(urlsplit(text).query).get(name) or []
+    except Exception:
+        return ""
+    return str(values[0]).strip() if values else ""
+
+
+def _valid_torrent_id(value: Any) -> str:
+    """种子 ID 只接受唯一正整数，防止把编码后的额外参数拼回链接。"""
+    text = str(value or "").strip()
+    return text if re.fullmatch(r"[1-9]\d*", text) else ""
+
+
+def _abs_url(base_url: Any, href: Any) -> str:
+    text = str(href or "").strip()
+    if not text:
+        return ""
+    if text.lower().startswith(("http://", "https://")):
+        return text
+    base = str(base_url or "").strip()
+    if text.startswith("//"):
+        scheme = urlsplit(base).scheme or "https"
+        return f"{scheme}:{text}"
+    if not base:
+        return text
+    return urljoin(base if base.endswith("/") else base + "/", text)
+
+
+def _safe_site_link(base_url: Any, href: Any,
+                    endpoint: str) -> Tuple[Optional[str], Dict[str, List[str]]]:
+    """只接受同源、精确指向 `/<endpoint>` 的站点链接，返回（绝对地址, 查询参数）。
+
+    下载换票/取种子会带站点 Cookie 请求真实地址，因此不能信任页面里任意
+    `download.php` 链接（跨域或路径伪装会把 Cookie 发给外域）。
+    """
+    raw = str(href or "").strip()
+    if not raw:
+        return None, {}
+    base_text = str(base_url or "").strip()
+    if base_text:
+        try:
+            base = urlsplit(base_text)
+        except Exception:
+            return None, {}
+        if base.scheme.lower() not in ("http", "https") or not base.netloc:
+            return None, {}
+        resolved = _abs_url(base_text, raw)
+        try:
+            parts = urlsplit(resolved)
+        except Exception:
+            return None, {}
+        if parts.scheme.lower() not in ("http", "https"):
+            return None, {}
+        if parts.scheme.lower() != base.scheme.lower():
+            return None, {}
+        if parts.netloc.lower() != base.netloc.lower():
+            return None, {}
+        if parts.username or parts.password:
+            return None, {}
+    else:
+        if raw.lower().startswith(("http://", "https://", "//")):
+            return None, {}
+        resolved = raw
+        try:
+            parts = urlsplit(resolved)
+        except Exception:
+            return None, {}
+    path = "/" + str(parts.path or "").lstrip("/").lower()
+    if path != "/" + endpoint.lower():
+        return None, {}
+    try:
+        query = parse_qs(parts.query, keep_blank_values=True)
+    except Exception:
+        query = {}
+    return resolved, query
+
+
+def _canonical_page_url(base_url: Any, torrent_id: str) -> str:
+    """详情页只保留 `details.php?id=<id>`，不携带 hit/passkey 等附加参数。"""
+    tid = _valid_torrent_id(torrent_id)
+    if not tid:
+        return ""
+    origin = str(base_url or "").strip().rstrip("/")
+    return f"{origin}/details.php?id={tid}" if origin else f"details.php?id={tid}"
+
+
+def _canonical_download_url(base_url: Any, href: Any, torrent_id: str) -> str:
+    """校验并重建下载地址：同协议同源 `download.php` + 正整数 id，仅保留必要参数。"""
+    tid = _valid_torrent_id(torrent_id)
+    resolved, query = _safe_site_link(base_url, href, "download.php")
+    if not resolved:
+        return ""
+    qid = _valid_torrent_id((query.get("id") or [""])[0])
+    if tid:
+        if qid != tid:
+            return ""
+    elif qid:
+        tid = qid
+    else:
+        return ""
+    if not tid:
+        return ""
+    pairs: List[Tuple[str, str]] = [("id", tid)]
+    for key in ("passkey", "uid", "downhash"):
+        values = query.get(key) or []
+        value = str(values[0]).strip() if values else ""
+        if value:
+            pairs.append((key, value))
+    base_text = str(base_url or "").strip()
+    if not base_text:
+        return f"download.php?{urlencode(pairs)}"
+    try:
+        base = urlsplit(base_text)
+    except Exception:
+        return ""
+    if base.scheme.lower() not in ("http", "https") or not base.netloc:
+        return ""
+    origin = f"{base.scheme.lower()}://{base.netloc}"
+    return f"{origin}/download.php?{urlencode(pairs)}"
+
+
+def site_origin(site: Dict[str, Any]) -> str:
+    """站点根地址：优先配置里的完整 url，否则按主机名拼 https。"""
+    raw = str((site or {}).get("url") or "").strip()
+    if raw:
+        if not re.match(r"^https?://", raw, re.IGNORECASE):
+            raw = "https://" + raw
+        try:
+            parts = urlsplit(raw)
+            if parts.netloc:
+                return f"{parts.scheme}://{parts.netloc}"
+        except Exception:
+            pass
+    host = site_host(site or {})
+    return f"https://{host}" if host else ""
+
+
+def _list_base_params(page: int) -> Dict[str, str]:
+    """NexusPHP 列表通用参数。
+
+    NexusPHP 的 `pager()` 使用 0 基页码：省略 `page` 即第一页（0），第二页为 `page=1`。
+    插件内的页码是 1 基（page=1 首页），这里统一换算，首页不带 `page` 参数。
+    """
+    plugin_page = max(1, int(page or 1))
+    params = {
+        "incldead": "0",
+        "spstate": "0",
+        "sort": "4",
+        "type": "desc",
+    }
+    if plugin_page > 1:
+        params["page"] = str(plugin_page - 1)
+    return params
+
+
+def nicept_search_params(keyword: str, page: int = 1) -> Dict[str, str]:
+    """NicePT 搜索参数：torrents.php + search_area=0（标题）。"""
+    params = _list_base_params(page)
+    params.update({"search": str(keyword or ""), "search_area": "0",
+                   "search_mode": "0", "notnewword": "1"})
+    return params
+
+
+def nicept_browse_params(page: int = 1) -> Dict[str, str]:
+    """NicePT 最新发布：torrents.php 按创建时间倒序。"""
+    return _list_base_params(page)
+
+
+def pttime_search_params(keyword: str, page: int = 1) -> Dict[str, str]:
+    """PTTime 成人区搜索：adults.php + search_area=1（标题&副标题）。
+
+    `search_area` 映射依据公开的 Jackett pttime 定义注释（1=标题&副标题，2=仅标题，
+    3=简介；Jackett 普通搜索实际取 2，这里取更宽的 1）；站点未登录实测。
+    """
+    params = _list_base_params(page)
+    params.update({"search": str(keyword or ""), "search_area": "1",
+                   "search_mode": "0", "inclbookmarked": "0", "notnewword": "1"})
+    return params
+
+
+def pttime_browse_params(page: int = 1) -> Dict[str, str]:
+    """PTTime 成人区最新发布：adults.php 按创建时间倒序。"""
+    params = _list_base_params(page)
+    params["inclbookmarked"] = "0"
+    return params
+
+
+def _classify_header_cell(hint: str) -> str:
+    low = str(hint or "").lower()
+    if any(word in low for word in ("snatched", "completed", "完成數", "完成数")):
+        return "grabs"
+    if any(word in low for word in ("seeders", "seeder", "做種", "做种", "保種", "保种")):
+        return "seeders"
+    if any(word in low for word in ("leechers", "leecher", "下載數", "下载数")):
+        return "leechers"
+    if re.search(r"\bsize\b|大小|體積|体积", low):
+        return "size"
+    if re.search(r"\btime\b|時間|时间|發佈|发布", low):
+        return "time"
+    return ""
+
+
+def _header_columns(table_rows: List[_HtmlNode]) -> Dict[str, int]:
+    mapping: Dict[str, int] = {}
+    for row in table_rows:
+        cells = _direct_cells(row)
+        if not cells:
+            continue
+        found = False
+        for index, cell in enumerate(cells):
+            hints = [_text(cell).lower()]
+            for element in _walk(cell):
+                if element.tag in ("img", "svg", "i", "span", "div"):
+                    hints.extend([
+                        element.attr("class").lower(),
+                        element.attr("alt").lower(),
+                        element.attr("title").lower(),
+                    ])
+            field = _classify_header_cell(" ".join(hints))
+            if field and field not in mapping:
+                mapping[field] = index
+                found = True
+        if found:
+            break
+    return mapping
+
+
+def parse_size_bytes(text: Any) -> int:
+    """NexusPHP 大小文本（如 `41.57<br>GB`）→ 字节数；认不出返回 0。"""
+    cleaned = str(text or "").replace(",", "")
+    match = _SIZE_RE.search(cleaned)
+    if not match:
+        return 0
+    try:
+        number = float(match.group(1))
+    except (TypeError, ValueError):
+        return 0
+    unit = match.group(2).upper()
+    power = {
+        "B": 0, "KB": 1, "KIB": 1, "MB": 2, "MIB": 2,
+        "GB": 3, "GIB": 3, "TB": 4, "TIB": 4, "PB": 5,
+    }.get(unit, 0)
+    return int(round(number * (1024 ** power)))
+
+
+def _int_text(value: Any) -> Optional[int]:
+    match = re.search(r"-?\d[\d,]*", str(value or ""))
+    if not match:
+        return None
+    try:
+        return int(match.group(0).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def _torrent_rows(table: _HtmlNode) -> List[_HtmlNode]:
+    return [node for node in _walk(table)
+            if node.tag == "tr" and _nearest_table(node) is table]
+
+
+def _details_link(row: _HtmlNode, base_url: str = "") -> Optional[_HtmlNode]:
+    candidates: List[_HtmlNode] = []
+    for element in _walk(row):
+        if element.tag != "a":
+            continue
+        href = element.attr("href")
+        low = href.lower()
+        if "details.php" not in low:
+            continue
+        # 统计行也会用 details.php?id=...#seeders 这类锚点，不能当成标题行
+        try:
+            fragment = urlsplit(href).fragment.lower()
+        except Exception:
+            fragment = ""
+        if fragment in ("seeders", "leechers", "snatches", "comments", "thanks") \
+                or "seeders=" in low or "leechers=" in low:
+            continue
+        resolved, query = _safe_site_link(base_url, href, "details.php")
+        if not resolved:
+            continue
+        if not _valid_torrent_id((query.get("id") or [""])[0]):
+            continue
+        candidates.append(element)
+    if not candidates:
+        return None
+    for element in candidates:
+        if element.attr("title").strip() or _text(element):
+            return element
+    return candidates[0]
+
+
+def _download_href(rows: List[_HtmlNode], torrent_id: str, base_url: str = "") -> str:
+    found: List[str] = []
+    for row in rows:
+        for element in _walk(row):
+            if element.tag != "a":
+                continue
+            href = element.attr("href").strip()
+            if "download.php" in href.lower():
+                found.append(href)
+    if not found:
+        return ""
+    if torrent_id:
+        for href in found:
+            if _canonical_download_url(base_url, href, torrent_id):
+                return href
+    return ""
+
+
+def _cell_contains(cell: _HtmlNode, target: _HtmlNode) -> bool:
+    for element in _walk(cell):
+        if element is target:
+            return True
+    return False
+
+
+def _title_of(link: _HtmlNode) -> str:
+    title = _clean_text(link.attr("title"))
+    return title or _text(link)
+
+
+def _skip_for_description(node: _HtmlNode) -> bool:
+    if node.tag in ("a", "img", "script", "style", "noscript"):
+        return True
+    if node.tag == "span":
+        badge = node.attr("title").strip().lower()
+        if badge in ("通过", "通過", "未审", "未審", "拒绝", "拒絕",
+                     "allowed", "not reviewed", "denied"):
+            return True
+    for cls in node.classes():
+        low = cls.lower()
+        if low in _PROMO_CLASS_EXACT or low.startswith("pro_"):
+            return True
+        if any(hint in low for hint in _PROMO_CLASS_HINTS):
+            return True
+    return False
+
+
+def _description_of(details_row: _HtmlNode, details_link: _HtmlNode) -> str:
+    cell = _nearest_tag(details_link, ("td", "th"))
+    candidates: List[_HtmlNode] = []
+    seen: Set[int] = set()
+    while cell is not None:
+        if id(cell) not in seen:
+            candidates.append(cell)
+            seen.add(id(cell))
+        if cell.parent is details_row:
+            break
+        parent_cell = _nearest_tag(cell, ("td", "th"))
+        if parent_cell is None:
+            break
+        cell = parent_cell
+    for candidate in candidates:
+        text = _text(candidate, skip=_skip_for_description)
+        if text:
+            return text
+    return ""
+
+
+def _apply_promo_text(text: str, state: Dict[str, bool]) -> None:
+    """从促销标签文字推断类型；百分比折扣优先，避免「50%免费」被当成全免。"""
+    low = str(text or "").lower()
+    if not low:
+        return
+    if "0流量" in low or "0 traffic" in low or "zeroupzerodown" in low:
+        state["zero"] = True
+        return
+    has_2x = any(word in low for word in ("2x", "2×", "双倍", "雙倍", "twoup"))
+    has_free = "免费" in low or "免費" in low or "free" in low
+    has_half = any(word in low for word in ("50%", "50％", "半价", "半價", "halfdown"))
+    has_thirty = "30%" in low or "30％" in low or "thirtypercent" in low
+    if has_half:
+        state["half"] = True
+        if has_2x:
+            state["twoup"] = True
+            state["twouphalf"] = True
+        return
+    if has_thirty:
+        state["thirty"] = True
+        return
+    if has_free:
+        if has_2x or "2xfree" in low or "twoupfree" in low or "free2up" in low:
+            state["free2up"] = True
+        else:
+            state["free"] = True
+        if has_2x:
+            state["twoup"] = True
+        return
+    if has_2x:
+        state["twoup"] = True
+
+
+def _promo_and_hr(rows: List[_HtmlNode]) -> Tuple[float, float, str, bool, List[str]]:
+    state = {
+        "free": False, "free2up": False, "twoup": False, "half": False,
+        "twouphalf": False, "thirty": False, "zero": False, "hr": False,
+    }
+    labels: List[str] = []
+
+    def add_label(value: Any) -> None:
+        text = str(value or "").strip()
+        if text and text not in labels:
+            labels.append(text)
+
+    for row in rows:
+        for element in _walk(row):
+            classes = element.classes()
+            cls_text = " ".join(sorted(classes)).lower()
+            alt_title = " ".join(
+                part for part in (
+                    element.attr("alt").strip(), element.attr("title").strip(),
+                ) if part
+            )
+            marker = f"{cls_text} {alt_title}".lower()
+            if "hitandrun" in marker or "hit_and_run" in marker or "hit and run" in marker \
+                    or "h&r" in marker or "hr" in classes:
+                state["hr"] = True
+            if "zeroupzerodown" in marker or "zero_up_zero_down" in marker:
+                state["zero"] = True
+            if "free2up" in marker or "twoupfree" in marker or "pro_free2up" in marker:
+                state["free2up"] = True
+            elif "pro_free" in marker or "free" in classes or "free_bg" in classes:
+                state["free"] = True
+            if "twouphalfdown" in marker or "halfdown2up" in marker or "50pctdown2up" in marker:
+                state["twouphalf"] = True
+            elif "halfdown" in marker or "50pctdown" in marker:
+                state["half"] = True
+            if "thirtypercent" in marker or "30pctdown" in marker:
+                state["thirty"] = True
+            if ("twoup" in marker or "pro_2up" in marker) \
+                    and "twoupfree" not in marker and "twouphalfdown" not in marker:
+                state["twoup"] = True
+            if element.tag in ("font", "span", "b", "strong") and len(element.children) == 1 \
+                    and isinstance(element.children[0], str):
+                bare = element.children[0].strip().lower()
+                if bare in ("h&r", "hit and run", "hitandrun", "hr"):
+                    state["hr"] = True
+            if any(hint in cls_text for hint in _PROMO_CLASS_HINTS) or "promotion" in classes \
+                    or element.tag == "img" and alt_title:
+                _apply_promo_text(f"{alt_title} {_text(element)}", state)
+            if "tags" in classes:
+                add_label(_text(element))
+
+    zero = state["zero"]
+    free = state["free"] or state["free2up"]
+    half = state["half"] or state["twouphalf"]
+    if zero:
+        dvf, uvf, discount_label = 0.0, 0.0, "0流量"
+    elif free:
+        dvf, uvf = 0.0, 2.0 if (state["free2up"] or state["twoup"]) else 1.0
+        discount_label = "FREE"
+    elif half:
+        dvf = 0.5
+        uvf = 2.0 if (state["twouphalf"] or state["twoup"]) else 1.0
+        discount_label = "50%"
+    elif state["thirty"]:
+        dvf, uvf, discount_label = 0.3, 1.0, "30%"
+    else:
+        dvf, uvf, discount_label = 1.0, 2.0 if state["twoup"] else 1.0, ""
+    if discount_label:
+        add_label(discount_label)
+    if uvf == 2.0:
+        add_label("2x上传")
+    if state["hr"]:
+        add_label("H&R")
+    return dvf, uvf, discount_label, bool(state["hr"]), labels
+
+
+def _inside_promo(node: _HtmlNode) -> bool:
+    current = node
+    while current is not None and current.tag not in ("tr", "table", "root"):
+        classes = current.classes()
+        joined = " ".join(sorted(classes)).lower()
+        if "promotion" in classes or any(hint in joined for hint in _PROMO_CLASS_HINTS):
+            return True
+        current = current.parent
+    return False
+
+
+def _cell_date(cell: _HtmlNode) -> str:
+    for element in _walk(cell):
+        if element.tag in ("span", "time"):
+            if _inside_promo(element):
+                continue
+            title = element.attr("title").strip()
+            if title and _DATE_RE.search(title):
+                return title
+    title = cell.attr("title").strip()
+    if title and _DATE_RE.search(title):
+        return title
+    text = _text(cell)
+    return text if text and _DATE_RE.search(text) else ""
+
+
+def _pubdate_of(rows: List[_HtmlNode], title_cells: List[_HtmlNode],
+                all_cells: List[_HtmlNode], header_map: Dict[str, int]) -> str:
+    # 优先取表头标记的时间列，避免标题区的促销截止时间被误当成发布时间
+    index = header_map.get("time")
+    if index is not None and 0 <= index < len(title_cells):
+        found = _cell_date(title_cells[index])
+        if found:
+            return found
+    for row in rows:
+        for cell in _direct_cells(row):
+            if "embedded" in cell.classes():
+                continue
+            found = _cell_date(cell)
+            if found:
+                return found
+    return ""
+
+
+def _seed_count(rows: List[_HtmlNode], markers: Tuple[str, ...]) -> Optional[int]:
+    for row in rows:
+        for element in _walk(row):
+            if element.tag != "a":
+                continue
+            href = element.attr("href").lower()
+            if any(marker in href for marker in markers):
+                value = _int_text(_text(element))
+                if value is not None:
+                    return value
+    return None
+
+
+def _header_int(title_cells: List[_HtmlNode], header_map: Dict[str, int],
+                field: str) -> Optional[int]:
+    index = header_map.get(field)
+    if index is None or not (0 <= index < len(title_cells)):
+        return None
+    return _int_text(_text(title_cells[index]))
+
+
+def _category_of(row: _HtmlNode) -> str:
+    for element in _walk(row):
+        if element.tag == "a" and "cat=" in element.attr("href").lower():
+            for child in _walk(element):
+                if child.tag == "img":
+                    label = child.attr("title").strip() or child.attr("alt").strip()
+                    if label:
+                        return label
+            text = _text(element)
+            if text:
+                return text
+    cells = _direct_cells(row)
+    if cells:
+        for element in _walk(cells[0]):
+            if element.tag == "img":
+                label = element.attr("title").strip() or element.attr("alt").strip()
+                if label:
+                    return label
+    return ""
+
+
+def _looks_like_stats_row(row: _HtmlNode) -> bool:
+    cells = _direct_cells(row)
+    if not cells:
+        return False
+    if any(cell.attr("colspan") not in ("", "1") for cell in cells):
+        return False
+    classes = " ".join(" ".join(cell.classes()) for cell in cells).lower()
+    if "rowfollow" in classes:
+        return True
+    if len(cells) >= 3:
+        texts = [_text(cell) for cell in cells]
+        if any(parse_size_bytes(text) for text in texts):
+            return True
+        if sum(1 for text in texts if _int_text(text) is not None) >= 2:
+            return True
+    return False
+
+
+def _build_nexus_item(rows: List[_HtmlNode], header_map: Dict[str, int],
+                      base_url: str) -> Optional[Dict[str, Any]]:
+    details_link = None
+    details_row = None
+    for row in rows:
+        link = _details_link(row, base_url)
+        if link is not None:
+            details_link = link
+            details_row = row
+            break
+    if details_link is None or details_row is None:
+        return None
+    title = _title_of(details_link)
+    if not title:
+        return None
+    details_href = details_link.attr("href").strip()
+    torrent_id = _valid_torrent_id(_first_query_value(details_href, "id"))
+    if not torrent_id:
+        torrent_id = _valid_torrent_id(details_row.attr("data").strip())
+    details_url = _canonical_page_url(base_url, torrent_id)
+    download_href = _download_href(rows, torrent_id, base_url)
+    download_url = _canonical_download_url(base_url, download_href, torrent_id) if download_href else ""
+    if not download_url and torrent_id:
+        origin = str(base_url or "").strip().rstrip("/")
+        download_url = (f"{origin}/download.php?id={torrent_id}" if origin
+                        else f"download.php?id={torrent_id}")
+
+    title_cells = _direct_cells(details_row)
+    all_cells: List[_HtmlNode] = []
+    for row in rows:
+        all_cells.extend(_direct_cells(row))
+
+    size = 0
+    size_pos = -1
+    # 表头有明确大小列时优先用它，避免标题里的 "10GB" 等字样覆盖真实大小
+    header_size_index = header_map.get("size")
+    if header_size_index is not None and 0 <= header_size_index < len(title_cells):
+        header_size_cell = title_cells[header_size_index]
+        header_size = parse_size_bytes(_text(header_size_cell))
+        if header_size:
+            size = header_size
+            for position, cell in enumerate(all_cells):
+                if cell is header_size_cell:
+                    size_pos = position
+                    break
+    if not size:
+        for position, cell in enumerate(all_cells):
+            if _cell_contains(cell, details_link) or "embedded" in cell.classes():
+                continue
+            candidate = parse_size_bytes(_text(cell))
+            if candidate:
+                size = candidate
+                size_pos = position
+                break
+
+    seeders = _seed_count(rows, ("#seeders",))
+    leechers = _seed_count(rows, ("#leechers",))
+    grabs = _seed_count(rows, ("#snatches", "viewsnatches.php"))
+    if seeders is None:
+        seeders = _header_int(title_cells, header_map, "seeders")
+    if leechers is None:
+        leechers = _header_int(title_cells, header_map, "leechers")
+    if grabs is None:
+        grabs = _header_int(title_cells, header_map, "grabs")
+    if size_pos >= 0 and (seeders is None or leechers is None or grabs is None):
+        numbers: List[int] = []
+        for cell in all_cells[size_pos + 1:]:
+            value = _int_text(_text(cell))
+            if value is not None:
+                numbers.append(value)
+        if seeders is None:
+            seeders = numbers[0] if len(numbers) > 0 else 0
+        if leechers is None:
+            leechers = numbers[1] if len(numbers) > 1 else 0
+        if grabs is None:
+            grabs = numbers[2] if len(numbers) > 2 else 0
+
+    dvf, uvf, discount_label, hr, labels = _promo_and_hr(rows)
+    return {
+        "title": title,
+        "description": _description_of(details_row, details_link),
+        "size": size,
+        "seeders": int(seeders or 0),
+        "leechers": int(leechers or 0),
+        "grabs": int(grabs or 0),
+        "pubdate": _pubdate_of(rows, title_cells, all_cells, header_map),
+        "downloadvolumefactor": dvf,
+        "uploadvolumefactor": uvf,
+        "discount_label": discount_label,
+        "hr": hr,
+        "labels": labels,
+        "details_url": details_url,
+        "download_url": download_url,
+        "torrent_id": str(torrent_id or ""),
+        "category": _category_of(details_row),
+    }
+
+
+def parse_nexusphp_list(html_text: Any, base_url: str = "") -> List[Dict[str, Any]]:
+    """解析 NexusPHP 种子列表（纯函数）。
+
+    同时兼容两种常见布局：单行完整表格（NicePT）与标题行+后续统计行（PTTime）。
+    """
+    root = _parse_html_tree(html_text)
+    tables = [node for node in _walk(root)
+              if node.tag == "table" and "torrents" in node.classes()]
+    items: List[Dict[str, Any]] = []
+    seen: Set[str] = set()
+    for table in tables:
+        rows = _torrent_rows(table)
+        header_map = _header_columns(rows)
+        pending: Optional[Dict[str, Any]] = None
+
+        def flush() -> None:
+            nonlocal pending
+            if pending is None:
+                return
+            item = _build_nexus_item(pending["rows"], header_map, base_url)
+            pending = None
+            if not item:
+                return
+            key = item.get("download_url") or item.get("details_url") or item.get("title") or ""
+            if key in seen:
+                return
+            seen.add(key)
+            items.append(item)
+
+        for row in rows:
+            if _details_link(row, base_url) is not None:
+                flush()
+                pending = {"rows": [row]}
+            elif pending is not None and _looks_like_stats_row(row):
+                pending["rows"].append(row)
+        flush()
+    return items
+
+
+def _nexusphp_rows(site: Dict[str, Any], html_text: Any, adapter: str) -> List[Dict[str, Any]]:
+    site = site or {}
+    ua = str(site.get("ua") or UA)
+    base_url = site_origin(site)
+    out: List[Dict[str, Any]] = []
+    for item in parse_nexusphp_list(html_text, base_url):
+        if not item.get("title") or not item.get("download_url"):
+            continue
+        out.append({
+            "site": site.get("id"),
+            "site_name": site.get("name") or "",
+            # Cookie 只在请求层使用，不复制到结果结构里
+            "site_cookie": "",
+            "site_ua": ua,
+            "title": item["title"],
+            "description": item.get("description") or "",
+            "enclosure": item["download_url"],
+            "page_url": item.get("details_url") or "",
+            "size": int(item.get("size") or 0),
+            "seeders": int(item.get("seeders") or 0),
+            "peers": int(item.get("leechers") or 0),
+            "grabs": int(item.get("grabs") or 0),
+            "pubdate": str(item.get("pubdate") or ""),
+            "freedate": None,
+            "downloadvolumefactor": float(item.get("downloadvolumefactor", 1.0)),
+            "uploadvolumefactor": float(item.get("uploadvolumefactor", 1.0)),
+            "discount_label": str(item.get("discount_label") or ""),
+            "category": item.get("category") or "电影",
+            "labels": list(item.get("labels") or []),
+            "hr": bool(item.get("hr")),
+            "adapter": adapter,
+            "torrent_id": str(item.get("torrent_id") or ""),
+        })
+    return out
+
+
+def nicept_rows(site: Dict[str, Any], html_text: Any,
+                use_proxy: bool = False) -> List[Dict[str, Any]]:
+    """NicePT 页面 → 本插件种子结构（纯函数）。"""
+    return _nexusphp_rows(site, html_text, ADAPTER_NICEPT)
+
+
+def pttime_rows(site: Dict[str, Any], html_text: Any,
+                use_proxy: bool = False) -> List[Dict[str, Any]]:
+    """PTTime 成人区页面 → 本插件种子结构（纯函数）。"""
+    return _nexusphp_rows(site, html_text, ADAPTER_PTTIME)
+
+
+def nexusphp_has_more(html_text: Any, page: int = 1) -> bool:
+    """页面分页里出现大于当前页的 page 链接即认为还有下一页。
+
+    NexusPHP 分页链接是 0 基页码：插件 page=1 对应站点 page=0（首页），
+    因此比较对象是 `page - 1`。
+    """
+    root = _parse_html_tree(html_text)
+    current = max(1, int(page or 1)) - 1
+    for element in _walk(root):
+        if element.tag != "a":
+            continue
+        href = element.attr("href").strip()
+        if not href:
+            continue
+        values: List[str] = []
+        try:
+            values.extend(parse_qs(urlsplit(href).query).get("page") or [])
+        except Exception:
+            pass
+        values.extend(re.findall(r"[?&]page=(\d+)", href))
+        for value in values:
+            try:
+                if int(value) > current:
+                    return True
+            except (TypeError, ValueError):
+                continue
+    return False
+
+
+def looks_like_login_page(html_text: Any) -> bool:
+    """判断响应是否落到登录页（Cookie 失效 / 未登录）。"""
+    text = str(html_text or "")
+    low = text.lower()
+    if "takelogin.php" in low:
+        return True
+    if re.search(r"<input[^>]+type=[\"']?password", low):
+        return True
+    return any(mark in text for mark in (
+        "该页面必须在登录后才能访问", "該頁面必須在登錄後才能訪問",
+        "必须在登录后才能访问", "必須在登錄後才能訪問",
+    ))
+
+
 class SiteSearcher:
     """按站点策略搜索种子并解析下载内容。"""
 
@@ -541,6 +1540,10 @@ class SiteSearcher:
                 return self._search_mteam(site, keyword)
             if adapter == ADAPTER_ROUSI:
                 return self._search_rousi(site, keyword)
+            if adapter == ADAPTER_NICEPT:
+                return self._search_nexusphp(site, keyword, ADAPTER_NICEPT)
+            if adapter == ADAPTER_PTTIME:
+                return self._search_nexusphp(site, keyword, ADAPTER_PTTIME)
             return self._search_mp(site, keyword)
         except Exception as error:  # 站点异常不该打断整轮搜索
             _warn(f"{site.get('name')} 搜索异常：{error}")
@@ -608,6 +1611,56 @@ class SiteSearcher:
             return rows, f"{name} 命中 {len(rows)} 条"
         return [], f"{name} 未命中"
 
+    def _nexusphp_request(self, site: Dict[str, Any], adapter: str, *,
+                          keyword: str = "", page: int = 1) -> Tuple[Optional[str], str]:
+        """向 NicePT / PTTime 列表页发一次请求，返回（HTML, 失败说明）。"""
+        name = str(site.get("name") or "")
+        keyword = str(keyword or "").strip()
+        action = "搜索" if keyword else "浏览"
+        if not str(site.get("cookie") or "").strip():
+            return None, f"{name} 未配置 Cookie，无法{action}"
+        origin = site_origin(site)
+        if not origin:
+            return None, f"{name} 未配置站点域名，无法{action}"
+        is_pttime = adapter == ADAPTER_PTTIME
+        path = "/adults.php" if is_pttime else "/torrents.php"
+        if keyword:
+            params = (pttime_search_params(keyword, page) if is_pttime
+                      else nicept_search_params(keyword, page))
+        else:
+            params = pttime_browse_params(page) if is_pttime else nicept_browse_params(page)
+        headers = {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "User-Agent": str(site.get("ua") or UA),
+            "Referer": f"{origin}/",
+        }
+        client = self._http(headers=headers, site=site, cookies=site.get("cookie"))
+        response, error = self._call(client, "get", f"{origin}{path}", params=params)
+        if response is None:
+            return None, f"{name} 请求失败：{error or '无响应'}"
+        status = getattr(response, "status_code", 0)
+        if status != 200:
+            return None, f"{name} 请求失败（HTTP {status}）"
+        text = getattr(response, "text", "")
+        if not isinstance(text, str) or not text:
+            content = getattr(response, "content", b"")
+            text = content.decode("utf-8", "replace") if isinstance(content, bytes) else ""
+        if looks_like_login_page(text):
+            return None, f"{name} Cookie 无效或已过期（返回登录页）"
+        return text, ""
+
+    def _search_nexusphp(self, site: Dict[str, Any], keyword: str,
+                         adapter: str) -> Tuple[List[Dict[str, Any]], str]:
+        """老师 / PT时间：Cookie 请求列表页并解析 NexusPHP 表格。"""
+        name = str(site.get("name") or "")
+        html, note = self._nexusphp_request(site, adapter, keyword=keyword, page=1)
+        if note:
+            return [], note
+        rows = _nexusphp_rows(site, html or "", adapter)
+        if rows:
+            return rows, f"{name} 命中 {len(rows)} 条"
+        return [], f"{name} 未命中"
+
     def _search_mp(self, site: Dict[str, Any], keyword: str) -> Tuple[List[Dict[str, Any]], str]:
         """其它站点：走 MP 原生索引器，但不带媒体类型（等价肉丝的“不带分类”逻辑）。"""
         name = site.get("name") or ""
@@ -651,6 +1704,8 @@ class SiteSearcher:
                                           keyword=keyword, page=page)
             if adapter == ADAPTER_ROUSI:
                 return self._browse_rousi(site, ai_only=ai_only, keyword=keyword, page=page)
+            if adapter in (ADAPTER_NICEPT, ADAPTER_PTTIME):
+                return self._browse_nexusphp(site, adapter, keyword=keyword, page=page)
             if keyword.strip() and self.chain is not None:
                 # 原生索引器没有统一的总页数字段，只展示一次检索返回的结果。
                 rows, _ = self._search_mp(site, keyword)
@@ -757,6 +1812,16 @@ class SiteSearcher:
                     page * BROWSE_PAGE_SIZE < total if total else len(rows) >= BROWSE_PAGE_SIZE)
         return browse_result(rows, page, has_more=has_more, total=total,
                              adapter=ADAPTER_ROUSI)
+
+    def _browse_nexusphp(self, site: Dict[str, Any], adapter: str, *,
+                         keyword: str, page: int) -> Dict[str, Any]:
+        """老师 / PT时间：最新发布或关键词检索（PT 广场）。"""
+        html, note = self._nexusphp_request(site, adapter, keyword=keyword, page=page)
+        if note:
+            return browse_result([], page, note=note, adapter=adapter)
+        rows = _nexusphp_rows(site, html or "", adapter)
+        has_more = nexusphp_has_more(html or "", page)
+        return browse_result(rows, page, has_more=has_more, adapter=adapter)
 
     # ---------- 下载内容 ----------
 
