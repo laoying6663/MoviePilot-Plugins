@@ -1,17 +1,17 @@
 
-.avh-apppage[data-v-02d2538d] {
+.avh-apppage[data-v-40dd64b6] {
   padding: 12px 16px 16px;
 }
-.avh-apppage[data-v-02d2538d] .avh-console {
+.avh-apppage[data-v-40dd64b6] .avh-console {
   height: calc(100dvh - 104px);
   min-height: min(520px, 86vh);
   border-radius: 12px;
 }
 @media (max-width: 600px) {
-.avh-apppage[data-v-02d2538d] {
+.avh-apppage[data-v-40dd64b6] {
     padding: 8px;
 }
-.avh-apppage[data-v-02d2538d] .avh-console {
+.avh-apppage[data-v-40dd64b6] .avh-console {
     height: calc(100dvh - 80px);
 }
 }

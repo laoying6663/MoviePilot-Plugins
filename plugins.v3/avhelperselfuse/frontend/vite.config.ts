@@ -43,7 +43,7 @@ export default defineConfig({
         './Page': './src/components/page.vue',
         './Config': './src/components/config.vue',
         // 侧栏全页入口（get_sidebar_nav nav_key=main）：宿主在 /plugin-app/<id>/main 加载它
-        './AppPage': './src/components/AppPage.vue',
+        './AppPage': './src/components/apppage.vue',
       },
       shared: {
         vue: { requiredVersion: false, generate: false },

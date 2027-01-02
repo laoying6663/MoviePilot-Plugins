@@ -171,13 +171,24 @@ def test_non_qbittorrent_downloader_ignores_tags(tasks):
         options=options,
     )
     assert call["label"] is None
-    # 未指定下载器但清单里没有 qB、只有 Transmission：同样忽略
-    call2, _ = run_delivery(
+    # 未指定下载器但全局默认是 Transmission（即使同时启用了 qB）—— 宿主按默认配置名分派，
+    # qB 模块查不到 tr-main 会返回 None，最终由 Transmission 接手，标签必须忽略。
+    call_default, _ = run_delivery(
         tasks,
         {"savePath": "/downloads", "downloader": "", "tags": "AV"},
-        options=[{"name": "tr-main", "type": "transmission", "default": True}],
+        options=options,
     )
-    assert call2["label"] is None
+    assert call_default["label"] is None
+    # 反向：全局默认是 qB 时（Transmission 也启用）应写入标签
+    call_qb, _ = run_delivery(
+        tasks,
+        {"savePath": "/downloads", "downloader": "", "tags": "AV"},
+        options=[
+            {"name": "qb-main", "type": "qbittorrent", "default": True},
+            {"name": "tr-main", "type": "transmission", "default": False},
+        ],
+    )
+    assert call_qb["label"] == "AV"
 
 
 def test_old_host_without_label_parameter_ignores_tags(tasks):

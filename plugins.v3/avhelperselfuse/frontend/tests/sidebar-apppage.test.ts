@@ -9,14 +9,14 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const appPageSrc = readFileSync(new URL('../src/components/AppPage.vue', import.meta.url), 'utf8')
+const appPageSrc = readFileSync(new URL('../src/components/apppage.vue', import.meta.url), 'utf8')
 const consoleSrc = readFileSync(new URL('../src/components/console.vue', import.meta.url), 'utf8')
 const mainSrc = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
 const viteSrc = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8')
 
 describe('侧栏全页入口接线', () => {
   it('联邦构建暴露 ./AppPage 并在入口导出 AppPage', () => {
-    expect(viteSrc).toContain("'./AppPage': './src/components/AppPage.vue'")
+    expect(viteSrc).toContain("'./AppPage': './src/components/apppage.vue'")
     expect(viteSrc).toContain("'./Page': './src/components/page.vue'")
     expect(mainSrc).toContain('export { default as AppPage }')
   })

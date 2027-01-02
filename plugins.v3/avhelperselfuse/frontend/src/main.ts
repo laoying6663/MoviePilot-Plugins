@@ -8,4 +8,4 @@
  */
 export { default as Page } from './components/page.vue'
 export { default as Config } from './components/config.vue'
-export { default as AppPage } from './components/AppPage.vue'
+export { default as AppPage } from './components/apppage.vue'

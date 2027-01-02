@@ -8,8 +8,8 @@ const currentImports = {};
       dynamicLoadingCss(["console-1878b592.css","asynccomponent-5132e293.css","errorstate-951ee805.css","backtotop-c5cff169.css","emptystate-c4d5bb73.css","numcard-d33de43f.css","thumb-225839d7.css","postergridskeleton-812b998a.css"], false, './Config');
       return __federation_import('./__federation_expose_config-588c4d68.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},
 "./AppPage":()=>{
-      dynamicLoadingCss(["__federation_expose_apppage-181c5d40.css","console-1878b592.css","asynccomponent-5132e293.css","errorstate-951ee805.css","backtotop-c5cff169.css","emptystate-c4d5bb73.css","numcard-d33de43f.css","thumb-225839d7.css","postergridskeleton-812b998a.css"], false, './AppPage');
-      return __federation_import('./__federation_expose_apppage-b58b20f8.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
+      dynamicLoadingCss(["__federation_expose_apppage-8b4549af.css","console-1878b592.css","asynccomponent-5132e293.css","errorstate-951ee805.css","backtotop-c5cff169.css","emptystate-c4d5bb73.css","numcard-d33de43f.css","thumb-225839d7.css","postergridskeleton-812b998a.css"], false, './AppPage');
+      return __federation_import('./__federation_expose_apppage-d9787555.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
       const seen = {};
       const dynamicLoadingCss = (cssFilePaths, dontAppendStylesToHead, exposeItemName) => {
         const metaUrl = import.meta.url;

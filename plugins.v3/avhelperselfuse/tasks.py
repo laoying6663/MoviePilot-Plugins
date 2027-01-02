@@ -1330,7 +1330,13 @@ class TaskEngine:
         return {**source, "_proxy": str(getattr(self.plugin, "_proxy", "") or "")}
 
     def _effective_downloader_type(self, downloader_name: Optional[str]) -> str:
-        """本次投递实际会命中的下载器类型（小写；取不到返回空串）。"""
+        """本次投递实际会命中的下载器类型（小写；取不到返回空串）。
+
+        显式下载器直接按配置名匹配类型。未指定下载器时，MoviePilot 各下载器模块虽然按优先级
+        依次调用，但 `get_instance(None)` 都用**全局默认配置名**（带 `default` 标记的配置；
+        没有标记时取首个已启用配置）去各自实例表里查：命中别的类型的配置名时本模块返回 None，
+        由下一个模块接手。因此实际命中的是默认配置的类型，而不是“存在 qB 就走 qB”。
+        """
         options = self.downloader_options()
         name = str(downloader_name or "").strip()
         if name:
@@ -1339,11 +1345,6 @@ class TaskEngine:
             return str(row.get("type") or "").strip().lower() if row else ""
         if not options:
             return ""
-        # 未指定下载器时由 MoviePilot 按模块优先级调度：qBittorrent 优先级最高（1），
-        # 只要启用了 qB 实例就会由它接手；否则按默认项（无默认标记取第一项）判断。
-        if any(str(item.get("type") or "").strip().lower() == QBITTORRENT_TYPE
-               for item in options):
-            return QBITTORRENT_TYPE
         row = next((item for item in options if item.get("default")), options[0])
         return str(row.get("type") or "").strip().lower()
 

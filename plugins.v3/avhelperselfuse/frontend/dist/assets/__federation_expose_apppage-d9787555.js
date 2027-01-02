@@ -8,7 +8,7 @@ const {createVNode:_createVNode,openBlock:_openBlock,createElementBlock:_createE
 
 const _hoisted_1 = { class: "avh-apppage" };
 const _sfc_main = /* @__PURE__ */ _defineComponent({
-  __name: "AppPage",
+  __name: "apppage",
   props: {
     initialConfig: { default: () => ({}) },
     api: { default: () => ({ get: () => Promise.reject(new Error("宿主 api 不可用")), post: () => Promise.reject(new Error("宿主 api 不可用")) }) },
@@ -36,6 +36,6 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
   }
 });
 
-const AppPage = /* @__PURE__ */ _export_sfc(_sfc_main, [["__scopeId", "data-v-02d2538d"]]);
+const apppage = /* @__PURE__ */ _export_sfc(_sfc_main, [["__scopeId", "data-v-40dd64b6"]]);
 
-export { AppPage as default };
+export { apppage as default };
