@@ -20,7 +20,7 @@ SOURCE_INFO: Dict[str, Dict[str, str]] = {
     },
     "dmm": {
         "label": "DMM/FANZA",
-        "description": "公开商品页（带年龄确认 Cookie），优先解析 JSON-LD，适合补充日文原始信息。",
+        "description": "公开商品页（不发送 Cookie，年龄墙按 blocked 降级），优先解析 JSON-LD，适合补充日文原始信息。",
     },
 }
 

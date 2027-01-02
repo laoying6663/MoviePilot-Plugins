@@ -12,7 +12,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from . import detect, numbers, planner, writer
 from .config import ConfigError
@@ -353,12 +353,14 @@ class Organizer:
 
     def __init__(self, store: Any, scraper: Any, *, emby_refresh: Optional[Callable[[], bool]] = None,
                  link_func: Optional[Callable[[Any, Any], None]] = None,
+                 blocked_provider: Optional[Callable[[], Dict[str, Any]]] = None,
                  now: Optional[Callable[[], float]] = None, logger_obj: Any = None):
         self.store = store
         self.scraper = scraper
         self.repository = OrganizeRepository(store)
         self._emby_refresh = emby_refresh
         self._link = link_func or os.link
+        self._blocked_provider = blocked_provider
         self._now = now or time.time
         self._logger = logger_obj or logger
         self._lock = threading.Lock()
@@ -423,6 +425,73 @@ class Organizer:
             return {}
         return data if isinstance(data, dict) else {}
 
+    # ---------- blocked occupancy（活动下载 / 洗版占用） ----------
+
+    def _blocked(self) -> Dict[str, Any]:
+        raw: Dict[str, Any] = {}
+        try:
+            if callable(self._blocked_provider):
+                raw = self._blocked_provider() or {}
+            else:
+                raw = self._queue_blocked()
+        except Exception as error:
+            self._warn("读取活动下载/洗版占用失败（按空处理）：%s" % scrub_secrets(type(error).__name__))
+            raw = {}
+        keys = set()
+        for item in raw.get("numberKeys") or []:
+            parsed = numbers.parse_number(item)
+            if parsed.matched:
+                keys.add(parsed.key)
+            elif str(item or "").strip():
+                keys.add(str(item).strip().upper())
+        wash_keys = set()
+        for item in raw.get("washNumberKeys") or []:
+            parsed = numbers.parse_number(item)
+            if parsed.matched:
+                wash_keys.add(parsed.key)
+            elif str(item or "").strip():
+                wash_keys.add(str(item).strip().upper())
+        wash_paths = {detect._normcase(item) for item in (raw.get("washPaths") or []) if str(item or "").strip()}
+        return {"numberKeys": keys, "washNumberKeys": wash_keys, "washPaths": wash_paths}
+
+    def _queue_blocked(self) -> Dict[str, Any]:
+        """默认从插件现有下载队列 kv:queue 读取活动条目与洗版占用（不修改队列）。"""
+        try:
+            entries = self.store.kv_get("queue", []) or []
+        except Exception:
+            entries = []
+        keys: List[str] = []
+        wash_keys: List[str] = []
+        wash_paths: List[str] = []
+        for entry in entries if isinstance(entries, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            state = str(entry.get("state") or "").strip().lower()
+            if state in ("canceled", "failed"):
+                continue
+            number = str(entry.get("number") or "")
+            parsed = numbers.parse_number(number)
+            key = parsed.key if parsed.matched else ""
+            if key:
+                keys.append(key)
+            if str(entry.get("wash_mode") or "").strip():
+                if key:
+                    wash_keys.append(key)
+                for old in entry.get("replace_old_paths") or []:
+                    if str(old or "").strip():
+                        wash_paths.append(str(old))
+        return {"numberKeys": keys, "washNumberKeys": wash_keys, "washPaths": wash_paths}
+
+    def _blocked_reason(self, path: Path, keys: Iterable[str], blocked: Dict[str, Any]) -> str:
+        if detect._normcase(path) in blocked["washPaths"]:
+            return "wash_occupied"
+        candidate_keys = {str(item) for item in keys if item}
+        if candidate_keys & blocked["washNumberKeys"]:
+            return "wash_occupied"
+        if candidate_keys & blocked["numberKeys"]:
+            return "active_download"
+        return ""
+
     # ---------- scanning & enqueue ----------
 
     def scan(self, *, enqueue: bool = True, now: Optional[float] = None) -> Dict[str, Any]:
@@ -436,10 +505,18 @@ class Organizer:
         stable: List[Dict[str, Any]] = []
         waiting: List[Dict[str, Any]] = []
         quarantined: List[Dict[str, Any]] = []
+        blocked_list: List[Dict[str, Any]] = []
         enqueued: List[Dict[str, Any]] = []
         errors = list(scanned.get("errors") or [])
+        blocked = self._blocked()
         for path in scanned.get("files") or []:
             key = str(path)
+            parsed_name = numbers.parse_number(path.name)
+            if parsed_name.matched:
+                why_blocked = self._blocked_reason(path, [parsed_name.key], blocked)
+                if why_blocked:
+                    blocked_list.append({"path": key, "reason": why_blocked})
+                    continue
             det = detect.detect_completion(
                 path,
                 incoming_dirs=settings["incoming_dirs"],
@@ -474,10 +551,12 @@ class Organizer:
             "stableCount": len(stable),
             "waitingCount": len(waiting),
             "quarantinedCount": len(quarantined),
+            "blockedCount": len(blocked_list),
             "enqueuedCount": sum(1 for item in enqueued if item["queued"]),
             "stable": stable[:200],
             "waiting": waiting[:200],
             "quarantined": quarantined[:200],
+            "blocked": blocked_list[:200],
             "enqueued": enqueued[:200],
             "errors": errors[:100],
         }
@@ -505,6 +584,9 @@ class Organizer:
             return {"queued": False, "error": "path_must_be_absolute", "message": "源路径必须是绝对路径"}
         if not self._under_incoming(src, settings):
             return {"queued": False, "error": "outside_incoming", "message": "源文件不在已配置的收件目录内"}
+        if not any(detect.resolve_within(src, root) for root in settings["incoming_dirs"]):
+            return {"queued": False, "error": "outside_incoming",
+                    "message": "源文件解析符号链接后不在已配置的收件目录内"}
         if self._under_incomplete(src, settings):
             return {"queued": False, "error": "incomplete_dir", "message": "文件位于未完成隔离目录，禁止整理"}
         if src.is_symlink():
@@ -530,6 +612,15 @@ class Organizer:
         if existing:
             return {"queued": False, "dedupe": True, "reason": "already_queued",
                     "message": "该源文件已有整理任务", "job": self._job_public(existing)}
+        blocked = self._blocked()
+        checked_keys = {parsed.key}
+        filename_parsed = numbers.parse_number(src.name)
+        if filename_parsed.matched:
+            checked_keys.add(filename_parsed.key)
+        why_blocked = self._blocked_reason(src, checked_keys, blocked)
+        if why_blocked:
+            message = "该番号正在下载中，暂不整理" if why_blocked == "active_download" else "该番号/文件正被洗版流程占用，暂不整理"
+            return {"queued": False, "error": why_blocked, "message": message}
         identity = detect.file_identity(src) or {}
         job_id = hashlib.sha1(f"{detect._normcase(source_str)}|{parsed.key}".encode("utf-8")).hexdigest()[:16]
         snapshot = {
@@ -566,7 +657,7 @@ class Organizer:
         if not settings.get("auto_from_downloads"):
             return {"queued": False, "reason": "auto_disabled"}
         wash_mode = str(entry.get("wash_mode") or "").strip().lower()
-        if wash_mode in ("merge", "replace") or wash_mode:
+        if wash_mode:
             return {"queued": False, "reason": "wash_delegated", "message": "洗版条目交给现有洗版流程"}
         save_path = entry.get("savePath") or entry.get("path") or ""
         if not save_path:
@@ -578,29 +669,46 @@ class Organizer:
         root = Path(str(save_path).replace("\\", "/"))
         if not root.is_absolute():
             return {"queued": False, "reason": "path_must_be_absolute"}
-        candidates: List[Path] = []
+        hint_parsed = numbers.parse_number(entry.get("number")) if entry.get("number") else numbers.ParsedNumber()
+        candidates: List[Tuple[Path, str]] = []
         if root.is_dir():
-            for current, dirs, names in os.walk(root, topdown=True, followlinks=False):
-                current_path = Path(current)
-                dirs[:] = sorted(
-                    name for name in dirs
-                    if not (current_path / name).is_symlink()
-                    and not self._under_incomplete(current_path / name, settings)
+            # 只检查 savePath 直接子文件，绝不递归整个共享下载目录；按本次条目番号过滤。
+            direct = []
+            try:
+                direct = sorted(
+                    (item for item in root.iterdir()
+                     if item.is_file() and not item.is_symlink() and detect.is_video_name(item.name)),
+                    key=lambda item: item.name.lower(),
                 )
-                for name in sorted(names):
-                    if detect.is_video_name(name):
-                        candidates.append(current_path / name)
-                if len(candidates) >= 20:
-                    break
+            except OSError:
+                direct = []
+            if hint_parsed.matched:
+                for item in direct:
+                    parsed_item = numbers.parse_number(item.name)
+                    if parsed_item.matched and parsed_item.key == hint_parsed.key:
+                        candidates.append((item, hint_parsed.display_number))
+            elif len(direct) == 1:
+                parsed_item = numbers.parse_number(direct[0].name)
+                if parsed_item.matched:
+                    candidates.append((direct[0], parsed_item.display_number))
+            elif len(direct) > 1:
+                return {"queued": False, "reason": "ambiguous_directory",
+                        "message": "下载路径是包含多个视频的目录且缺少番号提示，已跳过避免误整理"}
         else:
-            candidates = [root]
+            if not detect.is_video_name(root.name):
+                return {"queued": False, "reason": "no_video", "results": []}
+            parsed_file = numbers.parse_number(root.name)
+            if hint_parsed.matched and parsed_file.matched and parsed_file.key != hint_parsed.key:
+                return {"queued": False, "reason": "number_mismatch",
+                        "message": "文件名番号与下载条目番号不一致，已跳过"}
+            chosen = entry.get("number") if hint_parsed.matched else (parsed_file.display_number if parsed_file.matched else "")
+            candidates = [(root, chosen)]
         results: List[Dict[str, Any]] = []
         queued_any = False
-        number_hint = entry.get("number") or ""
-        for candidate in candidates[:20]:
+        for candidate, chosen_number in candidates[:20]:
             res = self.enqueue_path(
                 candidate, finished_at=finished_at, download_active=False, origin="download_hook",
-                number=number_hint, now=now,
+                number=chosen_number, now=now,
             )
             results.append(res)
             queued_any = queued_any or bool(res.get("queued"))
@@ -824,6 +932,37 @@ class Organizer:
             return self._stop_job(job, "failed", reason, now)
         target_path = target_dir / target_path.name
 
+        # 4.1) 恢复场景：待删源只在目标目录已校验且当前移动授权仍有效时删除，并再次核对双方身份。
+        if recovery is not None:
+            fresh_ledger = self.repository.ledger_get_by_job(job_id) or ledger or {}
+            if recovery.get("needs_unlink"):
+                expected_source = (
+                    fresh_ledger.get("source_identity")
+                    if isinstance(fresh_ledger.get("source_identity"), dict) and fresh_ledger.get("source_identity")
+                    else recovery.get("ledger_source_id")
+                )
+                ok, why = self._precheck_move_unlink(
+                    source, target_path, settings, expected_source, recovery.get("ledger_target_id") or None,
+                )
+                if not ok:
+                    return self._stop_job(job, "failed", why, now, {"target": str(target_path)})
+                if self._job_canceled(job_id):
+                    raise _Cancelled()
+                try:
+                    os.unlink(source)
+                except OSError as error:
+                    return self._retry_or_fail(job, f"move_unlink_failed:{type(error).__name__}",
+                                               {}, settings, now)
+                target_identity = detect.file_identity(target_path) or {}
+                self.repository.ledger_update(
+                    job_id, state="video_placed", video_identity=target_identity, now=now,
+                )
+            elif str(recovery.get("state") or "") in ("placing", "copying"):
+                target_identity = detect.file_identity(target_path) or {}
+                self.repository.ledger_update(
+                    job_id, state="video_placed", video_identity=target_identity, now=now,
+                )
+
         # 5) 放置视频（恢复正常跳过）
         if recovery is None:
             if self._job_canceled(job_id):
@@ -855,6 +994,7 @@ class Organizer:
                 try:
                     placement = self._place_video(
                         job, ledger, source, target_path, mode_used, settings, now,
+                        expected_source_identity=identity,
                     )
                     mode_used = placement["mode_used"]
                     source_exists = not placement.get("source_removed", False) and source.exists()
@@ -890,9 +1030,15 @@ class Organizer:
             "max_stills": scrape_settings.get("max_stills", 20),
             "conflict_policy": settings["conflict_policy"],
         }
+        write_meta = meta
+        if isinstance(version_tags, dict) and version_tags.get("is_zh_sub"):
+            # 文件名里的中字版本标记（如 -C）与元数据标签同等用于封面角标。
+            write_meta = dict(meta)
+            badge = meta.get("badge") if isinstance(meta.get("badge"), dict) else {}
+            write_meta["badge"] = {**badge, "is_zh_sub": True}
         try:
             writer_obj = writer.MetadataWriter(self.scraper.http_client(scrape_settings))
-            write_result = writer_obj.write(meta, target_dir, video_path=target_path, options=writer_options)
+            write_result = writer_obj.write(write_meta, target_dir, video_path=target_path, options=writer_options)
         except Exception as error:
             reason = f"writer_exception:{type(error).__name__}"
             return self._retry_or_fail(job, reason, {"error": scrub_secrets(str(error))[:160]}, settings, now)
@@ -1001,10 +1147,26 @@ class Organizer:
                 }
                 if getattr(error, "errno", None) not in unsupported:
                     raise
-                # 文件系统不支持硬链接（如部分 exFAT/FAT）：最后复查目标不存在再替换。
-                if target.exists() or target.is_symlink():
-                    raise FileExistsError(str(target))
-                os.replace(temp_name, target)
+                # 文件系统不支持硬链接（如部分 exFAT/FAT）：以 O_EXCL 排他创建目标，
+                # 绝不覆盖并发出现的同名文件。
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+                out_fd = os.open(str(target), flags, 0o600)
+                created_target = True
+                try:
+                    with os.fdopen(out_fd, "wb") as out_handle:
+                        with open(temp_name, "rb") as in_handle:
+                            shutil.copyfileobj(in_handle, out_handle, 1024 * 1024)
+                        out_handle.flush()
+                        os.fsync(out_handle.fileno())
+                except Exception:
+                    # 只清理本函数刚刚以 O_EXCL 创建的目标文件。
+                    if created_target:
+                        try:
+                            os.unlink(target)
+                        except OSError:
+                            pass
+                    raise
+                os.unlink(temp_name)
         except Exception:
             try:
                 os.unlink(temp_name)
@@ -1013,10 +1175,67 @@ class Organizer:
             raise
         return detect.file_identity(target) or {}
 
+    def _move_authorized(self, settings: Dict[str, Any]) -> bool:
+        if not settings.get("move_enabled"):
+            return False
+        return str(settings.get("mode") or "") == "move" or str(settings.get("cross_device_policy") or "") == "move"
+
+    def _precheck_source_for_move(self, source: Path, settings: Dict[str, Any],
+                                  expected_source_identity: Any) -> Tuple[bool, str]:
+        if not self._move_authorized(settings):
+            return False, "move_not_authorized"
+        if source.is_symlink() or not source.is_file():
+            return False, "move_source_invalid"
+        if not any(
+            detect.lexical_within(source, root) and detect.resolve_within(source, root)
+            for root in (settings.get("incoming_dirs") or [])
+        ):
+            return False, "move_source_outside_incoming"
+        if self._under_incomplete(source, settings):
+            return False, "move_source_incomplete"
+        current = detect.file_identity(source)
+        if not current:
+            return False, "move_source_invalid"
+        if isinstance(expected_source_identity, dict) and expected_source_identity:
+            if not detect.same_core_identity(current, expected_source_identity):
+                return False, "move_source_changed"
+        return True, ""
+
+    def _precheck_move_unlink(self, source: Path, target: Path, settings: Dict[str, Any],
+                              expected_source_identity: Any,
+                              expected_target_identity: Any = None) -> Tuple[bool, str]:
+        ok, why = self._precheck_source_for_move(source, settings, expected_source_identity)
+        if not ok:
+            return False, why
+        if target.is_symlink() or not target.is_file():
+            return False, "move_target_invalid"
+        target_now = detect.file_identity(target)
+        if not target_now:
+            return False, "move_target_invalid"
+        if isinstance(expected_target_identity, dict) and expected_target_identity:
+            if not detect.same_core_identity(target_now, expected_target_identity):
+                return False, "move_target_changed"
+        else:
+            source_now = detect.file_identity(source)
+            if not source_now or not detect.same_core_identity(source_now, target_now):
+                return False, "move_target_changed"
+        return True, ""
+
     def _place_video(self, job: Dict[str, Any], ledger: Dict[str, Any], source: Path, target: Path,
-                     mode: str, settings: Dict[str, Any], now: float) -> Dict[str, Any]:
+                     mode: str, settings: Dict[str, Any], now: float,
+                     expected_source_identity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         job_id = str(job["id"])
-        source_identity = detect.file_identity(source) or {}
+        source_identity = (
+            dict(expected_source_identity)
+            if isinstance(expected_source_identity, dict) and expected_source_identity
+            else (detect.file_identity(source) or {})
+        )
+        current_source = detect.file_identity(source)
+        if not current_source or (
+            isinstance(expected_source_identity, dict) and expected_source_identity
+            and not detect.same_core_identity(current_source, expected_source_identity)
+        ):
+            raise ValueError("source_changed")
 
         def finish_placed(mode_used: str, source_removed: bool) -> Dict[str, Any]:
             target_identity = detect.file_identity(target) or {}
@@ -1027,10 +1246,16 @@ class Organizer:
             return {"mode_used": mode_used, "source_removed": source_removed, "identity": target_identity}
 
         def copy_then_unlink(mode_used: str) -> Dict[str, Any]:
+            ok, why = self._precheck_source_for_move(source, settings, source_identity)
+            if not ok:
+                raise ValueError(why)
             target_identity = self._copy_atomic(source, target)
             self.repository.ledger_update(
                 job_id, state="copying", video_identity=target_identity, mode=mode_used, now=now,
             )
+            ok, why = self._precheck_move_unlink(source, target, settings, source_identity, target_identity)
+            if not ok:
+                raise ValueError(why)
             os.unlink(source)
             self.repository.ledger_update(
                 job_id, state="video_placed", video_identity=target_identity, mode=mode_used, now=now,
@@ -1057,8 +1282,9 @@ class Organizer:
                 raise
 
         if mode == "move":
-            if not settings.get("move_enabled"):
-                raise ValueError("move_disabled")
+            ok, why = self._precheck_source_for_move(source, settings, source_identity)
+            if not ok:
+                raise ValueError(why)
             try:
                 self._link(source, target)
             except OSError as error:
@@ -1078,6 +1304,9 @@ class Organizer:
             self.repository.ledger_update(
                 job_id, state="copying", video_identity=target_identity, mode="move", now=now,
             )
+            ok, why = self._precheck_move_unlink(source, target, settings, source_identity, target_identity)
+            if not ok:
+                raise ValueError(why)
             os.unlink(source)
             self.repository.ledger_update(
                 job_id, state="video_placed", video_identity=target_identity, mode="move", now=now,
@@ -1088,7 +1317,10 @@ class Organizer:
 
     def _recover_from_ledger(self, ledger: Dict[str, Any], source: Path,
                              settings: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """识别「视频已放置/已复制待删源/已移动但元数据未写完」的中断任务。"""
+        """识别「视频已放置/已复制待删源/已移动但元数据未写完」的中断任务。
+
+        只做核验、不删文件、不改台账；待删源的恢复删除由调用方在完成目录与授权校验后再执行。
+        """
         target_text = str(ledger.get("video_path") or "")
         state = str(ledger.get("state") or "")
         if not target_text or state == "done":
@@ -1109,35 +1341,31 @@ class Organizer:
         elif source_id and detect.same_core_identity(target_id, source_id):
             target_verified = True
         if state == "placing" and not ledger_target_id:
-            # 仅同盘 rename 或硬链接移动在更新台账前崩溃：目标需与台账里的源身份一致
+            # 同盘硬链接移动在更新台账前崩溃：目标需与台账里的源身份一致
             if ledger_source_id and detect.same_core_identity(target_id, ledger_source_id):
                 target_verified = True
         if not target_verified:
             return None
         mode = str(ledger.get("mode") or "")
-        if mode == "move":
-            if source_exists:
-                # 移动尚未完成：源必须仍是台账记录的那个文件，才允许删除源
-                current_source_id = detect.file_identity(source)
-                if not current_source_id:
-                    return None
-                if ledger_source_id and not detect.same_core_identity(current_source_id, ledger_source_id):
-                    return None
-                if not detect.same_core_identity(target_id, ledger_target_id) and not detect.same_core_identity(target_id, current_source_id):
-                    return None
-                os.unlink(source)
-                self.repository.ledger_update(str(ledger.get("job_id")), state="video_placed",
-                                              video_identity=target_id, source_identity=current_source_id,
-                                              now=self._now())
-            elif state in ("placing", "copying"):
-                self.repository.ledger_update(str(ledger.get("job_id")), state="video_placed",
-                                              video_identity=target_id, now=self._now())
-        else:
-            if state in ("placing", "copying"):
-                self.repository.ledger_update(str(ledger.get("job_id")), state="video_placed",
-                                              video_identity=target_id, now=self._now())
-        return {"target_dir": str(ledger.get("target_dir") or target.parent),
-                "video_path": str(target), "source_removed": not source.exists()}
+        needs_unlink = False
+        if mode == "move" and source_exists and state in ("placing", "copying"):
+            current_source_id = detect.file_identity(source)
+            if not current_source_id:
+                return None
+            if ledger_source_id and not detect.same_core_identity(current_source_id, ledger_source_id):
+                return None
+            if ledger_target_id and not detect.same_core_identity(target_id, ledger_target_id) \
+                    and not detect.same_core_identity(target_id, current_source_id):
+                return None
+            needs_unlink = True
+        return {
+            "target_dir": str(ledger.get("target_dir") or target.parent),
+            "video_path": str(target),
+            "needs_unlink": bool(needs_unlink),
+            "state": state,
+            "ledger_target_id": ledger_target_id,
+            "ledger_source_id": ledger_source_id,
+        }
 
     # ---------- api helpers ----------
 

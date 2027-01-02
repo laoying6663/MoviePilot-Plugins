@@ -102,7 +102,7 @@
 - **JavDB**：复用插件现有 `JavdbClient.detail(number)`（含登录态、代理、冷却与官网回退），只做字段映射，不走新的 HTTP 栈。
 - **R18.dev**：公开 JSON 接口，先 `dvd_id=<番号>` 取 `content_id`，再 `combined=<content_id>` 取详情；解析 `title_ja/title_en`、演员、分类、片商/厂牌、系列、导演、发行日期、时长、封面、`gallery` 剧照与预告片。
 - **JavBus**：公开 HTML 详情页；解析标题、封面、信息栏、分类标签、演员、样图；Cloudflare/年龄墙识别为 `blocked`，404 或明确未找到识别为 `not_found`。
-- **DMM/FANZA**：公开商品页（`cid` 由番号转换，带年龄确认 Cookie）；优先解析 JSON-LD `Movie`，辅以页面标题/信息栏/样图 URL 模式；无对应 cid 或 FC2 等不适用编号直接 `not_found`。
+- **DMM/FANZA**：公开商品页（`cid` 由番号转换，不发送 Cookie/登录凭据）；优先解析 JSON-LD `Movie`，辅以页面标题/信息栏/样图 URL 模式；遇到年龄确认页按 `blocked` 降级，无对应 cid 或 FC2 等不适用编号记为 `skipped/unsupported_number`。
 
 每个适配器只返回统一结构，并携带自身声称的番号；聚合器用 `numbers.key()` 做严格同号比对，不同号记为 `mismatch` 错误，不写缓存、不参与合并。
 

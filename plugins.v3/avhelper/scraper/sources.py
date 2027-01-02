@@ -1,7 +1,7 @@
 """公开刮削源适配器：R18.dev、JavBus、DMM/FANZA 与现有 JavDB 映射。
 
 约束：
-- 只解析公开页面/公开 JSON 接口；不处理登录凭据与 Cookie（DMM 仅发送公开年龄确认 Cookie）；
+- 只解析公开页面/公开 JSON 接口；不发送 Cookie/登录凭据（DMM 年龄确认页按 blocked 降级）；
 - JavDB 不发任何新 HTTP 请求，完全复用插件已注入的详情读取函数；
 - 每个适配器只返回统一 ``FetchOutcome``，同号校验由聚合器统一执行。
 """
@@ -657,7 +657,7 @@ class DmmSource:
         result = client.get(
             url,
             allowed_hosts=self.allowed_hosts,
-            headers={"Cookie": "age_check_done=1", "Accept-Language": "ja-JP,ja;q=0.9"},
+            headers={"Accept-Language": "ja-JP,ja;q=0.9"},
         )
         problem = _http_problem(result)
         if problem:

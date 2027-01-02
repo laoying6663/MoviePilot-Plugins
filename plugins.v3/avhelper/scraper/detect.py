@@ -152,6 +152,10 @@ def detect_completion(path: Any, *, incoming_dirs: Iterable[Any], incomplete_dir
     if not incoming or not _under_any(src, incoming):
         result.update(state="outside", reason="not_in_incoming")
         return result
+    if not _under_any(src, incoming, real=True):
+        # 父目录符号链接指向收件目录之外：不能靠词法前缀混进整理范围。
+        result.update(state="quarantine", reason="resolved_outside_incoming")
+        return result
     if _under_any(src, incomplete) or _under_any(src, incomplete, real=True):
         result.update(state="quarantine", reason="incomplete_dir")
         return result

@@ -344,7 +344,8 @@ def test_dmm_parse_fixture_and_unsupported(avh):
     assert rec["tags"] == ["ドラマ", "美少女"]
     assert rec["cover"].endswith("pl.jpg")
     assert len(rec["stills"]) == 2
-    assert calls[0]["headers"].get("Cookie") == "age_check_done=1"
+    assert "Cookie" not in calls[0]["headers"]
+    assert calls[0]["headers"].get("Accept-Language", "").startswith("ja-JP")
 
     fc2_client = avh.http.HttpClient(transport=_transport({}, []))
     skipped = avh.sources.DmmSource().fetch(avh.numbers.parse_number("FC2-PPV-1234567"), fc2_client)
@@ -443,22 +444,22 @@ def test_aggregator_partial_failure_not_found_mismatch_and_no_poison(avh, store)
     clock = [1_800_000_100.0]
     good = FakeAdapter("javbus", lambda p: _ok(avh, "javbus", "SSIS-001", title="中文标题"))
     bad = FakeAdapter("r18", lambda p: avh.models.FetchOutcome(
-        "r18", "error", latency_ms=5, http_status=502, error="HTTP 502 token=secret123"))
+        "r18", "error", latency_ms=5, http_status=502, error="HTTP 502 token=unit-test-value"))
     agg = avh.aggregator.MetadataAggregator(repo, {"r18": bad, "javbus": good}, now=lambda: clock[0])
     settings = avh.config.normalize_settings({"sources": ["r18", "javbus"]})
     result = agg.scrape("SSIS-001", settings)
     assert result["success"] is True and result["partial"] is True
     assert result["meta"]["title"] == "中文标题"
     status = {item["source"]: item for item in result["sources"]}
-    assert status["r18"]["status"] == "error" and "secret123" not in status["r18"]["error"]
+    assert status["r18"]["status"] == "error" and "unit-test-value" not in status["r18"]["error"]
     assert status["javbus"]["status"] == "ok"
     health = repo.health_get("r18")
     assert health["error_count"] == 1 and health["consecutive_failures"] == 1
-    assert "secret123" not in health["last_error"]
+    assert "unit-test-value" not in health["last_error"]
     assert repo.source_cache_get("r18", "SSIS1", clock[0]) is None
     # 缓存里也只有成功结果（且错误摘要已脱敏）
     cached = store.kv_get if False else None
-    assert "secret123" not in str(repo.meta_cache_get("SSIS1", clock[0]))
+    assert "unit-test-value" not in str(repo.meta_cache_get("SSIS1", clock[0]))
 
     # not_found 与请求失败区分：不算 partial，不计 error_count
     clock[0] += 10
@@ -572,10 +573,10 @@ def test_http_url_safety_redirect_rate_limit_and_redaction(avh):
 
     # 传输异常里的代理凭据被抹掉
     def boom(url, headers, timeout, proxy, max_bytes):
-        raise RuntimeError("proxy http://user:supersecret@proxy:8080 failed token=abc123")
+        raise RuntimeError("proxy http://user:unit-test-pass@proxy:8080 failed token=abc123")
 
     failed = http.HttpClient(transport=boom).get("https://r18.dev/x", allowed_hosts=("r18.dev",))
-    assert "supersecret" not in failed.error and "user" not in failed.error
+    assert "unit-test-pass" not in failed.error and "user" not in failed.error
     assert "abc123" not in failed.error
 
     # 超限
@@ -1614,6 +1615,172 @@ def test_organizer_cross_device_policy(avh, store, tmp_path):
     assert not video3.exists()
     assert Path(job3["target_path"]).is_file()
     assert org3.repository.ledger_get_by_job(job3["id"])["state"] == "done"
+
+
+def test_organizer_filename_zh_marker_draws_badge_without_metadata_tag(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path, tags=["剧情"])  # 元数据不含中文字幕标签
+    org = env.org
+    video = _make_video(env.incoming / "SSIS-020-C.mp4")
+    org.scan(now=env.clock[0]); env.clock[0] += 1; org.scan(now=env.clock[0]); env.clock[0] += 1
+    res = org.run_pending(limit=5, now=env.clock[0])
+    assert res["counts"] == {"done": 1}
+    job = org.repository.job_by_source(str(video))
+    assert job["state"] == "done"
+    assert job["result"]["badge"]["applied"] is True
+    target_dir = Path(job["target_dir"])
+    assert target_dir.name == "SSIS-020 中文标题" or "SSIS-020" in str(target_dir)
+    assert (target_dir / "poster.jpg").is_file()
+
+
+def test_auto_hook_shared_directory_mismatch_and_single_dir(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path, org={"auto_from_downloads": True})
+    org = env.org
+    shared = env.incoming / "shared"
+    shared.mkdir(parents=True)
+    matching = _make_video(shared / "SSIS-021.mp4")
+    other = _make_video(shared / "MIDV-946.mp4")
+    unparseable = _make_video(shared / "abcdefghijklmnop.mp4")
+    nested = _make_video(shared / "nested" / "SSIS-021.mkv")
+    stamp = time_text(env.clock[0])
+
+    res = org.enqueue_from_download_entry({
+        "number": "SSIS-021", "savePath": str(shared), "finished_at": stamp,
+    })
+    assert res["queued"] is True and len(res["results"]) == 1
+    assert org.repository.job_by_source(str(matching)) is not None
+    assert org.repository.job_by_source(str(other)) is None
+    assert org.repository.job_by_source(str(unparseable)) is None
+    assert org.repository.job_by_source(str(nested)) is None
+    # 文件名番号与条目番号不一致：跳过而不是按 hint 误整理
+    mismatch = org.enqueue_from_download_entry({
+        "number": "SSIS-022", "savePath": str(matching), "finished_at": stamp,
+    })
+    assert mismatch["queued"] is False and mismatch["reason"] == "number_mismatch"
+    # 目录里多个视频但无番号提示：不猜测，整体跳过
+    ambiguous = org.enqueue_from_download_entry({
+        "savePath": str(shared), "finished_at": stamp,
+    })
+    assert ambiguous["queued"] is False and ambiguous["reason"] == "ambiguous_directory"
+    # 单个文件路径且文件名无番号但条目有番号提示：按该条目入队
+    odd = _make_video(env.incoming / "abcdefghijklmnop.mp4")
+    single = org.enqueue_from_download_entry({
+        "number": "SSIS-023", "savePath": str(odd), "finished_at": stamp,
+    })
+    assert single["queued"] is True
+    job = org.repository.job_by_source(str(odd))
+    assert job is not None and job["number_key"] == "SSIS23"
+
+
+def test_scan_and_enqueue_exclude_active_download_and_wash_occupancy(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path)
+    org = env.org
+    active = _make_video(env.incoming / "SSIS-030.mp4")
+    wash = _make_video(env.incoming / "SSIS-031.mp4")
+    store.kv_set("queue", [
+        {"number": "SSIS-030", "state": "down", "savePath": str(env.incoming)},
+        {"number": "SSIS-031", "state": "down", "wash_mode": "replace",
+         "replace_old_paths": [str(wash)], "savePath": str(env.incoming)},
+        {"number": "SSIS-032", "state": "canceled", "savePath": str(env.incoming)},
+    ])
+    r1 = org.scan(now=env.clock[0])
+    env.clock[0] += 1
+    r2 = org.scan(now=env.clock[0])
+    blocked = {item["path"]: item["reason"] for item in r2.get("blocked", [])}
+    assert blocked.get(str(active)) == "active_download"
+    assert blocked.get(str(wash)) == "wash_occupied"
+    assert r2["enqueuedCount"] == 0
+    assert org.enqueue_path(active, now=env.clock[0])["error"] == "active_download"
+    assert org.enqueue_path(wash, now=env.clock[0])["error"] == "wash_occupied"
+    # 已取消条目不再占用
+    canceled = _make_video(env.incoming / "SSIS-032.mp4")
+    env.clock[0] += 1
+    r3 = org.scan(now=env.clock[0], enqueue=False)
+    assert all(item["path"] != str(canceled) for item in r3.get("blocked", []))
+    # 队列清空后可正常入队
+    store.kv_set("queue", [])
+    env.clock[0] += 1
+    r4 = org.scan(now=env.clock[0])
+    env.clock[0] += 1
+    r5 = org.scan(now=env.clock[0])
+    # canceled 在 r3 已开始观察，可能在 r4 先入队；汇总两次入队结果即可
+    assert r4["enqueuedCount"] + r5["enqueuedCount"] == 3
+    enqueued_paths = {item["path"] for item in (*r4["enqueued"], *r5["enqueued"]) if item["queued"]}
+    assert enqueued_paths == {str(active), str(wash), str(canceled)}
+
+
+def test_recovery_move_requires_current_move_authorization(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path, org={
+        "mode": "move", "move_enabled": True, "cross_device_policy": "move",
+    })
+    org = env.org
+    video = _make_video(env.incoming / "SSIS-033.mp4", b"move-auth-content")
+    job_id = org.enqueue_path(video, now=env.clock[0])["job"]["id"]
+    src_id = avh.detect.file_identity(video)
+    target_dir = env.library / "SSIS-033 中文标题"
+    target_dir.mkdir(parents=True)
+    target = target_dir / "SSIS-033 中文标题.mp4"
+    target.write_bytes(video.read_bytes())
+    tgt_id = avh.detect.file_identity(target)
+    org.repository.ledger_create(
+        job_id, number_key="SSIS33", number="SSIS-033", source_path=str(video),
+        source_identity=src_id, target_dir=str(target_dir), video_path=str(target),
+        mode="move", state="copying", now=env.clock[0],
+    )
+    org.repository.ledger_update(job_id, state="copying", video_identity=tgt_id, now=env.clock[0])
+    # 用户已把模式改回安全默认（不再授权移动）：恢复不得删除源文件
+    org.save_settings({"mode": "copy", "move_enabled": False, "cross_device_policy": "fail"})
+    res = org.run_pending(limit=5, now=env.clock[0])
+    assert res["counts"] == {"failed": 1}
+    job = org.repository.job_get(job_id)
+    assert job["reason"] == "move_not_authorized"
+    assert video.exists() and video.read_bytes() == b"move-auth-content"
+    assert target.exists() and target.read_bytes() == b"move-auth-content"
+    assert org.repository.ledger_get_by_job(job_id)["state"] == "copying"
+
+
+def test_normal_move_aborts_if_source_changes_before_unlink(avh, store, tmp_path):
+    def sneaky_link(src, dst):
+        os.link(src, dst)
+        os.unlink(src)
+        Path(src).write_bytes(b"replacement-source-content-longer")
+
+    env = _organizer_env(avh, store, tmp_path, link_func=sneaky_link, org={
+        "mode": "move", "move_enabled": True, "cross_device_policy": "fail",
+    })
+    org = env.org
+    video = _make_video(env.incoming / "SSIS-034.mp4", b"original-content")
+    org.scan(now=env.clock[0]); env.clock[0] += 1; org.scan(now=env.clock[0]); env.clock[0] += 1
+    res = org.run_pending(limit=5, now=env.clock[0])
+    assert res["counts"] == {"failed": 1}
+    job = org.repository.job_by_source(str(video))
+    assert job["reason"] == "move_source_changed"
+    # 被替换后的新源文件绝不能被删除；目标仍是旧内容
+    assert video.exists() and video.read_bytes() == b"replacement-source-content-longer"
+    target = env.library / "SSIS-034 中文标题" / "SSIS-034 中文标题.mp4"
+    assert target.exists() and target.read_bytes() == b"original-content"
+    assert org.repository.ledger_get_by_job(job["id"])["state"] == "copying"
+
+
+def test_symlinked_parent_cannot_escape_incoming(avh, store, tmp_path):
+    env = _organizer_env(avh, store, tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    real = _make_video(outside / "SSIS-040.mp4")
+    link_dir = env.incoming / "linkdir"
+    try:
+        link_dir.symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("当前环境不允许创建目录符号链接")
+    fake_path = link_dir / "SSIS-040.mp4"
+    det = avh.detect.detect_completion(
+        fake_path, incoming_dirs=[str(env.incoming)], incomplete_dirs=[str(env.incomplete)],
+        now=env.clock[0], settle_seconds=1,
+    )
+    assert det["state"] == "quarantine" and det["reason"] == "resolved_outside_incoming"
+    res = env.org.enqueue_path(fake_path, now=env.clock[0])
+    assert res["queued"] is False and res["error"] == "outside_incoming"
+    scan = env.org.scan(now=env.clock[0])
+    assert scan["scanned"] == 0
 
 
 def test_organizer_no_scrape_while_waiting_and_state_api(avh, store, tmp_path):
