@@ -72,7 +72,7 @@ granted or affirmed under this License. ...
 
 ## 3.1 刮削角标字体（`fonts/`）
 
-自 v1.3.2 起，`resources/fonts/` 附带 **Fusion Pixel Font 12px 等宽简体中文**（TakWolf，SIL Open Font License 1.1，发布版本 `2026.10.25`），仅用于封面中文角标文字渲染；来源、SHA-256 与完整 OFL 许可见 `resources/fonts/README.md`、`OFL-FusionPixel.txt` 及 `LICENSES/`。
+自 v1.3.2 起，`resources/fonts/` 附带 **Fusion Pixel Font 12px 等宽简体中文**（TakWolf，SIL Open Font License 1.1，发布版本 `2026.10.25`），仅用于封面中文角标文字渲染；来源、SHA-256 与完整 OFL 许可见 `resources/fonts/README.md`、`OFL-FusionPixel.txt` 及 `licenses/`。
 
 ## 4. 使用性质与合规提示（AVHelper 侧）
 

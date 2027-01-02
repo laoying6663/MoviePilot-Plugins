@@ -1,10 +1,10 @@
 # AV 资源助手（自用版）
 
-当前版本：v1.3.3，插件 ID：`AVHelper`。
+当前版本：v1.3.4，插件 ID：`AVHelper`。
 
 在 MoviePilot v3 中按演员或番号找片，比较各站版本，查找字幕，跟踪订阅、下载和入库进度。
 
-> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./LICENSE)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
+> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./LICENSE)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，v1.3.4 将字体许可目录改为小写 `licenses` 以修复 MoviePilot 在线更新时报「插件源码目录不存在」的问题，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
 
 ## 安装
 
