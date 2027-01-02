@@ -1,6 +1,6 @@
 # AV 资源助手（自用版）
 
-当前版本：v1.3.0，插件 ID：`AVHelper`。
+当前版本：v1.3.1，插件 ID：`AVHelper`。
 
 在 MoviePilot v3 中按演员或番号找片，比较各站版本，查找字幕，跟踪订阅、下载和入库进度。
 
@@ -56,6 +56,23 @@ https://github.com/laoying6663/MoviePilot-Plugins
 SubtitleCat 每批检查 8 条来源。没有找到符合偏好语言的可下载字幕时，会自动检查下一批，单次搜索最多自动检查 24 条。列表还有未检查的来源时，可以点「继续检查」，每次接着查 8 条。
 
 自定义源需提供公网 HTTPS JSON 接口，搜索地址使用 `{number}` 传入番号或关键词。默认读取顶层数组和每项的 `title`、`language`、`downloadUrl`。接口结构有差异时，可在添加源时设置字段路径，例如 `data.items`。下载地址须与搜索接口同域，可填写相对地址。
+
+## 刮削整理核心（v1.3，后端阶段）
+
+v1.3 起在 `scraper/` 子包内干净室实现刮削整理核心；阶段 1 已交付多源元数据聚合、缓存、源健康统计与配置/状态 API，NFO/封面/角标落盘与本地整理队列将在后续版本补齐。
+
+**刮削来源**：按 `javdb → r18 → javbus → dmm` 默认优先级，可在设置中调整顺序与启停。JavDB 完全复用插件现有详情链路（登录态、代理、冷却不变）；R18.dev 使用公开 JSON 接口；JavBus 与 DMM/FANZA 解析公开页面。每个来源的请求都经过插件代理与现有登录限流器，被拦/限流后进入冷却；单个来源失败只降级，不污染缓存；全部来源失败时回退上次成功缓存（标记 `stale`）。
+
+**设置与状态 API**（均需插件 Bear 鉴权，设置保存在插件数据库，不接收代理或密钥）：
+
+| API | 说明 |
+| --- | --- |
+| `GET/POST /scrape/settings` | 读取或合并保存设置：`enabled`、`sources`、`cache_ttl_hours`、`source_cache_ttl_days`、`request_timeout_seconds`、`min_interval_seconds`、`block_cooldown_hours`、`max_stills`、`output_dir`（阶段 2 手动落盘目录）。 |
+| `GET ?number=&fresh=1` / `POST /scrape/meta` | 按番号聚合元数据，返回 `meta`、`field_sources`、逐源 `sources` 状态、`partial`/`cached`/`stale` 标记。 |
+| `GET /scrape/status` | 不发起网络请求，返回设置、各源健康统计（成功/无结果/失败/被拦计数、冷却）与缓存条数。 |
+| `POST /scrape/source/test` | `{source, number?}` 单源低频探测，受冷却与限流约束。 |
+
+前端设置页/状态页待具备 Node ≥ 20 的构建环境后再接入；当前不修改 `frontend/dist`。完整设计见[刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)。
 
 ## 反馈与许可
 

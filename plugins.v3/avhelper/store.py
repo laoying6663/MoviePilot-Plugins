@@ -368,6 +368,45 @@ CREATE TABLE IF NOT EXISTS film_memory(
 -- 索引见 `_ensure_indexes()`（`idx_film_memory_updated`）
 """
 
+# 刮削整理核心（v1.3 起干净室独立实现）：全部 IF NOT EXISTS，不改既有表、不推进旧迁移版本号。
+# 读写集中在 scraper/repository.py；键前缀 scrape_ / organize_ 避免与历史 v4 刮削表混淆。
+_SCHEMA_SCRAPER = """
+CREATE TABLE IF NOT EXISTS scrape_source_cache(
+  cache_key TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  number_key TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  fetched_at REAL DEFAULT 0,
+  expires_at REAL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS scrape_health(
+  source TEXT PRIMARY KEY,
+  success_count INTEGER DEFAULT 0,
+  empty_count INTEGER DEFAULT 0,
+  error_count INTEGER DEFAULT 0,
+  blocked_count INTEGER DEFAULT 0,
+  consecutive_failures INTEGER DEFAULT 0,
+  last_status TEXT DEFAULT '',
+  last_http_status INTEGER DEFAULT 0,
+  last_latency_ms INTEGER DEFAULT 0,
+  last_error TEXT DEFAULT '',
+  last_success_at REAL DEFAULT 0,
+  last_failure_at REAL DEFAULT 0,
+  last_empty_at REAL DEFAULT 0,
+  cooldown_until REAL DEFAULT 0,
+  updated_at REAL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS scrape_meta_cache(
+  number_key TEXT PRIMARY KEY,
+  number TEXT DEFAULT '',
+  payload_json TEXT DEFAULT '{}',
+  field_sources_json TEXT DEFAULT '{}',
+  source_status_json TEXT DEFAULT '[]',
+  fetched_at REAL DEFAULT 0,
+  expires_at REAL DEFAULT 0
+);
+"""
+
 # 老库动态补列（SQLite 的 ALTER TABLE ADD COLUMN 没有 IF NOT EXISTS，先看 PRAGMA table_info 再补）。
 # `hidden` 是 0.3.4 加的墓碑列，后三条是 v4 刮削线加的，声明与 `_SCHEMA` 里的逐字一致。
 _DL_ADD_COLUMNS = (
@@ -823,6 +862,8 @@ class Store:
         conn.executescript(_SCHEMA_ACTOR)
         # 影片记忆：`IF NOT EXISTS` 幂等建表，老库升级与「表被手工 DROP」的自愈都收敛到这一句。
         conn.executescript(_SCHEMA_FILM_MEMORY)
+        # 刮削整理核心：只新增独立表，老库自愈（表被手工 DROP 也会补回）。
+        conn.executescript(_SCHEMA_SCRAPER)
         for version, name, apply in _MIGRATIONS:
             if version <= current:
                 continue

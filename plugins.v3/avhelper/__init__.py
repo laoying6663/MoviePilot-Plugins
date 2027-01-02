@@ -42,6 +42,7 @@ from .client import (JavdbClient, PreviewWebModeError, clear_auth_expired as cle
 from .notify import CHANNELS, DEFAULT_SUBCHECK_CRON, PUSH_KINDS, Notifier, parse_cron
 from .ratelimit import RateLimiter
 from .schedule import host_kwargs
+from .scraper.service import ScraperService
 from .store import Store
 from .tasks import DEFAULT_MEDIA_ROOTS, TaskEngine, merge_rule, wash_mode_of
 
@@ -224,7 +225,7 @@ class AVHelper(_PluginBase):
     <path d="m10 23 3.3-6.1 3.1 6.1Z" fill="#baa1ff"/>
   </g>
 </svg>""".encode("utf-8")
-    plugin_version = "1.3.0"
+    plugin_version = "1.3.1"
     plugin_label = "发现"
     plugin_author = "laoying6663, ssmengyan"
     plugin_config_prefix = "avhelper_"
@@ -259,6 +260,7 @@ class AVHelper(_PluginBase):
     _limiter: Optional[RateLimiter] = None
     _notifier: Optional[Notifier] = None
     _engine: Optional[TaskEngine] = None
+    _scrape_service: Optional[ScraperService] = None
     _emby_host = ""
     _emby_apikey = ""
     #: 媒体服务器协议：`auto` / `emby` / `jellyfin`（`auto` = 存量行为：先按 Emby 说，探测失败再换）
@@ -335,6 +337,7 @@ class AVHelper(_PluginBase):
         self._limiter = RateLimiter(self._store)
         self._notifier = Notifier(self, self._store)
         self._engine = TaskEngine(self, self._store, self._limiter, self._notifier)
+        self._scrape_service = None
         self._recover_stale_submitting()
 
         self._emby_lib = None
@@ -742,6 +745,15 @@ class AVHelper(_PluginBase):
                         "component": "VAlert",
                         "props": {"type": "info", "variant": "tonal", "class": "mt-2"},
                         "text": (
+                            "刮削整理核心（v1.3）以 API 驱动：/scrape/settings、/scrape/meta、/scrape/status、"
+                            "/scrape/source/test；设置保存在插件数据库，不修改现有代理配置。"
+                            "设置页与状态页待前端构建环境就绪后再接入。"
+                        ),
+                    },
+                    {
+                        "component": "VAlert",
+                        "props": {"type": "info", "variant": "tonal", "class": "mt-2"},
+                        "text": (
                             "javdb 是发现层依赖（javdb-cli 单文件二进制）。留空时插件会在后台自动下载一份"
                             "到数据目录；网络不通就手工放一份并在上面填路径。"
                         ),
@@ -959,6 +971,37 @@ class AVHelper(_PluginBase):
                 "methods": ["GET"],
                 "auth": "bear",
                 "summary": "任务与下载队列",
+            },
+            {
+                "path": "/scrape/settings",
+                "endpoint": self.api_scrape_settings,
+                "methods": ["GET", "POST"],
+                "auth": "bear",
+                "summary": "刮削核心设置",
+                "description": "GET 读取；POST 合并并保存刮削来源顺序、缓存/超时/限流/冷却与落盘目录。",
+            },
+            {
+                "path": "/scrape/meta",
+                "endpoint": self.api_scrape_meta,
+                "methods": ["GET", "POST"],
+                "auth": "bear",
+                "summary": "多源刮削番号元数据",
+                "description": "GET ?number=&fresh=1 或 POST {number,fresh}；返回字段级合并结果、各源状态与降级缓存标记。",
+            },
+            {
+                "path": "/scrape/status",
+                "endpoint": self.api_scrape_status,
+                "methods": ["GET"],
+                "auth": "bear",
+                "summary": "刮削核心状态与源健康统计",
+            },
+            {
+                "path": "/scrape/source/test",
+                "endpoint": self.api_scrape_source_test,
+                "methods": ["POST"],
+                "auth": "bear",
+                "summary": "单源低频连通性探测",
+                "description": "POST {source, number?}：只对指定来源做一次真实请求，受冷却与限流约束。",
             },
             {
                 "path": "/subtitles/options",
@@ -1274,6 +1317,18 @@ class AVHelper(_PluginBase):
         if self._client is None:
             self._client = JavdbClient(bin_path=self._javdb_bin or None, proxy=self._proxy)
         return self._client
+
+    def scrape_service(self) -> ScraperService:
+        """刮削核心门面（懒加载；复用 store/limiter/proxy 与现有 JavDB 详情链路）。"""
+        if self._scrape_service is None:
+            self._scrape_service = ScraperService(
+                self.store,
+                proxy=self._proxy,
+                limiter=self.limiter,
+                javdb_detail=lambda number: self.cli().detail(number, with_magnets=False),
+                javdb_error=lambda number: self.cli().last_error(f"detail:{number}"),
+            )
+        return self._scrape_service
 
     @property
     def proxy_kwargs(self) -> Dict[str, str]:
@@ -3529,6 +3584,55 @@ class AVHelper(_PluginBase):
             return {}
 
     # ---------- 缓存维护 & 定时任务 ----------
+
+    async def api_scrape_settings(self, request: Request) -> Dict[str, Any]:
+        """刮削设置：GET 读取，POST 合并保存（只接受白名单键，不接收代理/密钥）。"""
+        service = self.scrape_service()
+        if str(getattr(request, "method", "GET") or "GET").upper() == "POST":
+            payload = await self._json_body(request)
+            patch = payload.get("settings") if isinstance(payload.get("settings"), dict) else payload
+            try:
+                await asyncio.to_thread(service.save_settings, patch)
+            except ValueError as error:
+                result = await asyncio.to_thread(service.status)
+                result["success"] = False
+                result["message"] = str(error)
+                return result
+            except Exception as error:
+                logger.warning(f"AVHelper 保存刮削设置失败：{type(error).__name__}")
+                return {"success": False, "message": "保存刮削设置失败，请查看日志", "settings": service.settings()}
+            result = await asyncio.to_thread(service.status)
+            result["message"] = "刮削设置已保存"
+            return result
+        return await asyncio.to_thread(service.status)
+
+    async def api_scrape_meta(self, request: Request) -> Dict[str, Any]:
+        """多源刮削：GET ?number=&fresh=1 或 POST {number,fresh}。"""
+        method = str(getattr(request, "method", "GET") or "GET").upper()
+        if method == "POST":
+            payload = await self._json_body(request)
+            number = payload.get("number") or payload.get("code") or ""
+            fresh = pick_bool(payload.get("fresh"), False)
+        else:
+            number = request.query_params.get("number") or ""
+            fresh = pick_bool(request.query_params.get("fresh"), False)
+        number = str(number or "").strip()
+        if not number:
+            return {"success": False, "error": "missing_number", "message": "缺少番号", "sources": []}
+        return await asyncio.to_thread(self.scrape_service().scrape, number, fresh=bool(fresh))
+
+    def api_scrape_status(self) -> Dict[str, Any]:
+        """刮削核心状态：设置、来源健康统计与缓存计数（不发起网络请求）。"""
+        return self.scrape_service().status()
+
+    async def api_scrape_source_test(self, request: Request) -> Dict[str, Any]:
+        """单源低频探测：POST {source, number?}；受冷却/限流约束，不会并发批量请求。"""
+        payload = await self._json_body(request)
+        source = str(payload.get("source") or "").strip()
+        number = str(payload.get("number") or "SSIS-001").strip() or "SSIS-001"
+        if not source:
+            return {"success": False, "error": "missing_source", "message": "缺少要测试的刮削来源"}
+        return await asyncio.to_thread(self.scrape_service().probe_source, source, number)
 
     def api_cache_clean(self) -> Dict[str, Any]:
         """手动清理缓存：清空图片缓存与 JSON 缓存（保留 SQLite 库与备份）。"""
