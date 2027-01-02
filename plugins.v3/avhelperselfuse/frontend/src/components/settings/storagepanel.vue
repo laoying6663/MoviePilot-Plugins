@@ -200,8 +200,8 @@ onMounted(() => {
         >
           按现有旧路径推荐：{{ recommended?.selected?.label || recommended?.selected?.title || '' }}。
           自动匹配只作推荐：已有旧路径保持不变，未配置时才使用推导目录。
-          <div v-if="recommended?.downloadDir || recommended?.libraryDir" class="mt-1">
-            推导结果（选择该目录后生效）：{{ recommended?.downloadDir || '—' }} → {{ recommended?.libraryDir || '—' }}
+          <div v-if="preview.downloadDir || preview.libraryDir" class="mt-1">
+            推导结果（选择该目录后生效）：{{ preview.downloadDir || '—' }} → {{ preview.libraryDir || '—' }}
           </div>
           <v-btn
             size="small"

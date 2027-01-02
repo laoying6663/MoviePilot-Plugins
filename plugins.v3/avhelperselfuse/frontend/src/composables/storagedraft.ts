@@ -10,7 +10,7 @@
  * 「切栏不丢未保存改动」。加载一次后不重复覆盖（除非显式刷新或保存成功回填）。
  */
 import { computed, ref } from 'vue'
-import { errorText, unwrap, type PluginApi } from './usepluginapi'
+import { apiMessage, errorText, unwrap, type PluginApi } from './usepluginapi'
 
 export interface StorageDirectory {
   value: string
@@ -424,6 +424,11 @@ export function resetStorageDraft(): void {
   receipt.value = ''
 }
 
+/** 宿主信封或裸回包是否表示失败；`{success:false, data:null}` 不能先拆包再判断。 */
+function responseFailed(raw: unknown): boolean {
+  return !!raw && typeof raw === 'object' && (raw as Record<string, unknown>).success === false
+}
+
 /** 读一次 `GET plugin/storage`；已加载过直接返回（切栏不覆盖未保存草稿）。 */
 export async function loadStorage(api: PluginApi | null | undefined, force = false): Promise<void> {
   if (!api || typeof api.get !== 'function') return
@@ -431,9 +436,10 @@ export async function loadStorage(api: PluginApi | null | undefined, force = fal
   loading.value = true
   loadError.value = ''
   try {
-    const payload: any = unwrap<any>(await api.get('plugin/storage')) || {}
-    if (payload.success === false) {
-      loadError.value = str(payload.message, '读取存储设置失败')
+    const raw: any = await api.get('plugin/storage')
+    const payload: any = unwrap<any>(raw) || {}
+    if (responseFailed(raw) || payload.success === false) {
+      loadError.value = apiMessage(raw) || apiMessage(payload) || '读取存储设置失败'
       return
     }
     applyStoragePayload(payload as StoragePayload)
@@ -470,10 +476,10 @@ export async function saveStorage(api: PluginApi | null | undefined): Promise<St
   saveError.value = ''
   receipt.value = '保存中'
   try {
-    const res: any = await api.post('plugin/storage', storagePayloadOf(state))
-    const payload = (unwrap<any>(res) || {}) as StoragePayload
-    if (payload.success === false) {
-      saveError.value = str(payload.message, '保存失败')
+    const raw: any = await api.post('plugin/storage', storagePayloadOf(state))
+    const payload = (unwrap<any>(raw) || {}) as StoragePayload & Record<string, unknown>
+    if (responseFailed(raw) || payload.success === false) {
+      saveError.value = apiMessage(raw) || apiMessage(payload) || '保存失败'
       receipt.value = '保存失败'
       return { ok: false, message: saveError.value }
     }

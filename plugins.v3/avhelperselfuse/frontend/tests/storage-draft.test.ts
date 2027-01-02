@@ -17,6 +17,7 @@ import {
   saveStorage,
   storageDirty,
   storageDraft,
+  storageLoadError,
   storagePayloadOf,
   storageStateFromPayload,
   storageIssues,
@@ -181,6 +182,24 @@ describe('实时预览', () => {
     expect(autoLegacy.downloadDir).toBe('/vol4/1000/qb下载2/download/成人')
     expect(autoLegacy.libraryDir).toBe('/vol4/1000/qb下载2/link/AV')
 
+    // 推荐框用实时预览：清空下载子目录后推导到下载根
+    const autoCleared = previewStorage(
+      { ...storageStateFromPayload({ rule: { mpDirectory: 'auto' } }), avDownloadSubdir: '' },
+      DIRS,
+      {
+        mode: 'auto',
+        selected: {
+          value: DIRS[0]!.value,
+          title: DIRS[0]!.title,
+          label: '目录2',
+          downloadPath: DIRS[0]!.downloadPath,
+          libraryPath: DIRS[0]!.libraryPath,
+        },
+      },
+    )
+    expect(autoCleared.downloadDir).toBe('/vol4/1000/qb下载2/download')
+    expect(autoCleared.libraryDir).toBe('/vol4/1000/qb下载2/link/AV')
+
     // 显式选择目录 + 高级覆盖：旧路径重新优先
     const explicitAdvanced = previewStorage(
       {
@@ -298,5 +317,33 @@ describe('草稿加载、保存与脏标记', () => {
     await loadStorage(api, true)
     expect(storageDirty.value).toBe(false)
     applyStoragePayload(null)
+  })
+
+  it('外层信封 success:false 且 data:null 时不清空草稿，也不把保存当成功', async () => {
+    const good = makeApi()
+    await loadStorage(good, true)
+    storageDraft.value = { ...storageDraft.value, avLibrarySubdir: 'AV/中字' }
+    expect(storageDirty.value).toBe(true)
+
+    const getFail = makeApi({
+      get: vi.fn(async () => ({ success: false, data: null, message: '读取失败' })) as any,
+    })
+    await loadStorage(getFail, true)
+    expect(storageLoadError.value).toContain('读取失败')
+    expect(storageDraft.value.mpDirectory).toBe(DIRS[0]!.value)
+    expect(storageDraft.value.avLibrarySubdir).toBe('AV/中字')
+    expect(storageDirty.value).toBe(true)
+
+    const postFail = makeApi({
+      post: vi.fn(async () => ({ success: false, data: null, message: '保存失败原因' })) as any,
+    })
+    const result = await saveStorage(postFail)
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain('保存失败原因')
+    expect(storageDraft.value.avLibrarySubdir).toBe('AV/中字')
+    expect(storageDirty.value).toBe(true)
+
+    resetStorageDraft()
+    expect(storageDirty.value).toBe(false)
   })
 })
