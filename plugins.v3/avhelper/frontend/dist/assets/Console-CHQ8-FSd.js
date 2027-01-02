@@ -3475,7 +3475,7 @@ const _sfc_main = /* @__PURE__ */ _defineComponent({
               }, null, 8, _hoisted_3),
               _createVNode(_component_v_toolbar_title, { class: "avh-title" }, {
                 default: _withCtx(() => [
-                  _cache[29] || (_cache[29] = _createElementVNode("span", { class: "text-h6" }, "AV 资源助手", -1)),
+                  _cache[29] || (_cache[29] = _createElementVNode("span", { class: "text-h6" }, "AV 资源助手（自用版）", -1)),
                   version.value ? (_openBlock(), _createElementBlock("span", _hoisted_4, "v" + _toDisplayString(version.value), 1)) : _createCommentVNode("", true),
                   _unref(overview).enabled === false ? (_openBlock(), _createBlock(_component_v_chip, {
                     key: 1,

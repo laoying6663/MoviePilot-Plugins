@@ -4,7 +4,7 @@
 
 在 MoviePilot v3 中按演员或番号找片，比较各站版本，查找字幕，跟踪订阅、下载和入库进度。
 
-> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./LICENSE)）。自用版由 laoying6663 维护：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，功能暂与上游 v1.2.7 一致，后续在本仓库进行二次改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
+> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./LICENSE)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；功能暂与上游 v1.2.7 一致，后续在本仓库进行二次改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
 
 ## 安装
 
@@ -16,7 +16,7 @@ https://github.com/laoying6663/MoviePilot-Plugins
 
 保存后刷新插件市场，搜索 **AV 资源助手（自用版）**，安装并启用。后续可在插件管理页直接更新。
 
-本插件与上游 `AVHelper` 使用相同的插件 ID，如果已经安装上游版本，添加本仓库后会以同一插件更新，不需要重复安装。
+本插件与上游 `AVHelper` 共用相同的插件 ID，可能与上游仓库的同名插件互相覆盖或产生来源冲突，建议只保留一个插件仓库来源，实际以 MoviePilot 插件市场显示的来源为准。
 
 ## 第一次使用
 

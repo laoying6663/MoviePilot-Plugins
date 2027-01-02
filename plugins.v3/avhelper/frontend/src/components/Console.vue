@@ -1080,7 +1080,7 @@ onBeforeUnmount(() => {
       <div class="avh-topbar__left">
         <img class="avh-brand ms-2" :src="brandUrl" width="31" height="31" alt="" />
         <v-toolbar-title class="avh-title">
-          <span class="text-h6">AV 资源助手</span>
+          <span class="text-h6">AV 资源助手（自用版）</span>
           <span v-if="version" class="text-caption text-medium-emphasis">v{{ version }}</span>
           <v-chip
             v-if="overview.enabled === false"

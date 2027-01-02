@@ -1,6 +1,7 @@
 """AV 资源助手（自用版）：JAV 榜单/演员/详情浏览 + 番号订阅、PT 选种下载、通知与缓存治理。
 
 本插件复制自 https://github.com/ssmengyan/MoviePilot-Plugins-AV 的 plugins.v3/avhelper（v1.2.7），
+修改日期：2027-01-02（显示名改为「AV 资源助手（自用版）」、调整作者署名顺序、同步索引与文档）。
 遵循 GNU GPL v3.0（见同目录 LICENSE），原作者 ssmengyan；自用版由 laoying6663 维护。
 
 后端为 2026-10 的前端重写版。数据根、javdb 二进制路径都不写死，由 `paths.py` 按「插件配置 →
@@ -1464,7 +1465,7 @@ class AVHelper(_PluginBase):
             return {"success": False, "message": f"未知渠道：{name or '（空）'}"}
         ok = self.notifier.send_to_channel(
             name,
-            "AV 资源助手 · 测试通知",
+            "AV 资源助手（自用版） · 测试通知",
             f"这条来自插件设置台「通知」栏：渠道「{name}」的测试消息。收到即说明 MoviePilot 把这个渠道配对了。",
         )
         return {

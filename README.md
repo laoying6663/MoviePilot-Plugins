@@ -203,5 +203,5 @@ MoviePilot 第三方个人维护插件库（自用版），主要维护个人自
 - **关于探索服务聚合的插件 ID**：`ExploreServicesSelfUse` 为独立的新插件 ID，下载量从 0 单独累计。此前安装过旧 ID `ExploreServices` 的用户需要重新安装并启用新插件，再重新勾选探索源和填写爱奇艺 Cookie；旧插件可停用或卸载，避免侧栏出现重复入口。
 - **关于动态企微可信IP**：通知和扫码二维码均走 MoviePilot 内置微信通知渠道，插件配置页不再维护独立渠道配置；V2 旧实现仅在 `plugins.v2/` 中存档。
 - **关于 Mihomo 控制面板（自用版）**：适配容器部署的 mihomo（不再需要 OpenWrt/LuCI）；插件设置填写 `http://<NAS IP>:9090` 与 `config.yaml` 的 `secret`（未设置可留空）即可，详见 [插件使用教程](./plugins.v3/mihomopanelselfuse/README.md)。
-- **关于 AV 资源助手（自用版）**：复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `AVHelper` v1.2.7，遵循 GPL-3.0 许可并保留原作者 ssmengyan 署名；插件 ID 与上游一致，已装上游版本会直接通过本仓库更新，详见 [插件使用教程](./plugins.v3/avhelper/README.md)。
+- **关于 AV 资源助手（自用版）**：复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `AVHelper` v1.2.7，遵循 GPL-3.0 许可并保留原作者 ssmengyan 署名；与上游共用插件 ID，可能与上游同名插件互相覆盖，建议只保留一个插件仓库来源，详见 [插件使用教程](./plugins.v3/avhelper/README.md)。
 - **问题反馈**：本库插件均为个人维护，使用异常请先检查站点登录态 / Cookie / 网络连通性，并附上相关日志再反馈。
