@@ -1337,7 +1337,7 @@ class TaskEngine:
         没有标记时取首个已启用配置）去各自实例表里查：命中别的类型的配置名时本模块返回 None，
         由下一个模块接手。因此实际命中的是默认配置的类型，而不是“存在 qB 就走 qB”。
         """
-        options = self.downloader_options()
+        options = self._delivery_downloader_options()
         name = str(downloader_name or "").strip()
         if name:
             row = next((item for item in options
@@ -2926,23 +2926,8 @@ class TaskEngine:
         logger.error(f"AVHelper 下载器失联：{self._downloader_error}")
         return {"online": False, "error": self._downloader_error, "checked_at": checked_at}
 
-    def downloader_options(self) -> List[Dict[str, Any]]:
-        """宿主「设置 → 下载器」里已配置的下载器清单（给 `/bootstrap.downloaders`）。
-
-        返回形状固定（前端 `DownloaderOption` 同一套写）::
-
-            [{'name': str, 'type': str, 'default': bool}, ...]
-
-        三条口径：
-
-        * **只收已启用的**：`enabled` 显式假值（`False` / `'false'` / `0`）一律跳过；
-          字段缺失当启用（老宿主没有这个字段时不能把清单清空）。
-        * **`default` 置顶**：`default=True` 的那台排最前，其余按名称稳定排序
-          —— 设置台的下拉框第一项永远是「正真在用的那台」。
-        * **一切异常降级成 `[]`**：无宿主单测环境里 `app.sdk.services` 可能导不进来，
-          用户一台下载器都没配时 `get_configs()` 也会回空 —— 这两种情况都不该让
-          `/bootstrap` 报错，下拉框只是少几项，跟随默认值那条照样能用。
-        """
+    def _downloader_config_rows(self) -> List[Dict[str, Any]]:
+        """读取宿主已启用下载器配置（保持宿主配置顺序，供默认下载器判定使用）。"""
         try:
             from app.sdk.services import DownloaderHelper  # 延迟导入：单测环境没有宿主
             configs = DownloaderHelper().get_configs() or {}
@@ -2962,7 +2947,7 @@ class TaskEngine:
         for key, conf in rows:
             enabled = _conf_field(conf, "enabled")
             if not pick_bool(enabled, True):
-                continue          # 未启用（或显式关闭）的不进下拉框
+                continue          # 未启用（或显式关闭）的不进清单
             name = str(_conf_field(conf, "name") or key or "").strip()
             if not name or name in seen:
                 continue
@@ -2972,8 +2957,37 @@ class TaskEngine:
                 "type": str(_conf_field(conf, "type") or "").strip(),
                 "default": pick_bool(_conf_field(conf, "default"), False),
             })
+        return options
+
+    def downloader_options(self) -> List[Dict[str, Any]]:
+        """宿主「设置 → 下载器」里已配置的下载器清单（给 `/bootstrap.downloaders`）。
+
+        返回形状固定（前端 `DownloaderOption` 同一套写）::
+
+            [{'name': str, 'type': str, 'default': bool}, ...]
+
+        三条口径：
+
+        * **只收已启用的**：`enabled` 显式假值（`False` / `'false'` / `0`）一律跳过；
+          字段缺失当启用（老宿主没有这个字段时不能把清单清空）。
+        * **`default` 置顶**：`default=True` 的那台排最前，其余按名称稳定排序
+          —— 设置台的下拉框第一项永远是「正真在用的那台」。
+        * **一切异常降级成 `[]`**：无宿主单测环境里 `app.sdk.services` 可能导不进来，
+          用户一台下载器都没配时 `get_configs()` 也会回空 —— 这两种情况都不该让
+          `/bootstrap` 报错，下拉框只是少几项，跟随默认值那条照样能用。
+        """
+        options = self._downloader_config_rows()
         # `default=True` 最前；其余按名称稳定排序（同一份配置每次排序结果一致）
         return sorted(options, key=lambda row: (0 if row.get("default") else 1, row.get("name") or ""))
+
+    def _delivery_downloader_options(self) -> List[Dict[str, Any]]:
+        """默认下载器判定用清单：保留宿主配置顺序；宿主不可用时回落到 `downloader_options()`。
+
+        宿主 `get_default_config_name()` 在没有 `default` 标记时取**配置顺序**里首个启用项，
+        而 `downloader_options()` 会按名称重排给下拉框用，不能拿它推断默认下载器。
+        """
+        rows = self._downloader_config_rows()
+        return rows if rows else self.downloader_options()
 
     def _probe_downloader(self) -> Tuple[bool, str]:
         """真问一次下载器（空 hash 列表 = 「把种子列表给我看看」），返回 `(在线?, 原因)`。

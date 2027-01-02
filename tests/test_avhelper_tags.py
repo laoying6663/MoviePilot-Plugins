@@ -94,7 +94,11 @@ def make_engine(tasks, chain, options):
     engine = tasks.TaskEngine.__new__(tasks.TaskEngine)
     engine.plugin = SimpleNamespace(chain=chain, _proxy="")
     engine.searcher = FakeSearcher()
-    engine.downloader_options = lambda: options
+    # 下拉框清单按后端 `downloader_options()` 排序（default 置顶 + 名称排序）；
+    # 默认下载器判定清单保留传入的宿主配置顺序，两者故意分开以便测顺序差异。
+    engine.downloader_options = lambda: sorted(
+        options, key=lambda row: (0 if row.get("default") else 1, row.get("name") or ""))
+    engine._delivery_downloader_options = lambda: list(options)
     return engine
 
 
@@ -189,6 +193,42 @@ def test_non_qbittorrent_downloader_ignores_tags(tasks):
         ],
     )
     assert call_qb["label"] == "AV"
+
+
+def test_empty_downloader_without_default_flag_uses_host_config_order(tasks):
+    # 宿主未标 default 时按配置顺序取首个启用项；按名称排序会先排到 a-qb，
+    # 若误用排序后的下拉框清单会错判成 qBittorrent。
+    host_order = [
+        {"name": "z-tr", "type": "transmission", "default": False},
+        {"name": "a-qb", "type": "qbittorrent", "default": False},
+    ]
+    call, _ = run_delivery(
+        tasks, {"savePath": "/downloads", "downloader": "", "tags": "AV"}, options=host_order,
+    )
+    assert call["label"] is None
+    call_qb_first, _ = run_delivery(
+        tasks, {"savePath": "/downloads", "downloader": "", "tags": "AV"},
+        options=list(reversed(host_order)),
+    )
+    assert call_qb_first["label"] == "AV"
+
+
+def test_downloader_config_rows_preserve_host_order(tasks, monkeypatch):
+    _ensure_host_stubs()
+    confs = [
+        SimpleNamespace(name="z-tr", type="transmission", enabled=True, default=False),
+        SimpleNamespace(name="a-qb", type="qbittorrent", enabled=True, default=False),
+    ]
+    services_mod = types.ModuleType("app.sdk.services")
+    services_mod.DownloaderHelper = lambda: SimpleNamespace(
+        get_configs=lambda: {conf.name: conf for conf in confs})
+    monkeypatch.setitem(sys.modules, "app.sdk.services", services_mod)
+    monkeypatch.setattr(sys.modules["app.sdk"], "services", services_mod, raising=False)
+    engine = tasks.TaskEngine.__new__(tasks.TaskEngine)
+    assert [row["name"] for row in engine._downloader_config_rows()] == ["z-tr", "a-qb"]
+    # 公开下拉框清单仍按 default 置顶 + 名称排序；默认下载器判定清单保留宿主配置顺序
+    assert [row["name"] for row in engine.downloader_options()] == ["a-qb", "z-tr"]
+    assert [row["name"] for row in engine._delivery_downloader_options()] == ["z-tr", "a-qb"]
 
 
 def test_old_host_without_label_parameter_ignores_tags(tasks):
