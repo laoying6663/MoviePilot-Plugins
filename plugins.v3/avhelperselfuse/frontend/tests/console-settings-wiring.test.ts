@@ -29,9 +29,10 @@ describe('设置窗口：加载失败、关闭提示与保存对账（源码契�
 
   it('关闭弹窗先检查未保存改动，确认后才 reset 并关闭', () => {
     expect(consoleSrc).toContain('async function closeSettings(force = false)')
-    expect(consoleSrc).toContain('if (!force && (dirty.value || btSourcesDirty.value))')
+    expect(consoleSrc).toContain('if (!force && (dirty.value || btSourcesDirty.value || storageSettingsDirty.value))')
     expect(consoleSrc).toContain('draft.reset()')
     expect(consoleSrc).toContain('resetBtSourcesDraft()')
+    expect(consoleSrc).toContain('resetStorageDraft()')
   })
 
   it('Esc / 点遮罩 / 右上 × 都走 closeSettings（弹窗受控，不用 v-model 直接写状态）', () => {

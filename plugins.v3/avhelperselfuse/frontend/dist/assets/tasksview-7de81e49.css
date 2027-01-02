@@ -1,0 +1,22 @@
+
+/* 对齐 `app.css` 的 `.toolbar` / `.hint` / `.spacer` */
+.avh-tasks__toolbar[data-v-bbcad3e1] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.avh-tasks__hint[data-v-bbcad3e1] {
+  font-size: 12px;
+  color: var(--avh-muted);
+}
+.avh-tasks__spacer[data-v-bbcad3e1] {
+  flex: 1;
+}
+.avh-tasks__secttl[data-v-bbcad3e1] {
+  margin: 20px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--avh-muted);
+}

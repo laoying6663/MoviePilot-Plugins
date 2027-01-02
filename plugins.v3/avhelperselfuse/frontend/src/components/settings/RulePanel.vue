@@ -314,7 +314,7 @@ function pickConfirm(): void {
           clearable
           label="保存目录"
           placeholder="留空跟随下载器或分类默认目录"
-          hint="容器内路径；留空时交由 MoviePilot / 下载器按默认目录落盘"
+          hint="显式选择 MP 目录后由「存储与目录」推导；自动匹配/关闭或开启高级覆盖时保留此处旧路径"
           persistent-hint
           variant="outlined"
           density="comfortable"

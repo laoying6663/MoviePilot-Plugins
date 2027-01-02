@@ -40,6 +40,7 @@ import {
   type NotifySettings,
 } from '../components/settings/panels'
 import { btDirty } from './btSourcesDraft'
+import { storageDirty } from './storageDraft'
 
 /**
  * 设置台草稿层（设计文档 §5 的唯一实现处）。
@@ -486,6 +487,7 @@ export function useSettingsDraft(options: UseSettingsDraftOptions): UseSettingsD
     if (group === 'rule') return ruleDirty.value || btDirty.value
     if (group === 'host') return hostDirty.value
     if (group === 'notify') return notifyDirty.value
+    if (group === 'storage') return storageDirty.value
     if (group === 'both') return dirty.value
     return false
   }

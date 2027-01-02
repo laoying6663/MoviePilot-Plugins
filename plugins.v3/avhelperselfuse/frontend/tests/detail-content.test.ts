@@ -3,10 +3,13 @@ import ts from 'typescript'
 import { createDetailPrefetcher } from '../src/composables/prefetchDetail'
 import { cachedDetail, putDetail, dropDetail } from '../src/composables/detailCache'
 import { compile } from '@vue/compiler-dom'
-import source from '../src/components/detail/DetailDrawer.vue?raw'
+import rawSource from '../src/components/detail/DetailDrawer.vue?raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { useDetailContent } from '../src/composables/detailContent'
+
+// 本地 Windows 检出为 CRLF；统一切片标记为 LF，避免按 `\n` 定位时跨到文件尾。
+const source = rawSource.replace(/\r\n/g, '\n')
 
 function setup(tags?: unknown, url?: string) {
   const movie = ref<Record<string, unknown>>({ content_tags: tags, javdb_url: url })

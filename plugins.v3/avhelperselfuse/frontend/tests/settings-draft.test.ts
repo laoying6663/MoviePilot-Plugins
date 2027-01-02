@@ -50,6 +50,7 @@ describe('settings panels & unified dirty state', () => {
   it('SETTINGS_SECTIONS 与 DIRTY_GROUPS 包含字幕设置，无 scrape/actor 残留', () => {
     expect(SETTINGS_SECTIONS.map(item => item.key)).toEqual([
       'general',
+      'storage',
       'sites',
       'subtitles',
       'rule',
@@ -66,10 +67,12 @@ describe('settings panels & unified dirty state', () => {
       'rule',
       'runtime',
       'sites',
+      'storage',
       'subtitles',
     ])
     expect(DIRTY_GROUPS.notify).toBe('notify')
     expect(DIRTY_GROUPS.subtitles).toBe('host')
+    expect(DIRTY_GROUPS.storage).toBe('storage')
   })
 
   it('迁移旧字幕站点设置并保存 PT 站点、外部来源和多选语言', async () => {

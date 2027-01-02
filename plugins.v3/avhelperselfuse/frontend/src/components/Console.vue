@@ -30,12 +30,14 @@ import { enterWithoutComposition } from '../composables/ime'
 import { clearDetailCache } from '../composables/detailCache'
 import { confirmHostConfigSaved } from '../composables/hostConfigSync'
 import { btDirty as btSourcesDirty, resetBtSourcesDraft } from '../composables/btSourcesDraft'
+import { loadStorage, resetStorageDraft, storageDirty as storageSettingsDirty } from '../composables/storageDraft'
 import { useEscBarrier } from '../composables/useEscLayer'
 import type { OpenMoviePayload } from '../composables/detailSeed'
 
 // 非首屏 15 个按需拆包：6 个数据台视图 + 6 个设置面板 + 3 个跨栏弹层。
 // 统一走 `definePluginAsync`：带加载占位、错误提示与「重试」出口，分包加载失败不会
 // 静默渲染成空白（裸 `defineAsyncComponent` 会把失败态缓存到会话结束，见该文件说明）。
+const StoragePanel = definePluginAsync(() => import('./settings/StoragePanel.vue'))
 const SitesPanel = definePluginAsync(() => import('./settings/SitesPanel.vue'))
 const SubtitlesPanel = definePluginAsync(() => import('./settings/SubtitlesPanel.vue'))
 const RulePanel = definePluginAsync(() => import('./settings/RulePanel.vue'))
@@ -310,6 +312,7 @@ const activeSetting = computed<SectionItem>(
  */
 const SETTINGS_HINTS: Record<string, string> = {
   general: '启用、代理与路径',
+  storage: 'MP 目录与整理路径',
   sites: '搜索范围',
   subtitles: '偏好语言与字幕来源',
   rule: '打分与淘汰',
@@ -585,9 +588,10 @@ function pickSetting(item: SectionItem): void {
   ensureSectionReady(item.key)
 }
 
-/** 按栏懒加载：通知栏的渠道与设定读一次 `GET /notify`。 */
+/** 按栏懒加载：通知栏的渠道与设定读一次 `GET /notify`；存储与目录栏读一次 `GET /storage`。 */
 function ensureSectionReady(key: string): void {
   if (key === 'notify') ensureNotifyLoaded()
+  if (key === 'storage') void loadStorage(currentApi())
 }
 
 /**
@@ -936,13 +940,13 @@ let closingSettings = false
 
 async function closeSettings(force = false): Promise<void> {
   if (!settingsOpen.value || closingSettings) return
-  if (!force && (dirty.value || btSourcesDirty.value)) {
+  if (!force && (dirty.value || btSourcesDirty.value || storageSettingsDirty.value)) {
     closingSettings = true
     try {
       const ok = await confirm({
         type: 'warn',
         title: '有未保存的设置',
-        content: '关闭设置窗口会丢弃这次还没保存的改动（默认规则 / 宿主配置 / 通知 / 外部 BT 源）。确认关闭？',
+        content: '关闭设置窗口会丢弃这次还没保存的改动（默认规则 / 宿主配置 / 通知 / 外部 BT 源 / 存储与目录）。确认关闭？',
         confirmText: '丢弃并关闭',
         cancelText: '继续编辑',
       })
@@ -953,6 +957,7 @@ async function closeSettings(force = false): Promise<void> {
   }
   draft.reset()
   resetBtSourcesDraft()
+  resetStorageDraft()
   settingsOpen.value = false
 }
 
@@ -1483,6 +1488,12 @@ onBeforeUnmount(() => {
               :api="currentApi()"
               :toast="injectedToast"
               @patch="(patch: any) => Object.assign(hostConfig, patch)"
+            />
+
+            <StoragePanel
+              v-else-if="settingsSection === 'storage'"
+              :api="currentApi()"
+              :toast="injectedToast"
             />
 
             <SitesPanel

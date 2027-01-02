@@ -15,6 +15,7 @@ export interface SectionItem {
  */
 export const SETTINGS_SECTIONS: SectionItem[] = [
   { key: 'general', title: '常规', icon: 'mdi-cog-outline' },
+  { key: 'storage', title: '存储与目录', icon: 'mdi-folder-cog-outline' },
   { key: 'sites', title: '搜索站点', icon: 'mdi-web' },
   { key: 'subtitles', title: '字幕', icon: 'mdi-subtitles-outline' },
   { key: 'rule', title: '下载规则', icon: 'mdi-filter-cog' },
@@ -26,10 +27,12 @@ export const SETTINGS_SECTIONS: SectionItem[] = [
 
 /**
  * 设置台各栏目「算不算脏」的归属组（`useSettingsDraft.sectionDirty()` 唯一真值）。
- * （「运行与缓存」0.6.3 起有宿主配置字段 `cache_max_gb`，归 `host` 组。）
+ * （「运行与缓存」0.6.3 起有宿主配置字段 `cache_max_gb`，归 `host` 组；
+ * 「存储与目录」v1.5.0 起有独立保存的模块级草稿，归 `storage` 组。）
  */
-export const DIRTY_GROUPS: Record<string, 'none' | 'rule' | 'host' | 'notify' | 'both'> = {
+export const DIRTY_GROUPS: Record<string, 'none' | 'rule' | 'host' | 'notify' | 'storage' | 'both'> = {
   general: 'host',
+  storage: 'storage',
   sites: 'rule',
   subtitles: 'host',
   rule: 'rule',

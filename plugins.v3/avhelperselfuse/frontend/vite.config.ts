@@ -62,7 +62,26 @@ export default defineConfig({
     cssCodeSplit: true,
     outDir: 'dist',
     emptyOutDir: true,
-    rollupOptions: { input: 'src/main.ts' },
+    rollupOptions: {
+      input: 'src/main.ts',
+      // 插件包内路径统一小写：MoviePilot 递归拉取子目录时会把路径转小写，
+      // 大写目录/文件名在 GitHub Contents API 下会 404；这里统一输出小写资源名。
+      // remoteEntry.js 由联邦插件显式指定，本身已是小写。
+      output: {
+        hashCharacters: 'hex',
+        entryFileNames: (chunk: { name?: string }) =>
+          `assets/${String(chunk.name || 'entry').toLowerCase()}-[hash].js`,
+        chunkFileNames: (chunk: { name?: string }) =>
+          `assets/${String(chunk.name || 'chunk').toLowerCase()}-[hash].js`,
+        assetFileNames: (asset: { name?: string; names?: string[] }) => {
+          const raw = String(asset.name || (asset.names && asset.names[0]) || 'asset')
+          const dot = raw.lastIndexOf('.')
+          const base = (dot > 0 ? raw.slice(0, dot) : raw).toLowerCase()
+          const ext = dot > 0 ? raw.slice(dot).toLowerCase() : ''
+          return `assets/${base}-[hash]${ext}`
+        },
+      },
+    },
   },
   /**
    * 异步分包里的资源引用必须相对**导入方**解析。
