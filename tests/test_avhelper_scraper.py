@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_ROOT = ROOT / "plugins.v3" / "avhelper"
+PLUGIN_ROOT = ROOT / "plugins.v3" / "avhelperselfuse"
 
 
 @pytest.fixture(scope="session")

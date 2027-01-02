@@ -1223,7 +1223,7 @@ const _sfc_main$3 = /* @__PURE__ */ _defineComponent$3({
               _createVNode$3(_component_v_text_field, {
                 "model-value": props.config.data_root,
                 label: "数据目录",
-                placeholder: "留空 = MP 插件数据目录（/config/plugins/AVHelper）",
+                placeholder: "留空 = MP 插件数据目录（/config/plugins/AVHelperSelfUse）",
                 hint: "留空使用默认插件目录",
                 "persistent-hint": "",
                 variant: "outlined",

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SITESEARCH_PATH = ROOT / "plugins.v3" / "avhelper" / "sitesearch.py"
+SITESEARCH_PATH = ROOT / "plugins.v3" / "avhelperselfuse" / "sitesearch.py"
 
 
 def _load_sitesearch():

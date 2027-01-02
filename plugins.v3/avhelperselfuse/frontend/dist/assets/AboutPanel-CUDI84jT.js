@@ -21,7 +21,7 @@ const _hoisted_7 = {
 const {computed} = await importShared('vue');
 
 const DASH = "—";
-const DEFAULT_DATA_ROOT = "/config/plugins/AVHelper";
+const DEFAULT_DATA_ROOT = "/config/plugins/AVHelperSelfUse";
 const _sfc_main = /* @__PURE__ */ _defineComponent({
   __name: "AboutPanel",
   props: {

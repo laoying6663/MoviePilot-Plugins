@@ -1,10 +1,10 @@
 # AV 资源助手（自用版）
 
-当前版本：v1.3.4，插件 ID：`AVHelper`。
+当前版本：v1.4.0，插件 ID：`AVHelperSelfUse`。
 
 在 MoviePilot v3 中按演员或番号找片，比较各站版本，查找字幕，跟踪订阅、下载和入库进度。
 
-> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./LICENSE)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，v1.3.4 将字体许可目录改为小写 `licenses` 以修复 MoviePilot 在线更新时报「插件源码目录不存在」的问题，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
+> 本插件复制自 [ssmengyan/MoviePilot-Plugins-AV](https://github.com/ssmengyan/MoviePilot-Plugins-AV) 的 `plugins.v3/avhelper`（v1.2.7），原作者 **ssmengyan**，遵循 **GNU GPL v3.0**（许可证全文见同目录 [LICENSE](./LICENSE)）。自用版由 laoying6663 维护，修改日期：2027-01-02：显示名改为「AV 资源助手（自用版）」，作者署名自用版维护者在前、原作者在后，同步索引与文档；v1.2.9 新增老师（NicePT）与 PT时间（PTTime）站点适配器；v1.3.0 起在本仓库干净室自研刮削整理核心，v1.3.4 将字体许可目录改为小写 `licenses` 以修复 MoviePilot 在线更新时报「插件源码目录不存在」的问题，v1.4.0 插件 ID 改为 `AVHelperSelfUse` 以独立统计下载量与评分并自动迁移旧 `AVHelper` 配置与数据，设计基线见 [刮削整理核心设计方案](../../docs/AVHelper-刮削整理核心设计方案.md)，其余功能在上游 v1.2.7 基础上继续改进。演员映射数据来自 [amane](https://github.com/sqzw-x/amane)，详见[第三方数据声明](resources/NOTICE.md)。
 
 ## 安装
 
@@ -16,7 +16,7 @@ https://github.com/laoying6663/MoviePilot-Plugins
 
 保存后刷新插件市场，搜索 **AV 资源助手（自用版）**，安装并启用。后续可在插件管理页直接更新。
 
-本插件与上游 `AVHelper` 共用相同的插件 ID，可能与上游仓库的同名插件互相覆盖或产生来源冲突，建议只保留一个插件仓库来源，实际以 MoviePilot 插件市场显示的来源为准。
+本插件使用独立插件 ID `AVHelperSelfUse`，与上游 `AVHelper` 分开统计下载量与评分，不再共用插件 ID 或互相覆盖。从旧自用版 ID `AVHelper` 升级时，请先停用或卸载旧插件，再安装并启用本插件；首次启动会自动迁移旧配置与默认数据目录（`/config/plugins/AVHelper` → `/config/plugins/AVHelperSelfUse`），之后请在配置页核对设置。
 
 ## 第一次使用
 

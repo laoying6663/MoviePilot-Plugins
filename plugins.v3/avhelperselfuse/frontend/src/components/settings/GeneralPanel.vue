@@ -306,7 +306,7 @@ function patch<K extends keyof HostConfigDraft>(key: K, value: HostConfigDraft[K
       <v-text-field
         :model-value="props.config.data_root"
         label="数据目录"
-        placeholder="留空 = MP 插件数据目录（/config/plugins/AVHelper）"
+        placeholder="留空 = MP 插件数据目录（/config/plugins/AVHelperSelfUse）"
         hint="留空使用默认插件目录"
         persistent-hint
         variant="outlined"

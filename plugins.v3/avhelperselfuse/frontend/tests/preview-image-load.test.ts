@@ -180,7 +180,7 @@ describe('createImageQueue：受控并发、取消与预热', () => {
 
   it('markWarm / isWarm：本会话成功过的地址可以直通不排队', () => {
     const queue = createImageQueue(3)
-    const url = '/api/v1/plugin/AVHelper/img?url=https%3A%2F%2Ftp.mllsh.com%2Fa.jpg'
+    const url = '/api/v1/plugin/AVHelperSelfUse/img?url=https%3A%2F%2Ftp.mllsh.com%2Fa.jpg'
     expect(queue.isWarm(url)).toBe(false)
     queue.markWarm(url)
     expect(queue.isWarm(url)).toBe(true)
@@ -195,8 +195,8 @@ describe('createImageQueue：受控并发、取消与预热', () => {
 })
 
 describe('地址识别：插件代理的两个分支', () => {
-  const proxyUrl = '/api/v1/plugin/AVHelper/img?url=https%3A%2F%2Ftp.mllsh.com%2Fa.jpg'
-  const embyUrl = '/api/v1/plugin/AVHelper/img?emby=12598&type=Primary&e=1&s=abc'
+  const proxyUrl = '/api/v1/plugin/AVHelperSelfUse/img?url=https%3A%2F%2Ftp.mllsh.com%2Fa.jpg'
+  const embyUrl = '/api/v1/plugin/AVHelperSelfUse/img?emby=12598&type=Primary&e=1&s=abc'
 
   it('isPluginImgUrl / isEmbyImgUrl / isProxyImgUrl', () => {
     expect(isPluginImgUrl(proxyUrl)).toBe(true)

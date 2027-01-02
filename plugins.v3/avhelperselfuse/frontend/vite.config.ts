@@ -37,7 +37,7 @@ export default defineConfig({
   plugins: [
     vue(),
     federation({
-      name: 'AVHelper',
+      name: 'AVHelperSelfUse',
       filename: 'remoteEntry.js',
       exposes: {
         './Page': './src/components/Page.vue',

@@ -508,7 +508,7 @@ def raw_image(plugin_id: str, url: Any) -> str:
 
 def remember_thumbs(plugin: Any, movies: Any) -> None:
     """登记「番号 → 封面原图」，供任务与下载队列补图（一次调用只写一次库）。"""
-    plugin_id = str(getattr(plugin, "PLUGIN_ID", "") or "AVHelper")
+    plugin_id = str(getattr(plugin, "PLUGIN_ID", "") or "AVHelperSelfUse")
     rows = movies if isinstance(movies, list) else [movies]
     index = plugin.store.kv_get(THUMB_KEY, {}) or {}
     changed = False

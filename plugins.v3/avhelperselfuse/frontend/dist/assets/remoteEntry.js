@@ -47,7 +47,7 @@ const currentImports = {};
          }
 
           if (dontAppendStylesToHead) {
-            const key = 'css__AVHelper__' + exposeItemName;
+            const key = 'css__AVHelperSelfUse__' + exposeItemName;
             window[key] = window[key] || [];
             window[key].push(href);
             return;

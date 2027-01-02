@@ -27,8 +27,8 @@ const props = withDefaults(
 
 const DASH = '—'
 
-/** 后端 `paths.py` 的默认值：`data_root` 留空时用 `<PLUGIN_DATA_PATH>/AVHelper`。 */
-const DEFAULT_DATA_ROOT = '/config/plugins/AVHelper'
+/** 后端 `paths.py` 的默认值：`data_root` 留空时用 `<PLUGIN_DATA_PATH>/AVHelperSelfUse`。 */
+const DEFAULT_DATA_ROOT = '/config/plugins/AVHelperSelfUse'
 
 /** 实际生效的数据根；`fallback` = 用户没填、走的是默认值。 */
 const dataRoot = computed(() => {

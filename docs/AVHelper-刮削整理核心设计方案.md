@@ -2,7 +2,7 @@
 
 - 版本：v1.3.0（阶段 0 设计基线）
 - 日期：2027-01-02
-- 插件：`plugins.v3/avhelper`（AV 资源助手（自用版），插件 ID `AVHelper`）
+- 插件：`plugins.v3/avhelperselfuse`（AV 资源助手（自用版），插件 ID `AVHelperSelfUse`）
 
 ## 0. 目标、范围与干净室声明
 
@@ -22,7 +22,7 @@
 
 ## 1. 模块划分
 
-新增独立子包 `plugins.v3/avhelper/scraper/`，不侵入现有抓取/下载主链路：
+新增独立子包 `plugins.v3/avhelperselfuse/scraper/`，不侵入现有抓取/下载主链路：
 
 | 阶段 | 模块 | 职责 |
 | --- | --- | --- |
@@ -239,7 +239,7 @@
 ## 6. 与现有 store / tasks / emby 的衔接
 
 - **Store**：在 `Store._bootstrap()` 无条件执行新增的 `_SCHEMA_SCRAPER`（全部 `IF NOT EXISTS`，不改既有表结构、不推进旧迁移版本号），保证老库与新库自愈；读写函数集中在 `scraper/repository.py`，通过 `Store` 的连接/锁原语复用 WAL 与重试。
-- **API**：`AVHelper._routes()` 增加 `/scrape/settings`、`/scrape/meta`、`/scrape/status`、`/scrape/source/test`；阶段 2 增加 `/scrape/write`、`/scrape/preview`；阶段 3 增加 `/organize/settings`、`/organize/status`、`/organize/scan`、`/organize/run`、`/organize/cancel`。全部要求 `bear` 鉴权，沿用统一响应出口。
+- **API**：`AVHelperSelfUse._routes()` 增加 `/scrape/settings`、`/scrape/meta`、`/scrape/status`、`/scrape/source/test`；阶段 2 增加 `/scrape/write`、`/scrape/preview`；阶段 3 增加 `/organize/settings`、`/organize/status`、`/organize/scan`、`/organize/run`、`/organize/cancel`。全部要求 `bear` 鉴权，沿用统一响应出口。
 - **ScraperService**：插件懒加载门面，注入 `Store`、现有 `RateLimiter`、插件 `proxy`、`JavdbClient.detail` 回调、现有 `EmbyClient.refresh_library` 回调。`init_plugin()` 重置门面；不改变现有 UI 数据契约。
 - **tasks**：`_flush_done()` 保留现有洗版与字幕调用顺序，在洗版后调用可选 `plugin.schedule_organize(entry)`；未开启自动整理或无权限时静默跳过，绝不阻塞或改变下载台账/队列结果。新增定时服务 `organize_worker` 处理持久化队列。
 - **emby**：只复用现有 `EmbyClient.refresh_library()`；番号口径与现有 `emby.canon_key()` 对齐（由 `numbers.py` 实现同一规范：大写字母数字、去数字段前导零、版本后缀剥离），并以严格同号校验兜底。

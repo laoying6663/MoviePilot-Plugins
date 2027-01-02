@@ -1,7 +1,7 @@
 """AV 资源助手（自用版）：JAV 榜单/演员/详情浏览 + 番号订阅、PT 选种下载、通知与缓存治理。
 
 本插件复制自 https://github.com/ssmengyan/MoviePilot-Plugins-AV 的 plugins.v3/avhelper（v1.2.7），
-修改日期：2027-01-02（显示名改为「AV 资源助手（自用版）」、调整作者署名顺序、同步索引与文档；v1.2.9 新增老师/PT时间站点适配器）。
+修改日期：2027-01-02（显示名改为「AV 资源助手（自用版）」、调整作者署名顺序、同步索引与文档；v1.2.9 新增老师/PT时间站点适配器；v1.4.0 插件 ID 改为 AVHelperSelfUse 独立统计并迁移旧 AVHelper 配置与数据）。
 遵循 GNU GPL v3.0（见同目录 LICENSE），原作者 ssmengyan；自用版由 laoying6663 维护。
 
 后端为 2026-10 的前端重写版。数据根、javdb 二进制路径都不写死，由 `paths.py` 按「插件配置 →
@@ -21,6 +21,8 @@ import functools
 import hashlib
 import json
 import re
+import shutil
+import sqlite3
 import subprocess
 import threading
 import time
@@ -47,7 +49,7 @@ from .scraper.service import ScraperService
 from .store import Store
 from .tasks import DEFAULT_MEDIA_ROOTS, TaskEngine, merge_rule, wash_mode_of
 
-PLUGIN_ID = "AVHelper"
+PLUGIN_ID = "AVHelperSelfUse"
 DEFAULT_PROXY = ""
 GLOBAL_RULE_KEY = "global_rule"
 THUMB_KEY = cache.THUMB_KEY
@@ -209,14 +211,14 @@ def _etag_matches(request: Any, etag: str) -> bool:
     return False
 
 
-class AVHelper(_PluginBase):
-    """AV 资源助手：JAV 番号订阅、榜单浏览、PT 自动选种下载。"""
+class AVHelperSelfUse(_PluginBase):
+    """AV 资源助手（自用版）：JAV 番号订阅、榜单浏览、PT 自动选种下载。"""
 
     PLUGIN_ID = PLUGIN_ID
     plugin_name = "AV 资源助手（自用版）"
     plugin_desc = "JAV 榜单/演员/详情浏览，番号与演员订阅，字幕搜索与补全，PT 选种下载与 Telegram 通知"
     # v3 已安装卡片以 ./plugin_icon/ 为基址。使用同源静态标志，市场封面仍由清单提供。
-    plugin_icon = "../api/v1/plugin/AVHelper/img?brand=avh2"
+    plugin_icon = "../api/v1/plugin/AVHelperSelfUse/img?brand=avh2"
     _brand = """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 36 36">
   <defs><linearGradient id="a" x1="0" y1="0" x2=".84" y2="1"><stop stop-color="#9971ff"/><stop offset="1" stop-color="#6033db"/></linearGradient></defs>
   <rect width="36" height="36" rx="10" fill="url(#a)"/>
@@ -226,10 +228,10 @@ class AVHelper(_PluginBase):
     <path d="m10 23 3.3-6.1 3.1 6.1Z" fill="#baa1ff"/>
   </g>
 </svg>""".encode("utf-8")
-    plugin_version = "1.3.4"
+    plugin_version = "1.4.0"
     plugin_label = "发现"
     plugin_author = "laoying6663, ssmengyan"
-    plugin_config_prefix = "avhelper_"
+    plugin_config_prefix = "avhelperselfuse_"
     plugin_order = 100
     auth_level = 1
 
@@ -289,6 +291,71 @@ class AVHelper(_PluginBase):
 
     # ---------- 生命周期 ----------
 
+    def _migrate_legacy_state(
+        self, config: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        """从旧插件 ID AVHelper 迁移配置与默认数据目录，不覆盖新 ID 已有配置或数据。"""
+        current = config if isinstance(config, dict) else {}
+        if not current:
+            try:
+                legacy_config = self.get_config("AVHelper")
+            except Exception as error:
+                logger.warning(f"AVHelperSelfUse 读取旧插件配置失败：{type(error).__name__}")
+                legacy_config = None
+            if isinstance(legacy_config, dict) and legacy_config:
+                try:
+                    self.update_config(legacy_config)
+                    logger.info("AVHelperSelfUse 已迁移旧插件 AVHelper 的配置")
+                except Exception as error:
+                    logger.warning(f"AVHelperSelfUse 保存迁移配置失败：{type(error).__name__}")
+                current = legacy_config
+        if not current.get("data_root"):
+            try:
+                new_root = self.get_data_path()
+                legacy_root = new_root.parent / "AVHelper"
+                if (
+                    legacy_root.is_dir()
+                    and not any(new_root.iterdir())
+                    and (legacy_root / "meta").is_dir()
+                ):
+                    self._copy_legacy_data(legacy_root, new_root)
+            except Exception as error:
+                logger.warning(f"AVHelperSelfUse 迁移旧插件数据失败：{type(error).__name__}")
+        return current or None
+
+    @staticmethod
+    def _copy_legacy_data(source_root: Path, target_root: Path) -> None:
+        """复制旧插件的数据目录（跳过图片缓存，SQLite 使用备份接口保证一致性）。"""
+        for name in ("meta", "bin", "sessions", "resources"):
+            source = source_root / name
+            if not source.exists():
+                continue
+            target = target_root / name
+            if source.is_dir() and name == "meta":
+                target.mkdir(parents=True, exist_ok=True)
+                for item in source.iterdir():
+                    if item.name.startswith("avhelper.db"):
+                        continue
+                    if item.is_dir():
+                        shutil.copytree(item, target / item.name, dirs_exist_ok=True)
+                    else:
+                        shutil.copy2(item, target / item.name)
+                db = source / "avhelper.db"
+                if db.is_file():
+                    src = sqlite3.connect(str(db))
+                    dst = sqlite3.connect(str(target / db.name))
+                    try:
+                        src.backup(dst)
+                    finally:
+                        dst.close()
+                        src.close()
+            elif source.is_dir():
+                shutil.copytree(source, target, dirs_exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+        logger.info(f"AVHelperSelfUse 已迁移旧插件数据目录：{source_root} -> {target_root}")
+
     def init_plugin(self, config: Optional[Dict[str, Any]] = None) -> None:
         """读取配置并装配存储、限流、通知与任务引擎；允许重复调用。"""
         self.stop_service()
@@ -302,6 +369,7 @@ class AVHelper(_PluginBase):
         self._cache_max_gb = paths.DEFAULT_CACHE_MAX_GB
         self._img_rate_limit = None
         self._img_concurrency = None
+        config = self._migrate_legacy_state(config)
         self._subtitle_config = subtitles.settings(config or {})
         self._subtitle_auto = pick_bool((config or {}).get("subtitle_auto"), True)
         self._subtitle_roots = librarysubs.configured_roots((config or {}).get("subtitle_roots"))
@@ -588,7 +656,7 @@ class AVHelper(_PluginBase):
                                         "props": {
                                             "model": "data_root",
                                             "label": "数据目录（可留空）",
-                                            "placeholder": "留空 = MP 插件数据目录（/config/plugins/AVHelper）",
+                                            "placeholder": "留空 = MP 插件数据目录（/config/plugins/AVHelperSelfUse）",
                                         },
                                     }
                                 ],

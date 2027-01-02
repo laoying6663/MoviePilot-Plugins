@@ -5,7 +5,7 @@
 「插件配置 → 历史固定路径（老部署原地不动）→ 通用回落」：
 
 - **数据根**：配置 `data_root` → 存在 `/avhelper` 卷时用 `/avhelper/cache` →
-  MoviePilot 的插件数据目录 `<PLUGIN_DATA_PATH>/AVHelper`（默认 `/config/plugins/AVHelper`，
+  MoviePilot 的插件数据目录 `<PLUGIN_DATA_PATH>/AVHelperSelfUse`（默认 `/config/plugins/AVHelperSelfUse`，
   其下 `meta/` 放 SQLite 与 JSON 缓存、`images/` 放图片缓存、`bin/` 放 javdb）。
   SQLite 台账、JSON 缓存、图片缓存同根，容量淘汰也按这个根扫描。
 - **javdb 二进制**：配置 `javdb_bin` → `/avhelper/bin/javdb` → `PATH` 上的 `javdb` →
@@ -215,7 +215,7 @@ def bin_dir() -> Path:
     return data_root() / "bin"
 
 
-# 随包内置的资源目录（映射表、简繁词典等）：`plugins.v3/avhelper/resources/`。
+# 随包内置的资源目录（映射表、简繁词典等）：`plugins.v3/avhelperselfuse/resources/`。
 # 与「数据根」分开：这些文件是**发行的代码资产**，随插件一起分发、不随用户数据变化；
 # 用户想覆盖某一份时，把同名文件放进 `{data_root}/resources/` 即可（见 resource_file）。
 BUILTIN_RESOURCES = Path(__file__).resolve().parent / "resources"

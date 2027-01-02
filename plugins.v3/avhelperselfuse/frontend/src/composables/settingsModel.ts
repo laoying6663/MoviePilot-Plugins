@@ -393,7 +393,7 @@ export interface HostConfigDraft {
   /** javdb 二进制路径；留空 = 自动下载 / 自动查找（见插件 `paths.py`）。 */
   javdb_bin: string
   /** 数据根（SQLite / JSON 缓存 / 图片缓存同根）；留空 = MoviePilot 插件数据目录
-   *  `<PLUGIN_DATA_PATH>/AVHelper`（默认 `/config/plugins/AVHelper`）。 */
+   *  `<PLUGIN_DATA_PATH>/AVHelperSelfUse`（默认 `/config/plugins/AVHelperSelfUse`）。 */
   data_root: string
   /** 媒体服务器地址（Emby / Jellyfin 共用一栏，类型由 `media_server_type` 决定）。 */
   emby_host: string
